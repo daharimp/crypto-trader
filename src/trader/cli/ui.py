@@ -98,6 +98,7 @@ def serve_cmd(
         lambda: _paper_account("degen"),
         lambda: _paper_account("top10"),
         _top10_markets,
+        perps_spot_perps=lambda: _paper_account("spot-perps"),
     )
     # Reason: in Docker the server binds 0.0.0.0 inside the container, while compose
     # publishes it on the host's 127.0.0.1 only (docker-compose.yml, ADR-026).

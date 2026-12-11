@@ -1,9 +1,10 @@
-/* Trader Desk account views (ADR-037): Overview, Positions and Trades for the leverage
-   paper accounts (main and degen, ADR-038; top 10, ADR-055) and the spot account. Read-only: every request is a GET to /api. */
+/* Trader Desk account views (ADR-037): Overview, Positions, Trades and AI for the leverage
+   paper accounts (main and degen, ADR-038; spot-perps, ADR-044) and the spot account. The
+   top-10 account was retired (ADR-063). Read-only: every request is a GET to /api. */
 (() => {
   'use strict';
   const { $, el, svg, usd, signed, pct, arrow, tone, digits, span, when, stat, meter, get, openSheet } = Desk;
-  const D = { status: null, watch: [], quotes: {}, paper: null, degen: null, top10: null, errors: {} };
+  const D = { status: null, watch: [], quotes: {}, paper: null, degen: null, spotperps: null, errors: {} };
   const SIGNALS = { tsmom_30d: '1-month trend', sma_stance_20_50: 'moving-average trend', consensus_sma_tsmom: 'both trend rules agree' };
   const NEAR = 15; // Reason: display only; a position inside 15% of liquidation is drawn amber.
   let account = 'perps';
@@ -19,7 +20,7 @@
   const PERPS = {
     perps: { key: 'paper', name: 'leverage paper account', service: 'perps' },
     degen: { key: 'degen', name: 'degen paper account', service: 'perps-degen' },
-    top10: { key: 'top10', name: 'top-10 paper account', service: 'perps-top10' },
+    spotperps: { key: 'spotperps', name: 'spot-perps paper account', service: 'perps-spot-perps' },
   };
   function settingsRows(st) {
     if (!st) return [];
@@ -52,6 +53,7 @@
     if (equity != null) points.push({ t: Date.parse(a.last_cycle_utc) || Date.now(), v: equity });
     return {
       kind: 'perps', equity, start, points, positions, trades,
+      ai: a.ai || [], aiSummary: a.ai_summary || null, fills: a.take_profit_fills || [],
       title: 'Account value · paper money', since: a.started_at,
       today: dayStart == null || equity == null ? null : equity - dayStart,
       stats: [['Largest drop so far', `${num(a.max_drawdown_pct)?.toFixed(2) ?? '—'}%`], ['Fees and borrow paid', usd(num(a.fees_paid_usd))]],
@@ -88,7 +90,7 @@
     };
   }
   // Every account in one view (owner, 2026-11-16): positions grouped by account, trades merged.
-  const NAMES = { perps: 'Leverage · paper', degen: 'Degen · paper', top10: 'Top 10 · paper', spot: 'Spot' };
+  const NAMES = { perps: 'Leverage · paper', degen: 'Degen · paper', spotperps: 'Spot-perps · paper', spot: 'Spot' };
   function allModel() {
     const parts = Object.keys(NAMES).map((k) => ({ k, m: k in PERPS ? perpsModel(k) : spotModel() }));
     const ok = parts.filter((x) => !x.m.error);
@@ -98,6 +100,8 @@
     return {
       kind: 'all', positions: ok.flatMap((x) => tag(x.k, x.m.positions)), points: [], start: null,
       trades: ok.flatMap((x) => tag(x.k, x.m.trades)).sort((a, b) => (Date.parse(b.closed) || 0) - (Date.parse(a.closed) || 0)),
+      ai: newest(ok.flatMap((x) => tag(x.k, x.m.ai || []))), fills: newest(ok.flatMap((x) => tag(x.k, x.m.fills || []))),
+      aiSummary: ok.reduce((acc, x) => { Object.entries(x.m.aiSummary || {}).forEach(([k, v]) => { acc[k] = (acc[k] || 0) + v; }); return acc; }, {}),
       equity: sum((x) => x.equity), today: ok.some((x) => x.m.today != null) ? sum((x) => x.today) : null, inUse: sum(inUse),
       title: 'All accounts · combined value',
       stats: ok.map((x) => [NAMES[x.k], usd(x.m.equity)]),
@@ -105,6 +109,7 @@
       note: 'Every account added together: the three leverage accounts are simulated money; Spot is the spot session (paper until live is approved). Each account keeps its own limits. Results are not a forecast; profit is not guaranteed.',
     };
   }
+  const newest = (rows) => rows.sort((a, b) => (Date.parse(b.at_utc) || 0) - (Date.parse(a.at_utc) || 0));
   const model = () => (account === 'all' ? allModel() : account in PERPS ? perpsModel(account) : spotModel());
 
   // ---- account value over time ----
@@ -256,18 +261,55 @@
     box.append(card(sum), card(list), el('p', 'note', `Dollars won or lost are after fees${m.kind === 'spot' ? '' : ' and borrow; a liquidation loses the whole collateral'}. Past results are not a forecast.`));
   }
 
+  // ---- AI (ADR-059 calls, ADR-060 grades, ADR-061 panel) ----
+  const VERBS = { hold: 'hold', take_profit: 'bank part', tighten_stop: 'tighten stop', close: 'close', enter: 're-enter', skip: 'skip entry' };
+  const GRADE = { right: 'ok', wrong: 'bad', neutral: 'muted' };
+  function drawAi(m) {
+    const box = $('ai'); box.replaceChildren();
+    if (m.error) { box.append(card(el('p', 'empty', m.error))); return; }
+    if (m.kind === 'spot') { box.append(card(el('p', 'empty', 'The AI step runs on the leverage paper accounts. Pick one of them, or All.'))); return; }
+    const s = m.aiSummary || {}, graded = (s.right || 0) + (s.wrong || 0), banked = m.fills.reduce((a, f) => a + (num(f.net_usd) || 0), 0);
+    box.append(heading(`${s.asked || 0} AI call${s.asked === 1 ? '' : 's'}`, m.fills.length ? el('span', `num ${tone(banked)}`, `${arrow(banked)}${signed(banked)} banked in partial take-profits`) : null));
+    const sum = el('div', 'stats'); sum.style.borderTop = '0';
+    sum.append(stat('Acted on', String(s.applied || 0)), stat('Refused by the rules', String(s.refused || 0)), stat('Not asked (budget or error)', String(s.skipped || 0), s.skipped ? 'warn' : ''),
+      stat('Right · wrong · neutral', `${s.right || 0} · ${s.wrong || 0} · ${s.neutral || 0}`),
+      stat('Hit rate (right of right + wrong)', graded ? `${Math.round((s.right || 0) / graded * 100)}%` : '—'));
+    box.append(card(sum));
+    const calls = el('div', 'list');
+    m.ai.slice(0, 60).forEach((c) => {
+      const r = el('div', 'item'), left = el('span'), top = el('span');
+      top.append(el('b', null, `${c.market} `), el('span', 'num muted', `${VERBS[c.action] || c.action}${c.close_pct ? ` ${num(c.close_pct)}%` : ''}`));
+      const what = c.refused ? `refused: ${c.refused}` : c.applied ? 'done' : 'no change';
+      left.append(top, el('span', 'sub', `${c.acct ? `${c.acct} · ` : ''}${when(c.at_utc)} · ${what}`), el('span', 'sub muted', c.reason || ''));
+      r.append(left, el('span', `num ${GRADE[c.verdict] || 'muted'}`, c.verdict ? `${c.verdict} ${c.move_after || ''}` : 'grading…'));
+      calls.append(r);
+    });
+    box.append(heading('Latest calls'), card(m.ai.length ? calls : el('p', 'empty', 'No AI calls yet. It is asked once a position is 1R in profit, or an entry or re-entry is due.')));
+    const fills = el('div', 'list');
+    m.fills.slice(0, 60).forEach((f) => {
+      const r = el('div', 'item'), left = el('span'), top = el('span');
+      top.append(el('b', null, `${f.market} `), el('span', 'num muted', f.by === 'AI' ? 'AI took part' : `take-profit ${f.step}`));
+      left.append(top, el('span', 'sub', `${f.acct ? `${f.acct} · ` : ''}${when(f.at_utc)} · at ${usd(num(f.exit), digits(f.market))}`));
+      r.append(left, el('span', `num ${tone(num(f.net_usd))}`, signed(num(f.net_usd))));
+      fills.append(r);
+    });
+    box.append(heading('Profit banked along the way'), card(m.fills.length ? fills : el('p', 'empty', 'No partial take-profits yet.')),
+      el('p', 'note', 'Each call is graded 6 candles later: right or wrong when the price moved at least 0.25R, else neutral. Code applies only calls that lower risk; it never removes a stop or adds size. Banked amounts are after fees. Past results are not a forecast.'));
+  }
+
   // ---- refresh ----
   function render() {
     const m = model(), ks = D.status?.kill_switch, on = ks?.state === 'engaged', pill = $('ks');
     pill.textContent = D.status ? `kill switch ${on ? 'ON' : 'off'}` : 'status unavailable';
     pill.className = `pill ${D.status ? (on ? 'bad' : 'ok') : 'warn'}`;
     $('sub').textContent = `Read-only · updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-    drawOverview(m); drawPositions(m); drawTrades(m);
+    drawOverview(m); drawPositions(m); drawTrades(m); drawAi(m);
   }
   async function refresh() {
-    const [status, watch, paper, degen, top10, quotes] = await Promise.allSettled([get('/api/status'), get('/api/watch'), get('/api/perps-paper'), get('/api/perps-degen'), get('/api/perps-top10'), get('/api/top10-prices')]);
-    D.top10 = top10.status === 'fulfilled' ? top10.value : null;
-    D.errors.top10 = top10.status === 'rejected' ? `Top-10 paper account unavailable: ${top10.reason.message}` : null;
+    // Reason: /api/top10-prices still quotes the coins beyond BTC/ETH/SOL (XRP, DOGE, ...).
+    const [status, watch, paper, degen, spotperps, quotes] = await Promise.allSettled([get('/api/status'), get('/api/watch'), get('/api/perps-paper'), get('/api/perps-degen'), get('/api/perps-spot-perps'), get('/api/top10-prices')]);
+    D.spotperps = spotperps.status === 'fulfilled' ? spotperps.value : null;
+    D.errors.spotperps = spotperps.status === 'rejected' ? `Spot-perps paper account unavailable: ${spotperps.reason.message}` : null;
     // Reason: keep the last prices if this refresh failed, so positions keep a gain/loss.
     if (quotes.status === 'fulfilled') D.quotes = { ...D.quotes, ...quotes.value };
     D.paper = paper.status === 'fulfilled' ? paper.value : null;

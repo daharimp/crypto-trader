@@ -112,5 +112,18 @@ def test_top10_account_route_and_page(served: Any) -> None:
     assert _get(base, "/api/perps-top10") == {"running": True, **acct}
     assert _get(served(_src(lambda s, t: [])), "/api/perps-top10") == {"running": False}
     page, views = _get(base, "/"), _get(base, "/views.js")
-    assert b'data-v="top10"' in page
-    assert b"/api/perps-top10" in views and b"/api/top10-prices" in views
+    # ADR-063: top10 is retired, so the page no longer shows it; its route stays readable and
+    # its price list still quotes the coins beyond BTC/ETH/SOL for the five-coin bots.
+    assert b'data-v="top10"' not in page and b'data-v="spotperps"' in page
+    assert b"/api/perps-top10" not in views and b"/api/top10-prices" in views
+
+
+def test_spot_perps_account_route_and_ai_page(served: Any) -> None:
+    acct = {"equity_usd": "2616", "positions": [], "trades": [], "ai": [], "ai_summary": {}}
+    src = _src(lambda s, t: [])
+    src.perps_spot_perps = lambda: acct
+    base = served(src)
+    assert _get(base, "/api/perps-spot-perps") == {"running": True, **acct}
+    page, views = _get(base, "/"), _get(base, "/views.js")
+    assert b'data-page="ai"' in page and b'id="ai"' in page
+    assert b"/api/perps-spot-perps" in views and b"function drawAi" in views

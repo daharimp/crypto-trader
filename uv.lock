@@ -391,7 +391,7 @@ wheels = [
 
 [[package]]
 name = "ccxt"
-version = "4.5.92"
+version = "4.5.94"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohappyeyeballs" },
@@ -418,9 +418,9 @@ dependencies = [
     { name = "yarl" },
     { name = "zlib-ng" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/59/e4/41e4ac9a28f80619a6939dacde1d0a87b8af5a7b003ec92061a3ccf0f7d0/ccxt-4.5.92.tar.gz", hash = "sha256:5faa74fe17168ad8c21f34cc6286c7d771b68d0bca67ff595dcced62b98b46d5", size = 6450365, upload-time = "2026-11-04T15:41:07.385Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2a/ae/401555c53a9f2dadf0802de572c9b9ddc3e0a14c90cd855541b7c38f5cda/ccxt-4.5.94.tar.gz", hash = "sha256:fbf9658309682d762387dd13c0dd1b28e233b992c54c93b22b766e40e84406bb", size = 6579304, upload-time = "2026-11-23T15:24:09.613Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/af/a7/a3716cb6e374dd06d2720a0ef2062c5c9190668416e9bacb2d30b9253823/ccxt-4.5.92-py3-none-any.whl", hash = "sha256:004c4a9176700df6c5d4f8f7b2fd4691743040b70a2818c7afe1ad93021e62d4", size = 6830983, upload-time = "2026-11-04T15:41:04.01Z" },
+    { url = "https://files.pythonhosted.org/packages/bc/28/1286cddb06b3b3e6ce355faa953ae977c93dae8d3e9106b5b71838b29747/ccxt-4.5.94-py3-none-any.whl", hash = "sha256:73ed618e1f81d5c338e985d4f14b9edf5f332148ed9d45e6181978dac66a1e17", size = 6961403, upload-time = "2026-11-23T15:24:07.596Z" },
 ]
 
 [[package]]

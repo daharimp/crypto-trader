@@ -47,8 +47,9 @@ free_trade_reviews:
   retries: 1
   # Free accounts get 50 requests a day (1,000 after a one-time $10 credit purchase) and
   # failed requests count; raise this after the top-up.
-  # ADR-059 (2026-12-11): 45 -> 14 so the AI step's 36 a day (ai_trade_decisions) fits in 50.
-  daily_call_budget: 14
+  # ADR-061 (owner, 2026-12-11): the owner chose the one-time OpenRouter credit that lifts the
+  # free cap to 1,000 requests a day; reviews get 100 of them (14 while the cap was 50).
+  daily_call_budget: 100
   # ADR-052: trades the day's budget cannot reach wait for tomorrow's, so look back 2 days.
   lookback_hours: 48
   # ADR-052 (owner, 2026-11-26): two free models argue for (bull) and against (bear) how each
@@ -81,9 +82,9 @@ free_trade_reviews:
 # Code checks every answer and applies only what lowers or keeps risk; on any failure the
 # account runs on its rules alone. It asks only when a position is `ask_from_r` R in profit or
 # an entry is about to happen. Same key and free models as the reviews (OPENROUTER_API_KEY).
-# The free account's 50 requests a day are shared with the reviews above: these budgets plus
-# daily_call_budget there should stay at or under 50 until the one-time credit purchase that
-# lifts the cap to 1,000 a day.
+# ADR-061: sized for the 1,000 free requests a day after the owner's one-time credit: these
+# budgets (560) + reviews (100) + the macro view (about 6) stay well under it. Until the credit
+# is in, requests past 50 fail and those bars run on the rules alone.
 ai_trade_decisions:
   models:
     - meta/muse-ember-1.1:free
@@ -95,7 +96,26 @@ ai_trade_decisions:
   ask_from_r: 1
   candles: 24
   daily_call_budget:
-    main: 6
-    degen: 12
-    spot-perps: 6
-    top10: 12
+    main: 80
+    degen: 200
+    spot-perps: 80
+    top10: 200
+  # ADR-061 (owner, 2026-12-11: "another AI to challenge that AI, then a third to look at
+  # political/fundamental analysis, then a 4th to synthesize"): the decider above proposes; a
+  # challenger from another model family argues against every acting call; a macro analyst
+  # reads GDELT headlines and the Crypto Fear & Greed index every few hours (cached, shared by
+  # all accounts); the orchestrator gives the final calls, which code still checks. A decision
+  # costs up to 3 requests plus the occasional macro refresh.
+  panel:
+    enabled: true
+    panel_on: always
+    challenger_models:
+      - nvidia/nemotron-3-ultra-550b-a55b:free
+      - nvidia/nemotron-3.5-super-vl:free
+    macro_models:
+      - nvidia/nemotron-3.5-super-vl:free
+      - meta/muse-ember-1.1:free
+    orchestrator_models:
+      - meta/muse-ember-1.1:free
+      - nvidia/nemotron-3-ultra-550b-a55b:free
+    macro_every_hours: 4

@@ -42,7 +42,7 @@ def _facts(t: dict[str, Any]) -> dict[str, Any]:
 
 def test_shipped_settings_turn_the_debate_on_with_two_different_first_models() -> None:
     cfg = _cfg()
-    assert cfg.debate and cfg.daily_call_budget < 50 and cfg.lookback_hours == 48
+    assert cfg.debate and cfg.daily_call_budget <= 1000 and cfg.lookback_hours == 48
     assert cfg.models_for("bull")[0] != cfg.models_for("bear")[0]
     assert cfg.debate_calls() == 4 and cfg.single_calls() == 2
     assert ra.FreeTradeReviews().debate is False  # older files keep the single review

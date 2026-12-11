@@ -46,7 +46,7 @@ def _reviewer(post: FakePost, **over: Any) -> fr.FreeReviewer:
 
 def test_shipped_settings_and_defaults() -> None:
     cfg = _cfg()
-    assert cfg.enabled and len(cfg.models) == 2 and cfg.daily_call_budget < 50
+    assert cfg.enabled and len(cfg.models) == 2 and cfg.daily_call_budget <= 1000
     assert ra.FreeTradeReviews().enabled is False  # older files stay off
     with pytest.raises(ValueError, match="at least one model"):
         ra.FreeTradeReviews(enabled=True)

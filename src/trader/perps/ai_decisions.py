@@ -39,6 +39,20 @@ MIN_STOP_GAP = Decimal("0.002")
 MODES = ("shadow", "act")
 
 
+class PanelSettings(BaseModel):
+    """``ai_trade_decisions.panel`` in ``configs/assistant.yaml`` (not risk values)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    # "acting": challenger and orchestrator only when the decider wants to act; "always".
+    panel_on: Literal["acting", "always"] = "acting"
+    challenger_models: list[str] = Field(default_factory=list, max_length=3)
+    orchestrator_models: list[str] = Field(default_factory=list, max_length=3)
+    macro_models: list[str] = Field(default_factory=list, max_length=3)
+    macro_every_hours: int = Field(default=4, ge=1, le=48)
+
+
 class AiTradeDecisions(BaseModel):
     """``ai_trade_decisions`` in ``configs/assistant.yaml``: model settings, not risk values."""
 
@@ -58,6 +72,8 @@ class AiTradeDecisions(BaseModel):
     candles: int = Field(default=24, ge=6, le=96)
     # ADR-060: each allowed call is graded this many bars later and the model sees its record.
     follow_bars: int = Field(default=6, ge=1, le=48)
+    # ADR-061: challenger, macro analyst and orchestrator behind the decider.
+    panel: PanelSettings = Field(default_factory=PanelSettings)
 
 
 class AiCall(BaseModel):

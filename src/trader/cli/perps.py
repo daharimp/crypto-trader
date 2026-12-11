@@ -8,6 +8,7 @@ import time
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import typer
 
@@ -135,7 +136,8 @@ def _ai_for(account: str, params: PerpsParams) -> tuple[object | None, object | 
 
     from trader.assistant.free_review import KEY_ENV, FreeReviewer
     from trader.common.paths import configs_root
-    from trader.perps.ai_decisions import AiAnswer
+    from trader.perps.ai_news import fetch_news
+    from trader.perps.ai_panel import make_ask
     from trader.perps.review_agents import FreeTradeReviews, load_assistant_settings
 
     if not params.ai_decisions:
@@ -158,10 +160,14 @@ def _ai_for(account: str, params: PerpsParams) -> tuple[object | None, object | 
     )
     budget = cfg.daily_call_budget.get(account, 0)
 
-    def ask(system: str, payload: dict[str, object]) -> tuple[object, str, int, str]:
-        return client.ask(system, payload, cfg.models, AiAnswer)
+    def raw(system: str, payload: dict[str, Any], models: list[str], schema: Any) -> Any:
+        return client.ask(system, payload, models, schema)
 
-    return ask, cfg, f"AI decisions {params.ai_decisions}, up to {budget} requests a day"
+    # Reason: one macro view, refreshed every few hours, serves every account (ADR-061).
+    macro_path = data_root() / "state" / "ai-macro.json"
+    ask = make_ask(raw, cfg.models, cfg.panel, macro_path, fetch_news)
+    panel = "4-AI panel" if cfg.panel.enabled else "1 model"
+    return ask, cfg, f"AI decisions {params.ai_decisions} ({panel}), up to {budget} requests a day"
 
 
 def _params_or_exit(account: str = "main") -> PerpsParams:

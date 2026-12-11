@@ -25,3 +25,10 @@
   runbook (2f) has the three server lines: remove the container, `close-all`, `reset`.
 - The closing price can be up to one hour old (the last hourly bar), which is fine for a
   paper account being retired.
+
+## Follow-up (2026-12-11)
+
+The retiring commit never deployed: `autodeploy.sh` sourced `PAPER_SERVICES` before pulling, so
+it started the old list, Compose refused the removed `perps-top10`, and the deploy rolled back
+and marked the commit failed. Auto-deploy now re-reads the list after the pull and after a
+rollback (`reload_services`).

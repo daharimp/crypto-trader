@@ -13,6 +13,13 @@ OPS_REMOTE="${OPS_REMOTE:-git@github-ops:daharimp/crypto-trader-ops.git}"
 # shellcheck disable=SC2034  # used by the scripts that source this file
 PAPER_SERVICES=(paper perps perps-degen perps-spot-perps review dashboard)
 
+# Re-read PAPER_SERVICES from the checkout as it is now. Reason: a deploy pulls after this file
+# was sourced, so a commit that removes a service (ADR-063) would otherwise be started with the
+# old list, fail with "no such service" and roll back (2026-12-11).
+reload_services() {
+  eval "$(grep -E '^PAPER_SERVICES=\(' "$REPO/scripts/ops/common.sh")"
+}
+
 mkdir -p "$OPS_STATE"
 cd "$REPO"
 

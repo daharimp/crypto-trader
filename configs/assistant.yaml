@@ -70,6 +70,11 @@ free_trade_reviews:
   # calls proved right once 6 candles after the exit had closed (data/reports/trades/lessons.md).
   memory_reviews: 5
   follow_up_bars: 6
+  # ADR-058: a trade whose review failed (provider error, timeout, busy model) is tried again
+  # on a later pass, up to 3 attempts at least 90 minutes apart; failed requests still count
+  # toward the daily budget.
+  max_attempts: 3
+  retry_after_minutes: 90
 # ADR-059 (owner, 2026-12-11, UD-36: "lets wire ai"): once per new bar a free model may bank
 # profit, tighten a stop, exit early, skip an entry or allow a re-entry after a winning exit,
 # on each account whose perps settings say `ai_decisions: act` (or `shadow`: journal only).

@@ -219,7 +219,12 @@ def trade_key(trade: dict[str, Any]) -> str:
 
 
 def due_trades(
-    data_root: Path, accounts: list[str], done: set[str], now: datetime, lookback_hours: int
+    data_root: Path,
+    accounts: list[str],
+    done: set[str],
+    now: datetime,
+    lookback_hours: int,
+    retry: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """
     Trades closed in the last ``lookback_hours`` with no review yet, oldest close first.
@@ -230,6 +235,8 @@ def due_trades(
         done (set[str]): Keys already reviewed or attempted.
         now (datetime): Current time (UTC).
         lookback_hours (int): How far back a close still counts.
+        retry (set[str] | None): Keys whose earlier review failed and may be tried again,
+            even though a report with the skip reason already exists (ADR-058).
 
     Returns:
         list[dict[str, Any]]: Trades to review.
@@ -247,7 +254,7 @@ def due_trades(
             if closed < since or closed > now or trade_key(t) in done:
                 continue
             # Reason: a trade that already has a report (e.g. from Claude) is not reviewed twice.
-            if trade_report_path(reports, t).exists():
+            if trade_key(t) not in (retry or set()) and trade_report_path(reports, t).exists():
                 continue
             out.append(t)
     return sorted(out, key=lambda t: str(t["closed_at_utc"]))
@@ -286,6 +293,43 @@ def _review_one(
     return d.verdict, label, d.calls, render_debate(d, pnl), extra
 
 
+def retry_due(failed: dict[str, dict[str, Any]], now: datetime, cfg: FreeTradeReviews) -> set[str]:
+    """Keys whose failed review may be tried again now (ADR-058)."""
+    wait = timedelta(minutes=cfg.retry_after_minutes)
+    return {
+        k
+        for k, v in failed.items()
+        if int(v.get("attempts", 0)) < cfg.max_attempts
+        and datetime.fromisoformat(str(v["last_utc"])) + wait <= now
+    }
+
+
+def _note_attempt(
+    failed: dict[str, dict[str, Any]],
+    done: set[str],
+    key: str,
+    ok: bool,
+    now: datetime,
+    cfg: FreeTradeReviews,
+) -> str:
+    """
+    Record one review attempt; a failure with attempts left leaves the trade due again.
+
+    Returns:
+        str: Alert suffix saying when the next attempt comes, or "" when there is none.
+    """
+    attempts = int(failed.pop(key, {}).get("attempts", 0)) + 1
+    if ok or attempts >= cfg.max_attempts:
+        return ""
+    # Reason: a failed trade leaves ``done`` so ``due_trades`` offers it again once the wait
+    # is over; until then ``retry_due`` holds it back because its skip report exists.
+    done.discard(key)
+    failed[key] = {"attempts": attempts, "last_utc": now.isoformat()}
+    for old in sorted(failed, key=lambda k: str(failed[k]["last_utc"]))[:-100]:
+        failed.pop(old)
+    return f"; retry {attempts + 1} of {cfg.max_attempts} in {cfg.retry_after_minutes} min"
+
+
 def run_pass(
     cur: dict[str, Any],
     reviewer: FreeReviewer,
@@ -305,7 +349,8 @@ def run_pass(
     past verdicts old enough are checked against what the price did after the exit.
 
     Args:
-        cur (dict[str, Any]): Watcher cursor (``free_done``, ``free_calls``; updated in place).
+        cur (dict[str, Any]): Watcher cursor (``free_done``, ``free_calls``, ``free_failed``;
+            updated in place).
         reviewer (FreeReviewer): The free-model client.
         data_root (Path): Data directory.
         accounts (list[str]): Accounts to review.
@@ -323,10 +368,13 @@ def run_pass(
     today = now.date().isoformat()
     calls = {today: int(cur.get("free_calls", {}).get(today, 0))}
     done = set(cur.get("free_done", []))
+    failed: dict[str, dict[str, Any]] = dict(cur.get("free_failed", {}))
     memory = load_memory(reports) if cfg.debate else []
     changed = False
     handled = 0
-    due = due_trades(data_root, accounts, done, now, cfg.lookback_hours)
+    due = due_trades(
+        data_root, accounts, done, now, cfg.lookback_hours, retry_due(failed, now, cfg)
+    )
     for i, t in enumerate(due):
         left = cfg.daily_call_budget - calls[today]
         # Reason: keep room for a single review of every other due trade before spending a
@@ -357,6 +405,9 @@ def run_pass(
             debate = False
             info = single if a else f"{info}; single review: {single}"
         cur["free_calls"] = dict(calls)
+        retry_note = _note_attempt(failed, done, trade_key(t), a is not None, now, cfg)
+        cur["free_done"] = sorted(done)[-500:]
+        cur["free_failed"] = failed
         save_trade_report(
             reports,
             facts,
@@ -368,7 +419,7 @@ def run_pass(
         )
         pnl = t.get("net_pnl_usd")
         money = "" if pnl is None else f" ${pnl:,.2f}"
-        head = f"{a.headline} ({a.grade})" if a else "review skipped, facts saved"
+        head = f"{a.headline} ({a.grade})" if a else f"review skipped, facts saved{retry_note}"
         kind = "free debate" if debate else "free model"
         send(f"{t['account']} {t['side']} {t['market']} closed{money}: {head} [{kind}]")
         handled += 1

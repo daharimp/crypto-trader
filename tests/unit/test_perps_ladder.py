@@ -63,8 +63,9 @@ def test_shipped_perps_configs_have_the_owner_ladder_on_a_30_percent_stop() -> N
     for name in ("jupiter.yaml", "jupiter-degen.yaml"):
         p = load_perps_params(SHIPPED_CONFIGS, name)
         assert p.stop_loss_pct_of_collateral == D(30)  # UD-32
-        assert p.take_profits == ((D(4), D(25)), (D(8), D(25)), (D(12), D(50)))
-        assert settings_summary(p)["take_profits"][2] == {"at_r": "12", "close_pct": "50"}
+        # UD-36 (2026-12-11): the owner moved the ladder to 2R/4R/6R (EXP-2026-029).
+        assert p.take_profits == ((D(2), D(25)), (D(4), D(25)), (D(6), D(50)))
+        assert settings_summary(p)["take_profits"][2] == {"at_r": "6", "close_pct": "50"}
 
 
 def test_ladder_resolves_with_the_rest_closing_at_tp3() -> None:

@@ -31,17 +31,24 @@ server_ai_reviews: false
 # closes; the daily Claude review reads those notes plus the raw facts. The key is read only
 # from OPENROUTER_API_KEY in the server's .env; without it these reviews skip quietly. Free
 # models change often: edit the list here (tried in order) when one disappears.
+# Models (2026-12-11, ADR-059): Gemma 4 31B (free) was dropped: its upstream provider kept
+# answering "API key not valid" since Dec 1 (most likely a Google key on OpenRouter's side;
+# the owner has none). Meta Muse Ember 1.1 (free since 2026-12-09) leads: its 1.0 scores 110.7 on gradually.ai's
+# index (rank 19) against Nemotron 3 Ultra's 67.2 (rank 89), ahead on reasoning and finance.
+# Nemotron 3 Ultra is the fallback; it returned empty answers 14 times, likely when its
+# reasoning used up max_tokens. Re-check the free list monthly: it changes often.
 free_trade_reviews:
   enabled: true
   models:
+    - meta/muse-ember-1.1:free
     - nvidia/nemotron-3-ultra-550b-a55b:free
-    - google/gemma-4-31b-it:free
   reasoning_effort: medium
   max_tokens: 4000
   retries: 1
   # Free accounts get 50 requests a day (1,000 after a one-time $10 credit purchase) and
   # failed requests count; raise this after the top-up.
-  daily_call_budget: 45
+  # ADR-059 (2026-12-11): 45 -> 14 so the AI step's 36 a day (ai_trade_decisions) fits in 50.
+  daily_call_budget: 14
   # ADR-052: trades the day's budget cannot reach wait for tomorrow's, so look back 2 days.
   lookback_hours: 48
   # ADR-052 (owner, 2026-11-26): two free models argue for (bull) and against (bear) how each
@@ -51,14 +58,14 @@ free_trade_reviews:
   # independent; each list falls back to the next model when one is busy.
   debate: true
   bull_models:
+    - meta/muse-ember-1.1:free
     - nvidia/nemotron-3-ultra-550b-a55b:free
-    - google/gemma-4-31b-it:free
   bear_models:
-    - google/gemma-4-31b-it:free
     - nvidia/nemotron-3-ultra-550b-a55b:free
+    - meta/muse-ember-1.1:free
   judge_models:
-    - nvidia/nemotron-3-ultra-550b-a55b:free
-    - google/gemma-4-31b-it:free
+    - meta/muse-ember-1.1:free
+    - nvidia/nemotron-3.5-super-vl:free
   # Memory: the judge sees its last 5 verdicts on the account and whether their stop and exit
   # calls proved right once 6 candles after the exit had closed (data/reports/trades/lessons.md).
   memory_reviews: 5
@@ -68,3 +75,27 @@ free_trade_reviews:
   # toward the daily budget.
   max_attempts: 3
   retry_after_minutes: 90
+# ADR-059 (owner, 2026-12-11, UD-36: "lets wire ai"): once per new bar a free model may bank
+# profit, tighten a stop, exit early, skip an entry or allow a re-entry after a winning exit,
+# on each account whose perps settings say `ai_decisions: act` (or `shadow`: journal only).
+# Code checks every answer and applies only what lowers or keeps risk; on any failure the
+# account runs on its rules alone. It asks only when a position is `ask_from_r` R in profit or
+# an entry is about to happen. Same key and free models as the reviews (OPENROUTER_API_KEY).
+# The free account's 50 requests a day are shared with the reviews above: these budgets plus
+# daily_call_budget there should stay at or under 50 until the one-time credit purchase that
+# lifts the cap to 1,000 a day.
+ai_trade_decisions:
+  models:
+    - meta/muse-ember-1.1:free
+    - nvidia/nemotron-3-ultra-550b-a55b:free
+    - nvidia/nemotron-3.5-super-vl:free
+  reasoning_effort: low
+  max_tokens: 3000
+  retries: 1
+  ask_from_r: 1
+  candles: 24
+  daily_call_budget:
+    main: 6
+    degen: 12
+    spot-perps: 6
+    top10: 12

@@ -1,0 +1,373 @@
+"""AI trade decisions inside the paper perps cycle (ADR-059, UD-36). Paper only.
+
+Once per new bar, before the signal moves any position, a free model looks at the account's
+open positions and the coins about to open, and may answer for each:
+
+* ``take_profit`` (close part or all of a winning position now),
+* ``tighten_stop`` (move the stop closer to the price),
+* ``close`` (exit now, winning or losing),
+* ``skip`` (do not open the entry the trend rule is about to make),
+* ``enter`` (let a coin re-enter today after a winning exit, when the trend rule still
+  points that way; without it such a coin waits for the next UTC day, as before),
+* ``hold``.
+
+Deterministic code has the last word (CLAUDE.md): every answer is checked here and only
+actions that lower or keep risk are applied. The model can never open a position the rule
+does not want, choose a size, widen or remove a stop, or touch the take-profit ladder. Any
+failure (no key, outage, bad answer, budget used up) means no action: the account runs on
+its rules alone, exactly as before. ``shadow`` mode asks and journals but changes nothing.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from .backtest import Bar
+from .math import PerpSide, fee_usd, pnl_usd
+from .simulator import PaperPerpsAccount
+
+HUNDRED = Decimal(100)
+# Reason: a stop placed closer than this to the price would fire on the next tick's noise.
+MIN_STOP_GAP = Decimal("0.002")
+MODES = ("shadow", "act")
+
+
+class AiTradeDecisions(BaseModel):
+    """``ai_trade_decisions`` in ``configs/assistant.yaml``: model settings, not risk values."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    models: list[str] = Field(default_factory=list, max_length=3)
+    base_url: str = Field(default="https://openrouter.ai/api/v1", pattern=r"^https://")
+    max_tokens: int = Field(default=3000, ge=512, le=32000)
+    reasoning_effort: Literal["low", "medium", "high"] = "low"
+    retries: int = Field(default=1, ge=0, le=2)
+    timeout_s: int = Field(default=90, ge=10, le=300)
+    # Requests a day per account (failed ones count). Free OpenRouter accounts share 50 a
+    # day with the trade reviews; 1,000 after a one-time credit purchase.
+    daily_call_budget: dict[str, int] = Field(default_factory=dict)
+    # Ask about an open position once it is this many R in profit (R = entry to first stop).
+    ask_from_r: Decimal = Field(default=Decimal(1), ge=0, le=20)
+    candles: int = Field(default=24, ge=6, le=96)
+
+
+class AiCall(BaseModel):
+    """The model's answer for one coin."""
+
+    market: str
+    action: Literal["hold", "take_profit", "tighten_stop", "close", "enter", "skip"]
+    close_pct: Decimal | None = Field(default=None, ge=10, le=100)
+    stop_price: Decimal | None = Field(default=None, gt=0)
+    reason: str = Field(default="", max_length=400)
+
+
+class AiAnswer(BaseModel):
+    """Every call of one request."""
+
+    calls: list[AiCall] = Field(default_factory=list, max_length=20)
+
+
+# (system prompt, payload) -> (answer or None, model, requests made, why skipped)
+Ask = Callable[[str, dict[str, Any]], tuple[AiAnswer | None, str, int, str]]
+
+SYSTEM = """You manage the exits and re-entries of a PAPER crypto perpetuals account (no real
+money). A fixed trend rule (50/200-bar averages, 10/30 while ranging) picks the direction;
+every trade has a stop-loss and a take-profit ladder (TP1/TP2/TP3 at the R multiples given;
+R is the distance from entry to the first stop). The owner wants gains secured and more
+trades, but a few big trend winners make most of the profit, so do not cut a healthy trend
+for no reason.
+
+For every coin in `questions` answer one call:
+- open positions: hold | take_profit (close_pct 10-100 of what is left) | tighten_stop
+  (stop_price between the current stop and the price) | close
+- `entry` coins (the rule will open this side now): hold (let it open) | skip
+- `reentry` coins (a winning trade ended today; the rule still points this way): enter |
+  hold (wait for the next UTC day)
+You cannot open anything else, size a trade, widen a stop or change the ladder; such calls
+are ignored. Give a short concrete reason from the numbers (momentum, distance to the next
+TP, giveback from the best price, volatility)."""
+
+
+@dataclass
+class Question:
+    """What one coin is asked about."""
+
+    market: str
+    kind: Literal["position", "entry", "reentry"]
+    side: PerpSide
+
+
+def r_now(acct: PaperPerpsAccount, m: str, price: Decimal) -> Decimal | None:
+    """Open profit of ``m``'s position in R at ``price`` (None without a first stop)."""
+    p = acct.positions[m]
+    if p.initial_stop is None or p.initial_stop == p.entry_price:
+        return None
+    sign = Decimal(1) if p.side == PerpSide.LONG else Decimal(-1)
+    return (price - p.entry_price) * sign / abs(p.entry_price - p.initial_stop)
+
+
+def questions(
+    acct: PaperPerpsAccount,
+    targets: dict[str, PerpSide | None],
+    fills: dict[str, Decimal],
+    ask_from_r: Decimal,
+    clock: datetime,
+) -> list[Question]:
+    """
+    The coins worth a question this bar; empty when nothing needs the model.
+
+    A position is asked about once it is ``ask_from_r`` R in profit. When anything is
+    asked, every open position is included so the model sees the whole account.
+    """
+    entries: list[Question] = []
+    trigger = False
+    for m, side in targets.items():
+        held = acct.positions.get(m)
+        if side is None or (held is not None and held.side == side):
+            continue
+        waiting = m in acct.stopped_today or clock < acct.cooldown_until.get(m, clock)
+        if not waiting:
+            entries.append(Question(m, "entry", side))
+        elif m in acct.won_today and m in acct.stopped_today and held is None:
+            entries.append(Question(m, "reentry", side))
+    for m in acct.positions:
+        r = r_now(acct, m, fills[m])
+        if r is not None and r >= ask_from_r:
+            trigger = True
+    if not trigger and not entries:
+        return []
+    held_q = [Question(m, "position", p.side) for m, p in acct.positions.items()]
+    return [*held_q, *entries]
+
+
+def _num(x: Decimal) -> float:
+    return float(f"{x:.6g}")
+
+
+def payload(
+    acct: PaperPerpsAccount,
+    qs: list[Question],
+    fills: dict[str, Decimal],
+    bars: dict[str, list[Bar]],
+    trend_closes: dict[str, list[Decimal]],
+    candles: int,
+    timeframe: str,
+    now: datetime,
+) -> dict[str, Any]:
+    """The facts the model gets: per coin its position or entry, recent bars and trend."""
+    ladder = acct.params.take_profits or ()
+    out: list[dict[str, Any]] = []
+    for q in qs:
+        m, px = q.market, fills[q.market]
+        tc = trend_closes.get(m, [])
+        item: dict[str, Any] = {
+            "market": m,
+            "kind": q.kind,
+            "side": q.side.value,
+            "price": _num(px),
+            "trend_sma50": _num(sum(tc[-50:], Decimal(0)) / 50) if len(tc) >= 50 else None,
+            "trend_sma200": _num(sum(tc[-200:], Decimal(0)) / 200) if len(tc) >= 200 else None,
+            "daily_move_pct": _num(acct.daily_moves[m] * HUNDRED)
+            if m in acct.daily_moves
+            else None,
+            f"last_{timeframe}_bars_ohlc": [
+                [_num(b.open), _num(b.high), _num(b.low), _num(b.close)] for b in bars[m][-candles:]
+            ],
+        }
+        p = acct.positions.get(m)
+        if q.kind == "position" and p is not None:
+            stop = acct.stop_price(p)
+            r = r_now(acct, m, px)
+            item.update(
+                entry=_num(p.entry_price),
+                stop=None if stop is None else _num(stop),
+                first_stop=None if p.initial_stop is None else _num(p.initial_stop),
+                r_now=None if r is None else _num(r),
+                tps_hit=p.tps_hit,
+                next_tp=None
+                if p.tps_hit >= len(ladder)
+                else _num(acct.tp_price(p, p.tps_hit) or Decimal(0)),
+                hours_open=round((now - p.opened_at).total_seconds() / 3600, 1),
+                open_pnl_usd=_num(pnl_usd(p.side, p.size_usd, p.entry_price, px)),
+            )
+        out.append(item)
+    return {
+        "ladder_r": [_num(r) for r, _ in ladder],
+        "equity_usd": _num(acct.equity(fills)),
+        "questions": out,
+    }
+
+
+def apply(
+    acct: PaperPerpsAccount,
+    answer: AiAnswer,
+    qs: list[Question],
+    fills: dict[str, Decimal],
+    now: datetime,
+    clock: datetime,
+    mode: str,
+    model: str,
+) -> set[str]:
+    """
+    Check every call, apply the allowed ones (``act``), journal each; return skipped entries.
+
+    Args:
+        acct (PaperPerpsAccount): The account.
+        answer (AiAnswer): The model's answer.
+        qs (list[Question]): What was asked.
+        fills (dict[str, Decimal]): Fill prices for this decision.
+        now (datetime): Event time.
+        clock (datetime): The decision bar's close.
+        mode (str): ``shadow`` (journal only) or ``act``.
+        model (str): Model that answered (journaled).
+
+    Returns:
+        set[str]: Coins whose entry the model skipped (only in ``act`` mode).
+    """
+    asked = {q.market: q for q in qs}
+    skipped: set[str] = set()
+    seen: set[str] = set()
+    for c in answer.calls:
+        q = asked.get(c.market)
+        why = _refuse(acct, c, q, fills) if c.market not in seen else "repeated coin"
+        seen.add(c.market)
+        done = why is None and mode == "act" and c.action != "hold"
+        if done:
+            assert q is not None
+            _do(acct, c, q, fills, now, clock, skipped)
+        acct._log(
+            now,
+            "AI_DECISION",
+            market=c.market,
+            action=c.action,
+            close_pct=None if c.close_pct is None else str(c.close_pct),
+            stop_price=None if c.stop_price is None else str(c.stop_price),
+            applied=done,
+            refused=why,
+            mode=mode,
+            model=model,
+            reason=c.reason,
+        )
+    return skipped
+
+
+def _refuse(
+    acct: PaperPerpsAccount, c: AiCall, q: Question | None, fills: dict[str, Decimal]
+) -> str | None:
+    """Why a call may not be applied, or None when it is allowed."""
+    if q is None:
+        return "coin was not asked about"
+    allowed = {
+        "position": {"hold", "take_profit", "tighten_stop", "close"},
+        "entry": {"hold", "skip"},
+        "reentry": {"hold", "enter"},
+    }[q.kind]
+    if c.action not in allowed:
+        return f"{c.action} is not allowed for a {q.kind} question"
+    p = acct.positions.get(c.market)
+    if q.kind == "position" and p is None:
+        return "position already closed"
+    if c.action == "take_profit":
+        assert p is not None
+        if c.close_pct is None:
+            return "take_profit needs close_pct"
+        if (r := r_now(acct, c.market, fills[c.market])) is None or r <= 0:
+            return "take_profit only on a winning position"
+    if c.action == "tighten_stop":
+        assert p is not None
+        old, px = acct.stop_price(p), fills[c.market]
+        sign = Decimal(1) if p.side == PerpSide.LONG else Decimal(-1)
+        if c.stop_price is None or old is None:
+            return "tighten_stop needs stop_price and a current stop"
+        if (c.stop_price - old) * sign <= 0:
+            return "new stop is not tighter than the current one"
+        if (px - c.stop_price) * sign < px * MIN_STOP_GAP:
+            return "new stop is at or past the price"
+    return None
+
+
+def _do(
+    acct: PaperPerpsAccount,
+    c: AiCall,
+    q: Question,
+    fills: dict[str, Decimal],
+    now: datetime,
+    clock: datetime,
+    skipped: set[str],
+) -> None:
+    """Apply one allowed call."""
+    m = c.market
+    if c.action == "skip":
+        skipped.add(m)
+    elif c.action == "enter":
+        acct.stopped_today.discard(m)
+    elif c.action == "tighten_stop":
+        acct.positions[m].moved_stop = c.stop_price
+    elif c.action == "close" or (c.action == "take_profit" and c.close_pct == HUNDRED):
+        p = acct.positions[m]
+        px = fills[m]
+        net = (
+            p.realized_usd
+            + pnl_usd(p.side, p.size_usd, p.entry_price, px)
+            - fee_usd(p.size_usd, acct.params.close_fee_bps)
+            - p.borrow_fees_usd
+        )
+        reason = "AI_TAKE_PROFIT" if c.action == "take_profit" else "AI_EXIT"
+        acct.close(m, fills, now, reason=reason, clock=clock)
+        acct.stopped_today.add(m)
+        if net > 0:
+            acct.won_today.add(m)
+    elif c.action == "take_profit":
+        assert c.close_pct is not None
+        acct._close_part(m, c.close_pct / HUNDRED, fills[m], now, "AI")
+
+
+def step(
+    acct: PaperPerpsAccount,
+    ask: Ask,
+    cfg: AiTradeDecisions,
+    mode: str,
+    account: str,
+    targets: dict[str, PerpSide | None],
+    fills: dict[str, Decimal],
+    bars: dict[str, list[Bar]],
+    trend_closes: dict[str, list[Decimal]],
+    timeframe: str,
+    now: datetime,
+    clock: datetime,
+    meta: dict[str, Any],
+) -> set[str]:
+    """
+    One AI step for the newest bar; returns the coins whose entry is skipped.
+
+    The daily request count is kept in ``meta["ai_calls"]`` (``{"day", "calls"}``). Any
+    failure journals ``AI_DECISION_SKIPPED`` and changes nothing.
+    """
+    if mode not in MODES:
+        return set()
+    qs = questions(acct, targets, fills, cfg.ask_from_r, clock)
+    if not qs:
+        return set()
+    day = clock.date().isoformat()
+    used = meta.get("ai_calls") or {}
+    calls = int(used.get("calls", 0)) if used.get("day") == day else 0
+    budget = cfg.daily_call_budget.get(account, 0)
+    if calls >= budget:
+        acct._log(now, "AI_DECISION_SKIPPED", reason=f"daily budget of {budget} used")
+        return set()
+    body = payload(acct, qs, fills, bars, trend_closes, cfg.candles, timeframe, now)
+    try:
+        answer, model, n, why = ask(SYSTEM, body)
+    except Exception as exc:  # noqa: BLE001 - the rules keep running whatever the model does
+        answer, model, n, why = None, "?", 1, f"{type(exc).__name__}: {str(exc)[:200]}"
+    meta["ai_calls"] = {"day": day, "calls": calls + max(n, 1)}
+    if answer is None:
+        acct._log(now, "AI_DECISION_SKIPPED", reason=why or "no answer", model=model)
+        return set()
+    return apply(acct, answer, qs, fills, now, clock, mode, model)

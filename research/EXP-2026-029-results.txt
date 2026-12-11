@@ -1,0 +1,107 @@
+EXP-2026-029 results (2026-12-11). research/run_exp029.py on Binance candles to 2026-11-24
+(owner's Mac data/top20). Balance 100x the configured $2,500, live configs except the ladder.
+dev = 2020-10-01..2024-01-01, hold = 2024-01-01..2026-11-25 (hold reused by 20+ experiments:
+a validation set, not a clean test). Columns: return a year | Sharpe | max drawdown | entries
+a month | whole-trade win rate | take-profit fills | rule-stand-in AI exits.
+Ladders: L4812 = 4/8/12R 25/25/50 (live until UD-36), L246 = 2/4/6R 25/25/50 (UD-36 choice),
+L1525 = 1.5/3/5R 30/30/40, L123 = 1/2/3R 33/33/34, NONE = no ladder (spot-perps live).
++RE = re-enter on the next bar after a winning exit; +G = give back half of a 2R+ peak, exit;
++F = 10/30 average turns against a 1R+ winner, exit. +RE+G rows are void: the first run
+reused the closed trade's peak for the re-entered one (bug, fixed after; not re-run).
+
+main       dev  L4812          |   207.2%/yr | Sharpe  1.70 | DD 56.6% |  25.6 trades/mo | win 38.9% | TP fills 142 | AI exits 0
+main       dev  L4812+RE       |   216.3%/yr | Sharpe  1.73 | DD 56.1% |  25.9 trades/mo | win 38.7% | TP fills 145 | AI exits 0
+main       dev  L246           |   132.7%/yr | Sharpe  1.41 | DD 56.3% |  30.1 trades/mo | win 41.2% | TP fills 400 | AI exits 0
+main       dev  L246+RE        |   134.2%/yr | Sharpe  1.40 | DD 63.4% |  31.0 trades/mo | win 41.6% | TP fills 418 | AI exits 0
+main       dev  L1525          |   144.8%/yr | Sharpe  1.51 | DD 48.4% |  32.9 trades/mo | win 45.2% | TP fills 594 | AI exits 0
+main       dev  L1525+RE       |   142.4%/yr | Sharpe  1.47 | DD 55.6% |  34.6 trades/mo | win 45.2% | TP fills 632 | AI exits 0
+main       dev  L123           |    77.0%/yr | Sharpe  1.13 | DD 62.3% |  40.9 trades/mo | win 50.7% | TP fills 1074 | AI exits 0
+main       dev  L123+RE        |    75.4%/yr | Sharpe  1.10 | DD 55.9% |  44.5 trades/mo | win 50.2% | TP fills 1185 | AI exits 0
+main       dev  L4812+G        |   193.2%/yr | Sharpe  1.64 | DD 68.2% |  29.7 trades/mo | win 41.3% | TP fills 122 | AI exits 188
+main       dev  L4812+F        |   193.4%/yr | Sharpe  1.63 | DD 60.1% |  31.6 trades/mo | win 40.9% | TP fills 110 | AI exits 210
+main       dev  L246+RE+F      |   136.9%/yr | Sharpe  1.39 | DD 65.4% |  35.8 trades/mo | win 42.4% | TP fills 374 | AI exits 180
+main       hold L4812          |    58.4%/yr | Sharpe  0.94 | DD 74.2% |  26.8 trades/mo | win 35.0% | TP fills 115 | AI exits 0
+main       hold L4812+RE       |    63.1%/yr | Sharpe  0.97 | DD 77.4% |  26.9 trades/mo | win 35.3% | TP fills 117 | AI exits 0
+main       hold L246           |    86.3%/yr | Sharpe  1.12 | DD 72.2% |  30.9 trades/mo | win 39.6% | TP fills 364 | AI exits 0
+main       hold L246+RE        |    73.8%/yr | Sharpe  1.04 | DD 72.0% |  31.8 trades/mo | win 39.2% | TP fills 379 | AI exits 0
+main       hold L1525          |    62.9%/yr | Sharpe  0.98 | DD 72.8% |  34.1 trades/mo | win 41.8% | TP fills 522 | AI exits 0
+main       hold L1525+RE       |    31.1%/yr | Sharpe  0.73 | DD 77.7% |  35.7 trades/mo | win 40.8% | TP fills 541 | AI exits 0
+main       hold L123           |    36.9%/yr | Sharpe  0.79 | DD 80.9% |  43.1 trades/mo | win 48.1% | TP fills 1007 | AI exits 0
+main       hold L123+RE        |    -5.9%/yr | Sharpe  0.36 | DD 86.6% |  47.7 trades/mo | win 47.1% | TP fills 1094 | AI exits 0
+main       hold L4812+G        |    73.7%/yr | Sharpe  1.03 | DD 72.6% |  32.0 trades/mo | win 38.2% | TP fills 110 | AI exits 193
+main       hold L4812+F        |    32.4%/yr | Sharpe  0.76 | DD 83.7% |  32.9 trades/mo | win 36.7% | TP fills 99 | AI exits 183
+main       hold L246+RE+F      |    25.0%/yr | Sharpe  0.70 | DD 87.4% |  37.4 trades/mo | win 38.8% | TP fills 344 | AI exits 172
+degen      dev  L4812          |    79.9%/yr | Sharpe  1.29 | DD 56.6% |  40.0 trades/mo | win 34.9% | TP fills 218 | AI exits 0
+degen      dev  L4812+RE       |    65.7%/yr | Sharpe  1.14 | DD 57.6% |  40.9 trades/mo | win 34.5% | TP fills 223 | AI exits 0
+degen      dev  L246           |    56.0%/yr | Sharpe  1.09 | DD 55.9% |  46.7 trades/mo | win 38.7% | TP fills 618 | AI exits 0
+degen      dev  L246+RE        |    41.5%/yr | Sharpe  0.89 | DD 58.3% |  49.8 trades/mo | win 37.9% | TP fills 668 | AI exits 0
+degen      dev  L1525          |    59.3%/yr | Sharpe  1.18 | DD 56.6% |  51.4 trades/mo | win 42.3% | TP fills 913 | AI exits 0
+degen      dev  L1525+RE       |    23.5%/yr | Sharpe  0.66 | DD 66.9% |  56.3 trades/mo | win 41.1% | TP fills 993 | AI exits 0
+degen      dev  L123           |    27.1%/yr | Sharpe  0.74 | DD 55.1% |  63.4 trades/mo | win 48.7% | TP fills 1614 | AI exits 0
+degen      dev  L123+RE        |     2.7%/yr | Sharpe  0.31 | DD 66.1% |  74.7 trades/mo | win 48.3% | TP fills 1945 | AI exits 0
+degen      dev  L4812+G        |    75.9%/yr | Sharpe  1.25 | DD 57.0% |  47.9 trades/mo | win 38.8% | TP fills 178 | AI exits 345
+degen      dev  L4812+F        |    79.2%/yr | Sharpe  1.25 | DD 59.3% |  57.0 trades/mo | win 39.4% | TP fills 138 | AI exits 504
+degen      dev  L246+RE+F      |    24.2%/yr | Sharpe  0.66 | DD 72.7% |  64.0 trades/mo | win 39.8% | TP fills 563 | AI exits 485
+degen      hold L4812          |     9.4%/yr | Sharpe  0.45 | DD 76.5% |  43.0 trades/mo | win 31.6% | TP fills 195 | AI exits 0
+degen      hold L4812+RE       |     8.0%/yr | Sharpe  0.43 | DD 76.2% |  43.2 trades/mo | win 31.6% | TP fills 197 | AI exits 0
+degen      hold L246           |     8.8%/yr | Sharpe  0.43 | DD 67.3% |  50.4 trades/mo | win 35.5% | TP fills 571 | AI exits 0
+degen      hold L246+RE        |   -12.4%/yr | Sharpe  0.09 | DD 80.2% |  54.0 trades/mo | win 34.7% | TP fills 614 | AI exits 0
+degen      hold L1525          |    -4.2%/yr | Sharpe  0.18 | DD 68.9% |  55.7 trades/mo | win 39.3% | TP fills 826 | AI exits 0
+degen      hold L1525+RE       |   -20.1%/yr | Sharpe -0.12 | DD 80.0% |  60.6 trades/mo | win 38.1% | TP fills 906 | AI exits 0
+degen      hold L123           |   -19.9%/yr | Sharpe -0.20 | DD 79.5% |  68.0 trades/mo | win 45.9% | TP fills 1492 | AI exits 0
+degen      hold L123+RE        |   -33.9%/yr | Sharpe -0.45 | DD 85.1% |  80.1 trades/mo | win 45.5% | TP fills 1826 | AI exits 0
+degen      hold L4812+G        |    -6.4%/yr | Sharpe  0.20 | DD 81.2% |  52.0 trades/mo | win 34.5% | TP fills 154 | AI exits 314
+degen      hold L4812+F        |   -17.7%/yr | Sharpe  0.01 | DD 84.1% |  61.0 trades/mo | win 35.0% | TP fills 116 | AI exits 431
+degen      hold L246+RE+F      |   -20.2%/yr | Sharpe -0.02 | DD 81.1% |  67.8 trades/mo | win 36.7% | TP fills 530 | AI exits 435
+spot-perps dev  L4812          |    37.1%/yr | Sharpe  1.36 | DD 20.9% |  25.5 trades/mo | win 38.5% | TP fills 122 | AI exits 0
+spot-perps dev  L4812+RE       |    36.9%/yr | Sharpe  1.36 | DD 22.1% |  25.6 trades/mo | win 38.6% | TP fills 122 | AI exits 0
+spot-perps dev  L246           |    29.5%/yr | Sharpe  1.20 | DD 19.5% |  29.9 trades/mo | win 40.0% | TP fills 356 | AI exits 0
+spot-perps dev  L246+RE        |    26.1%/yr | Sharpe  1.06 | DD 22.8% |  31.1 trades/mo | win 39.7% | TP fills 373 | AI exits 0
+spot-perps dev  L1525          |    33.1%/yr | Sharpe  1.38 | DD 18.6% |  32.6 trades/mo | win 43.9% | TP fills 540 | AI exits 0
+spot-perps dev  L1525+RE       |    25.1%/yr | Sharpe  1.08 | DD 23.7% |  34.7 trades/mo | win 43.3% | TP fills 573 | AI exits 0
+spot-perps dev  L123           |    27.7%/yr | Sharpe  1.24 | DD 15.5% |  39.5 trades/mo | win 49.1% | TP fills 977 | AI exits 0
+spot-perps dev  L123+RE        |    25.9%/yr | Sharpe  1.10 | DD 24.9% |  43.7 trades/mo | win 49.0% | TP fills 1113 | AI exits 0
+spot-perps dev  L4812+G        |    33.0%/yr | Sharpe  1.26 | DD 22.2% |  29.5 trades/mo | win 40.4% | TP fills 100 | AI exits 177
+spot-perps dev  L4812+F        |    39.1%/yr | Sharpe  1.40 | DD 22.5% |  31.3 trades/mo | win 40.2% | TP fills 98 | AI exits 188
+spot-perps dev  L246+RE+F      |    31.0%/yr | Sharpe  1.19 | DD 17.9% |  35.5 trades/mo | win 42.3% | TP fills 333 | AI exits 173
+spot-perps hold L4812          |    13.2%/yr | Sharpe  0.70 | DD 21.4% |  23.8 trades/mo | win 35.2% | TP fills 48 | AI exits 0
+spot-perps hold L4812+RE       |    13.1%/yr | Sharpe  0.70 | DD 21.5% |  23.9 trades/mo | win 35.2% | TP fills 48 | AI exits 0
+spot-perps hold L246           |    15.4%/yr | Sharpe  0.84 | DD 19.9% |  25.5 trades/mo | win 37.7% | TP fills 169 | AI exits 0
+spot-perps hold L246+RE        |    13.3%/yr | Sharpe  0.73 | DD 21.3% |  25.8 trades/mo | win 36.9% | TP fills 169 | AI exits 0
+spot-perps hold L1525          |    14.5%/yr | Sharpe  0.84 | DD 22.8% |  26.7 trades/mo | win 39.0% | TP fills 261 | AI exits 0
+spot-perps hold L1525+RE       |    13.6%/yr | Sharpe  0.78 | DD 20.9% |  27.4 trades/mo | win 39.2% | TP fills 271 | AI exits 0
+spot-perps hold L123           |    10.5%/yr | Sharpe  0.65 | DD 23.1% |  32.0 trades/mo | win 44.2% | TP fills 540 | AI exits 0
+spot-perps hold L123+RE        |    12.3%/yr | Sharpe  0.70 | DD 20.2% |  33.3 trades/mo | win 44.6% | TP fills 570 | AI exits 0
+spot-perps hold L4812+G        |    13.4%/yr | Sharpe  0.71 | DD 22.1% |  26.0 trades/mo | win 36.3% | TP fills 47 | AI exits 94
+spot-perps hold L4812+F        |    12.7%/yr | Sharpe  0.66 | DD 23.1% |  28.1 trades/mo | win 36.6% | TP fills 36 | AI exits 128
+spot-perps hold L246+RE+F      |    11.0%/yr | Sharpe  0.60 | DD 27.6% |  29.4 trades/mo | win 37.5% | TP fills 149 | AI exits 122
+top10      dev  L4812          |    15.9%/yr | Sharpe  1.19 | DD 17.9% | 116.9 trades/mo | win 35.7% | TP fills 126 | AI exits 0
+top10      dev  L4812+RE       |    15.8%/yr | Sharpe  1.18 | DD 18.2% | 117.1 trades/mo | win 35.7% | TP fills 127 | AI exits 0
+top10      dev  L246           |    12.3%/yr | Sharpe  1.06 | DD 17.6% | 119.0 trades/mo | win 36.0% | TP fills 354 | AI exits 0
+top10      dev  L246+RE        |    13.0%/yr | Sharpe  1.11 | DD 17.7% | 120.1 trades/mo | win 36.3% | TP fills 368 | AI exits 0
+top10      dev  L1525          |    10.8%/yr | Sharpe  1.00 | DD 17.7% | 120.9 trades/mo | win 36.6% | TP fills 544 | AI exits 0
+top10      dev  L1525+RE       |    11.3%/yr | Sharpe  1.03 | DD 16.2% | 122.1 trades/mo | win 36.6% | TP fills 561 | AI exits 0
+top10      dev  L123           |     7.2%/yr | Sharpe  0.73 | DD 17.5% | 127.0 trades/mo | win 38.6% | TP fills 1033 | AI exits 0
+top10      dev  L123+RE        |     8.3%/yr | Sharpe  0.80 | DD 19.2% | 130.6 trades/mo | win 38.5% | TP fills 1115 | AI exits 0
+top10      dev  L4812+G        |    14.0%/yr | Sharpe  1.10 | DD 17.2% | 120.7 trades/mo | win 36.3% | TP fills 98 | AI exits 210
+top10      dev  L4812+F        |    11.5%/yr | Sharpe  0.92 | DD 19.2% | 131.6 trades/mo | win 36.5% | TP fills 40 | AI exits 475
+top10      dev  L246+RE+F      |    10.1%/yr | Sharpe  0.82 | DD 20.9% | 132.7 trades/mo | win 36.5% | TP fills 255 | AI exits 475
+top10      hold L4812          |     9.3%/yr | Sharpe  0.78 | DD 15.1% | 113.8 trades/mo | win 32.7% | TP fills 101 | AI exits 0
+top10      hold L4812+RE       |    10.5%/yr | Sharpe  0.85 | DD 15.1% | 113.8 trades/mo | win 32.8% | TP fills 104 | AI exits 0
+top10      hold L246           |     7.0%/yr | Sharpe  0.65 | DD 15.0% | 115.5 trades/mo | win 33.3% | TP fills 308 | AI exits 0
+top10      hold L246+RE        |     8.1%/yr | Sharpe  0.74 | DD 15.2% | 116.0 trades/mo | win 33.3% | TP fills 320 | AI exits 0
+top10      hold L1525          |     6.0%/yr | Sharpe  0.61 | DD 14.9% | 117.2 trades/mo | win 34.0% | TP fills 481 | AI exits 0
+top10      hold L1525+RE       |     6.2%/yr | Sharpe  0.62 | DD 15.3% | 118.5 trades/mo | win 34.0% | TP fills 499 | AI exits 0
+top10      hold L123           |     4.5%/yr | Sharpe  0.49 | DD 15.1% | 123.3 trades/mo | win 35.8% | TP fills 944 | AI exits 0
+top10      hold L123+RE        |     5.3%/yr | Sharpe  0.55 | DD 15.0% | 126.1 trades/mo | win 36.1% | TP fills 986 | AI exits 0
+top10      hold L4812+G        |     8.8%/yr | Sharpe  0.75 | DD 15.3% | 117.1 trades/mo | win 33.2% | TP fills 88 | AI exits 193
+top10      hold L4812+F        |     6.8%/yr | Sharpe  0.58 | DD 16.8% | 127.8 trades/mo | win 34.1% | TP fills 40 | AI exits 423
+top10      hold L246+RE+F      |     5.0%/yr | Sharpe  0.45 | DD 18.1% | 129.2 trades/mo | win 34.2% | TP fills 233 | AI exits 425
+spot-perps dev  NONE           |    82.6%/yr | Sharpe  1.86 | DD 29.2% |  23.3 trades/mo | win 39.4%
+spot-perps hold NONE           |    14.7%/yr | Sharpe  0.71 | DD 23.9% |  23.6 trades/mo | win 35.2%
+
+Reading: closer ladders raise the win rate and the trade count a little, and lower the
+return in most cells (main hold is the exception: L246 86%/yr vs 58%). Automatic re-entry
+after a win and both rule stand-ins for AI exits mostly lowered returns. An LLM's own calls
+cannot be replayed honestly (it has seen these prices; 50 free requests a day), so the AI
+step is judged forward on paper from its AI_DECISION journal.

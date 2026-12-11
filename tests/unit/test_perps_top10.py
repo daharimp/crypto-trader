@@ -93,7 +93,7 @@ def test_top10_file_holds_the_owner_values_and_is_listed_everywhere() -> None:
     assert p.liquidation_buffer_daily_moves == D(8)
     assert p.max_leverage == p.target_leverage == D(5)
     assert p.stop_loss_pct_of_collateral == D(30)  # owner rule: every trade has a stop
-    assert p.take_profits == ((D(4), D(25)), (D(8), D(25)), (D(12), D(50)))
+    assert p.take_profits == ((D(2), D(25)), (D(4), D(25)), (D(6), D(50)))  # UD-36
     assert p.max_open_positions == 10 and p.daily_loss_limit_pct == D(15)
     assert (p.open_fee_bps, p.close_fee_bps) == (D(7), D(7))
     assert p.borrow_rate_pct_per_hour == D("0.0016")

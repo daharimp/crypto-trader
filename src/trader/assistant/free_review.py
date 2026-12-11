@@ -70,7 +70,7 @@ def _http_post(
     except urllib.error.HTTPError as exc:
         # Reason: "HTTP Error 400: Bad Request" alone cannot be diagnosed from the ops repo;
         # the provider's error body says why (it never echoes the Authorization header).
-        detail = exc.read()[:300].decode("utf-8", "replace") if exc.fp else ""
+        detail = exc.read()[:800].decode("utf-8", "replace") if exc.fp else ""
         raise RuntimeError(f"HTTP {exc.code}: {detail or exc.reason}") from exc
     return out
 
@@ -164,7 +164,7 @@ class FreeReviewer:
                 model = str(resp.get("model") or models[0])
                 text = reply_text(resp)
             except Exception as exc:  # noqa: BLE001 - an outage or rate limit means skip, not crash
-                reason = f"request failed ({type(exc).__name__}: {str(exc)[:200]})"
+                reason = f"request failed ({type(exc).__name__}: {str(exc)[:900]})"
                 continue
             if schema is None:
                 text = _THINK.sub("", text).strip()

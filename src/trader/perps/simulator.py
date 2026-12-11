@@ -48,6 +48,8 @@ class PaperPerpsAccount:
     cooldown_until: dict[str, datetime] = field(default_factory=dict)
     # ADR-054: each market's confidence at this decision (0 to 1), set by the caller.
     confidence: dict[str, Decimal] = field(default_factory=dict)
+    # ADR-059: markets whose trade closed with a net gain today (the AI may re-enter them).
+    won_today: set[str] = field(default_factory=set)
 
     @classmethod
     def start(cls, params: PerpsParams, now: datetime) -> PaperPerpsAccount:
@@ -96,15 +98,7 @@ class PaperPerpsAccount:
         return total
 
     def view(self, marks: dict[str, Decimal]) -> AccountView:
-        """
-        Snapshot for the risk checks.
-
-        Args:
-            marks (dict[str, Decimal]): Mark price per market.
-
-        Returns:
-            AccountView: View.
-        """
+        """Snapshot for the risk checks at the mark price per market (``marks``)."""
         return AccountView(
             free_cash_usd=self.cash_usd,
             equity_usd=self.equity(marks),
@@ -200,6 +194,7 @@ class PaperPerpsAccount:
         if today != self.day:
             self.day, self.day_start_equity_usd = today, self.equity(marks)
             self.stopped_today, self.day_halted = set(), False
+            self.won_today = set()
             self._log(now, "DAY_ROLLED", day=today, equity_usd=str(self.day_start_equity_usd))
 
     def _liquidatable(self, p: PerpPosition, px: Decimal) -> bool:
@@ -279,7 +274,7 @@ class PaperPerpsAccount:
             self.stopped_today.add(m)
 
     def _close_part(
-        self, market: str, fraction: Decimal, price: Decimal, now: datetime, step: int
+        self, market: str, fraction: Decimal, price: Decimal, now: datetime, step: int | str
     ) -> None:
         """
         Close ``fraction`` of an open position at ``price`` (a take-profit, ADR-045).
@@ -289,7 +284,7 @@ class PaperPerpsAccount:
             fraction (Decimal): Share of the current size, between 0 and 1.
             price (Decimal): Fill price.
             now (datetime): Current time (UTC).
-            step (int): Ladder step (1-based), journaled.
+            step (int | str): Ladder step (1-based), or "AI" (ADR-059), journaled.
         """
         p = self.positions[market]
         size = (p.size_usd * fraction).quantize(CENT)
@@ -324,8 +319,7 @@ class PaperPerpsAccount:
         """
         Journal ``DAY_HALTED`` once when today's loss reaches the daily loss limit (ADR-038).
 
-        The risk checks already refuse new opens past the limit; this only records it so the
-        owner gets one alert to stop and look for the rest of the UTC day.
+        The risk checks already refuse new opens; this records it for one alert a day.
 
         Args:
             marks (dict[str, Decimal]): Mark prices.
@@ -449,7 +443,9 @@ class PaperPerpsAccount:
             fees_usd=str(close_fee + borrow),
             reason=reason,
         )
-        self._rest(market, p.realized_usd + pnl - close_fee - borrow, clock or now, now)
+        if (net := p.realized_usd + pnl - close_fee - borrow) > 0:
+            self.won_today.add(market)
+        self._rest(market, net, clock or now, now)
         return True
 
     def _rest(self, market: str, net_usd: Decimal, clock: datetime, now: datetime) -> None:

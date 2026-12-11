@@ -73,6 +73,10 @@ class FreeTradeReviews(BaseModel):
     judge_models: list[str] = Field(default_factory=list, max_length=3)
     memory_reviews: int = Field(default=5, ge=0, le=20)
     follow_up_bars: int = Field(default=6, ge=1, le=48)
+    # ADR-058: a review that fails (outage, busy model, provider error) is tried again on a
+    # later pass, at most ``max_attempts`` times and ``retry_after_minutes`` apart.
+    max_attempts: int = Field(default=1, ge=1, le=5)
+    retry_after_minutes: int = Field(default=90, ge=10, le=720)
 
     @model_validator(mode="after")
     def _models_when_enabled(self) -> FreeTradeReviews:

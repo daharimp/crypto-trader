@@ -63,3 +63,8 @@ free_trade_reviews:
   # calls proved right once 6 candles after the exit had closed (data/reports/trades/lessons.md).
   memory_reviews: 5
   follow_up_bars: 6
+  # ADR-058: a trade whose review failed (provider error, timeout, busy model) is tried again
+  # on a later pass, up to 3 attempts at least 90 minutes apart; failed requests still count
+  # toward the daily budget.
+  max_attempts: 3
+  retry_after_minutes: 90

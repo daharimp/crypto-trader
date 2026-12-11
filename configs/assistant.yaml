@@ -31,11 +31,17 @@ server_ai_reviews: false
 # closes; the daily Claude review reads those notes plus the raw facts. The key is read only
 # from OPENROUTER_API_KEY in the server's .env; without it these reviews skip quietly. Free
 # models change often: edit the list here (tried in order) when one disappears.
+# Models (2026-12-11, ADR-059): Gemma 4 31B (free) was dropped: its upstream provider kept
+# answering "API key not valid" since Dec 1 (most likely a Google key on OpenRouter's side;
+# the owner has none). Meta Muse Ember 1.1 (free since 2026-12-09) leads: its 1.0 scores 110.7 on gradually.ai's
+# index (rank 19) against Nemotron 3 Ultra's 67.2 (rank 89), ahead on reasoning and finance.
+# Nemotron 3 Ultra is the fallback; it returned empty answers 14 times, likely when its
+# reasoning used up max_tokens. Re-check the free list monthly: it changes often.
 free_trade_reviews:
   enabled: true
   models:
+    - meta/muse-ember-1.1:free
     - nvidia/nemotron-3-ultra-550b-a55b:free
-    - google/gemma-4-31b-it:free
   reasoning_effort: medium
   max_tokens: 4000
   retries: 1
@@ -52,14 +58,14 @@ free_trade_reviews:
   # independent; each list falls back to the next model when one is busy.
   debate: true
   bull_models:
+    - meta/muse-ember-1.1:free
     - nvidia/nemotron-3-ultra-550b-a55b:free
-    - google/gemma-4-31b-it:free
   bear_models:
-    - google/gemma-4-31b-it:free
     - nvidia/nemotron-3-ultra-550b-a55b:free
+    - meta/muse-ember-1.1:free
   judge_models:
-    - nvidia/nemotron-3-ultra-550b-a55b:free
-    - google/gemma-4-31b-it:free
+    - meta/muse-ember-1.1:free
+    - nvidia/nemotron-3.5-super-vl:free
   # Memory: the judge sees its last 5 verdicts on the account and whether their stop and exit
   # calls proved right once 6 candles after the exit had closed (data/reports/trades/lessons.md).
   memory_reviews: 5
@@ -75,8 +81,9 @@ free_trade_reviews:
 # lifts the cap to 1,000 a day.
 ai_trade_decisions:
   models:
+    - meta/muse-ember-1.1:free
     - nvidia/nemotron-3-ultra-550b-a55b:free
-    - google/gemma-4-31b-it:free
+    - nvidia/nemotron-3.5-super-vl:free
   reasoning_effort: low
   max_tokens: 3000
   retries: 1

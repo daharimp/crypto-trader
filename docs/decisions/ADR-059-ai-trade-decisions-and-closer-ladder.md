@@ -38,5 +38,12 @@
   compare trades before and after the `SETTINGS_CHANGED` line, and read `AI_DECISION` events
   for calls that helped or hurt. The rule stand-ins in EXP-2026-029 suggest early exits are
   more likely to cost return than add it; switch an account to `shadow` or remove the key
-  to return to rules only. With the free models failing (Google BYOK key "API key not
-  valid", ADR-058), most bars may run rules-only until the key is fixed.
+  to return to rules only.
+- **Models (same day):** the owner has no Google key on OpenRouter, so the "API key not valid"
+  400s came from the upstream provider of `google/gemma-4-31b-it:free` (Google-style body).
+  Gemma is dropped everywhere. Meta Muse Ember 1.1 (free since 2026-12-09) leads the AI step
+  and the reviews: its 1.0 version scores 110.7 on gradually.ai's index (rank 19 of 122)
+  against Nemotron 3 Ultra's 67.2 (rank 89), ahead on reasoning and finance. Nemotron 3 Ultra
+  and Nemotron 3.5 Super VL are the fallbacks; the bear side of a debate starts on Nemotron so
+  the two sides stay independent. Provider error bodies are kept to 800 characters (was 300,
+  which cut off the provider's name) and failure reasons to 900.

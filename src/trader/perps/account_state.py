@@ -31,6 +31,7 @@ def dump_account(acct: PaperPerpsAccount) -> dict[str, Any]:
         "realized_pnl_usd": str(acct.realized_pnl_usd),
         "fees_paid_usd": str(acct.fees_paid_usd),
         "stopped_today": sorted(acct.stopped_today),
+        "won_today": sorted(acct.won_today),
         "day_halted": acct.day_halted,
         "cooldown_until": {m: iso(t) for m, t in sorted(acct.cooldown_until.items())},
         "positions": {
@@ -61,6 +62,7 @@ def load_account(params: PerpsParams, d: dict[str, Any]) -> PaperPerpsAccount:
     acct.fees_paid_usd = Decimal(d["fees_paid_usd"])
     # Reason: state files written before ADR-038 have neither key.
     acct.stopped_today = set(d.get("stopped_today", []))
+    acct.won_today = set(d.get("won_today", []))  # Reason: state before ADR-059 has none.
     acct.day_halted = bool(d.get("day_halted", False))
     if params.cooldown_after_loss_hours is not None:
         # Reason: waits saved while the setting was on end with it; state written before

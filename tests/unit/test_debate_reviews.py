@@ -31,7 +31,9 @@ GOOD = json.dumps(VERDICT.model_dump())
 
 def _cfg(**over: Any) -> ra.FreeTradeReviews:
     base = ra.load_assistant_settings(SHIPPED_CONFIGS).free_trade_reviews
-    return base.model_copy(update=over)
+    # Reason: these tests were written for a 45-request budget; the shipped one is lower
+    # since ADR-059 shares the free requests with the AI step.
+    return base.model_copy(update={"daily_call_budget": 45, **over})
 
 
 def _facts(t: dict[str, Any]) -> dict[str, Any]:

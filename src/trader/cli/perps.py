@@ -129,6 +129,41 @@ def _account_or_exit(account: str) -> str:
     return account
 
 
+def _ai_for(account: str, params: PerpsParams) -> tuple[object | None, object | None, str]:
+    """The AI step's client and settings for ``account`` (ADR-059), and a one-line status."""
+    import os
+
+    from trader.assistant.free_review import KEY_ENV, FreeReviewer
+    from trader.common.paths import configs_root
+    from trader.perps.ai_decisions import AiAnswer
+    from trader.perps.review_agents import FreeTradeReviews, load_assistant_settings
+
+    if not params.ai_decisions:
+        return None, None, "AI decisions off (rules only)"
+    cfg = load_assistant_settings(configs_root()).ai_trade_decisions
+    key = os.environ.get(KEY_ENV, "").strip()
+    if not key or not cfg.models:
+        return None, cfg, f"AI decisions {params.ai_decisions} but no key or model: rules only"
+    client = FreeReviewer(
+        key,
+        FreeTradeReviews(
+            enabled=True,
+            models=cfg.models,
+            base_url=cfg.base_url,
+            max_tokens=cfg.max_tokens,
+            reasoning_effort=cfg.reasoning_effort,
+            retries=cfg.retries,
+            timeout_s=cfg.timeout_s,
+        ),
+    )
+    budget = cfg.daily_call_budget.get(account, 0)
+
+    def ask(system: str, payload: dict[str, object]) -> tuple[object, str, int, str]:
+        return client.ask(system, payload, cfg.models, AiAnswer)
+
+    return ask, cfg, f"AI decisions {params.ai_decisions}, up to {budget} requests a day"
+
+
 def _params_or_exit(account: str = "main") -> PerpsParams:
     """Load an account's perps parameters or exit 3 (unresolved) / 2 (invalid)."""
     try:
@@ -161,7 +196,8 @@ def validate(account: str = typer.Option("main", "--account", help=ACCOUNT_HELP)
         f"buffer {params.liquidation_buffer_daily_moves or 'off'} daily moves, "
         f"stop {f'{stop}% of collateral' if stop else 'off'}, "
         f"daily loss limit {params.daily_loss_limit_pct}%, take-profit ladder {ladder}, "
-        f"cooldown after a losing trade {f'{rest} hours' if rest else 'off'}"
+        f"cooldown after a losing trade {f'{rest} hours' if rest else 'off'}, "
+        f"AI decisions {params.ai_decisions or 'off'}"
     )
 
 
@@ -279,6 +315,7 @@ def paper_run(
         typer.echo(f"perps session not started: {exc}", err=True)
         raise typer.Exit(EXIT_INVALID) from None
     alerter = Alerter.from_env(ACCOUNTS[account][2])
+    ai_ask, ai_cfg, ai_status = _ai_for(account, params)
     state_path, events_path = account_paths(data_root(), account)
     paced = PACING.get(account)
     fetch: CandleFetcher = (
@@ -299,6 +336,9 @@ def paper_run(
             trend_timeframe="4h" if timeframe == "1h" else None,
             equity_path=account_equity_path(data_root(), account),
             settle_seconds=paced[1] if paced else SETTLE_SECONDS,
+            ai_ask=ai_ask,  # type: ignore[arg-type]
+            ai_cfg=ai_cfg,  # type: ignore[arg-type]
+            account=account,
         )
     except (SessionStateError, ValueError) as exc:
         typer.echo(f"perps session not started: {exc}", err=True)
@@ -316,7 +356,7 @@ def paper_run(
 
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
-    alerter.send(f"session {'resumed' if resumed else 'started'} (simulated money)")
+    alerter.send(f"session {'resumed' if resumed else 'started'} (simulated money); {ai_status}")
     failing = False
     while not stop["flag"]:
         now = datetime.now(UTC)

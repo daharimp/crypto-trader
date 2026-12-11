@@ -70,6 +70,9 @@ class PerpsConfigFile(BaseModel):
     costs: dict[str, PerpValue]
     venue_limits: dict[str, PerpValue]
     risk: dict[str, PerpValue]
+    # ADR-059 (UD-36): the AI step that may bank profit, tighten a stop, exit, skip an entry
+    # or allow a re-entry after a win; "shadow" journals its calls only. Absent means off.
+    ai_decisions: Literal["shadow", "act"] | None = None
 
     @model_validator(mode="after")
     def _markets_fit_venue(self) -> PerpsConfigFile:
@@ -147,6 +150,8 @@ class PerpsParams:
     # position is sized between this and ``max_collateral_per_position_pct`` by its
     # confidence score; None means every position posts the maximum.
     min_collateral_per_position_pct: Decimal | None = None
+    # Optional (ADR-059): "shadow" or "act" turns the AI step on; None means rules only.
+    ai_decisions: str | None = None
 
 
 BUFFER_KEY = "liquidation_buffer_daily_moves"
@@ -279,6 +284,7 @@ def resolve(cfg: PerpsConfigFile) -> PerpsParams:
         markets={m.market: m.price_mint or "" for m in cfg.markets},
         max_open_positions=int(values.pop("max_open_positions")),
         take_profits=ladder,
+        ai_decisions=cfg.ai_decisions,
         **values,
     )
 
@@ -370,4 +376,5 @@ def settings_summary(p: PerpsParams) -> dict[str, Any]:
         else [{"at_r": str(r), "close_pct": str(pct)} for r, pct in p.take_profits],
         "cooldown_after_loss_hours": None if cooldown is None else str(cooldown),
         "min_collateral_pct": None if low is None else str(low),
+        "ai_decisions": p.ai_decisions,
     }

@@ -18,9 +18,13 @@
 # research/EXP-2026-024-results.txt; it is a simulation of past prices, not a forecast.
 # Every value here is adjustable: edit it, raise `version`, update the approval fields, and
 # restart the account (RUNBOOK 2f). A value set to TBD stops the account (exit 3).
+# v2 (2026-12-11): owner decision UD-36: "we need to secure gains" and "lets wire ai". The
+# take-profit ladder moves to TP1 2R / TP2 4R / TP3 6R (closing 25/25/50, the stop still moves
+# after each TP; owner picked it from EXP-2026-029), and the AI step (ADR-059) acts on exits
+# and re-entries. Every other value is unchanged.
 schema_version: "1.0.0"
 kind: PerpsConfig
-version: 1
+version: 2
 venue: generic_perps
 mode: paper
 starting_collateral_usd: {value: 2500, status: approved, ref: UD-33, approved_by: owner, approved_on: "2026-11-26", note: "same paper starting balance as the other accounts"}
@@ -53,12 +57,15 @@ risk:
   liquidation_buffer_daily_moves: {value: 8, status: approved, ref: UD-33, approved_by: owner, approved_on: "2026-11-26", note: "each position opens at the leverage that keeps liquidation 8 typical daily moves away, so the 30% stop sits about 2.4 daily moves from entry (the wider stop of EXP-2026-024)"}
   max_collateral_per_position_pct: {value: 1, status: approved, ref: UD-33, approved_by: owner, approved_on: "2026-11-26", note: "% of equity posted per position; a stopped trade loses about 0.3% of equity"}
   stop_loss_pct_of_collateral: {value: 30, status: approved, ref: UD-33, approved_by: owner, approved_on: "2026-11-26", note: "owner rule: every trade has a stop, 20-30% of collateral; fees included; after a stop that market waits for the next UTC day"}
-  take_profit_1_r: {value: 4, status: approved, ref: UD-33, approved_by: owner, approved_on: "2026-11-26", note: "the ladder of UD-32 (ADR-045): TP1 at 4R closes 25% and moves the stop to breakeven (fees covered)"}
+  take_profit_1_r: {value: 2, status: approved, ref: UD-36, approved_by: owner, approved_on: "2026-12-11", note: "owner: secure gains sooner; TP1 at 2R closes 25% and moves the stop to breakeven, fees covered (ADR-045, EXP-2026-029)"}
   take_profit_1_close_pct: {value: 25, status: approved, ref: UD-33, approved_by: owner, approved_on: "2026-11-26", note: "% of the opening size closed at TP1 (ADR-045)"}
-  take_profit_2_r: {value: 8, status: approved, ref: UD-33, approved_by: owner, approved_on: "2026-11-26", note: "TP2 at 8R closes 25% and moves the stop to TP1 (ADR-045)"}
+  take_profit_2_r: {value: 4, status: approved, ref: UD-36, approved_by: owner, approved_on: "2026-12-11", note: "owner: secure gains sooner; TP2 at 4R closes 25% and moves the stop to TP1 (ADR-045, EXP-2026-029)"}
   take_profit_2_close_pct: {value: 25, status: approved, ref: UD-33, approved_by: owner, approved_on: "2026-11-26", note: "% of the opening size closed at TP2 (ADR-045)"}
-  take_profit_3_r: {value: 12, status: approved, ref: UD-33, approved_by: owner, approved_on: "2026-11-26", note: "TP3 at 12R closes the remaining 50%; then the market waits for the next UTC day (ADR-045)"}
+  take_profit_3_r: {value: 6, status: approved, ref: UD-36, approved_by: owner, approved_on: "2026-12-11", note: "owner: secure gains sooner; TP3 at 6R closes the remaining 50%; then the market waits for the next UTC day unless the AI step allows a re-entry (ADR-059)"}
   max_total_size_pct_of_equity: {value: 400, status: approved, ref: UD-33, approved_by: owner, approved_on: "2026-11-26", note: "as the main account; ten positions of at most 5% of equity each cannot pass 50%, so this cap does not bind here"}
   min_liquidation_distance_pct: {value: 3.5, status: approved, ref: UD-33, approved_by: owner, approved_on: "2026-11-26", note: "as the main account; at 5x liquidation is about 20% away"}
   max_open_positions: {value: 10, status: approved, ref: UD-33, approved_by: owner, approved_on: "2026-11-26", note: "one position per coin"}
   daily_loss_limit_pct: {value: 15, status: approved, ref: UD-33, approved_by: owner, approved_on: "2026-11-26", note: "as the main account: past this loss in a UTC day, alert and open nothing more that day"}
+# ADR-059 (UD-36): the AI step may bank profit, tighten a stop, exit early, skip an entry or
+# allow a re-entry after a winning exit; it cannot open, size, or widen a stop. shadow = journal only.
+ai_decisions: act

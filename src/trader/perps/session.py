@@ -28,6 +28,8 @@ from .account_state import dump_account as _dump_account
 from .account_state import iso as _iso
 from .account_state import load_account as _load_account
 from .account_state import settings_change, settings_record
+from .ai_decisions import AiTradeDecisions, Ask
+from .ai_decisions import step as ai_step
 from .backtest import Bar, sma_stance
 from .confidence import confidence_at
 from .math import PerpSide, typical_daily_move
@@ -95,6 +97,13 @@ def describe(event: dict[str, Any]) -> str:
             f"LIQUIDATED {side} {m} at {event['mark']}: "
             f"lost ${event['collateral_lost_usd']} collateral"
         )
+    if kind == "AI_DECISION":
+        verbs = {"take_profit": f"take {event.get('close_pct')}% profit", "close": "exit now"}
+        return (
+            f"AI on {m}: {verbs.get(event['action'], event['action'].replace('_', ' '))}"
+            f"{' to ' + str(event['stop_price']) if event.get('stop_price') else ''}; "
+            f"{event.get('reason') or 'no reason given'}"
+        )
     if kind == "SETTINGS_CHANGED":
         changed = event.get("changed")
         what = "this run did not record its earlier values"
@@ -140,6 +149,11 @@ class PerpsSession:
     # publish it, and an account that reads many markets waits longer so that its requests
     # do not land in the same second as the other accounts' (ADR-051).
     settle_seconds: int = SETTLE_SECONDS
+    # ADR-059: the AI step (asked once per new bar when ``params.ai_decisions`` is set). The
+    # account name picks its daily request budget. Without ``ai_ask`` the rules run alone.
+    ai_ask: Ask | None = None
+    ai_cfg: AiTradeDecisions | None = None
+    account: str = "main"
     # Whether this session has a run on disk (loaded or saved); see ``_save``.
     _on_disk: bool = field(default=False, init=False, repr=False)
 
@@ -376,6 +390,7 @@ class PerpsSession:
                 at = now if newest else closes_at
                 per_day = round(timedelta(days=1) / step)
                 targets: dict[str, PerpSide | None] = {}
+                views: dict[str, list[Decimal]] = {}
                 for m in bars:
                     closes = [b.close for b in bars[m] if b.open_time_utc <= t]
                     move = typical_daily_move(closes, per_day)
@@ -386,6 +401,15 @@ class PerpsSession:
                     else:
                         acct.daily_moves[m] = move
                     targets[m] = self.signal(closes)
+                    views[m] = closes
+                skipped: set[str] = set()
+                if newest and self.ai_ask and self.ai_cfg and self.params.ai_decisions:
+                    done_bars = {m: [b for b in bars[m] if b.open_time_utc <= t] for m in bars}
+                    skipped = ai_step(
+                        acct, self.ai_ask, self.ai_cfg, self.params.ai_decisions, self.account,
+                        targets, fills, done_bars, views, self.timeframe, at, closes_at,
+                        self.meta,
+                    )  # fmt: skip
                 # Reason: every market's signal is read before any position moves, so
                 # the score of one can count how many of the others agree (ADR-054).
                 acct.confidence = {}
@@ -395,6 +419,11 @@ class PerpsSession:
                         rest = [s for o, s in targets.items() if o != m]
                         score = confidence_at(closes_at, side, rest, longer[0][m], longer[1][m])
                         acct.confidence[m] = score
+                    if m in skipped:
+                        # Reason: the AI skipped this entry (ADR-059); a flip still closes.
+                        if held is not None and held.side != side:
+                            acct.close(m, fills, at, reason="SIGNAL_CHANGED", clock=closes_at)
+                        continue
                     acct.apply_signal(m, side, fills, at, closes_at)
                 acct.check_day_loss(fills, at)
                 equity = acct.equity(fills)
@@ -425,7 +454,7 @@ class PerpsSession:
         self._save()
         self._append_equity(equity_points)
         for e in events:
-            if e["event"] in NOTIFY:
+            if e["event"] in NOTIFY or (e["event"] == "AI_DECISION" and e.get("applied")):
                 self.notify(describe(e))
         return events
 

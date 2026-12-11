@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from trader.profiles.loader import ConfigLoadError, load_yaml
 
+from .ai_decisions import AiTradeDecisions
 from .params import PerpsConfigFile, PerpsConfigUnresolvedError, resolve
 from .review_facts import ACCOUNTS, ADJUSTABLE
 
@@ -123,6 +124,7 @@ class AssistantSettings(BaseModel):
     # daily scheduled review on the owner's Claude plan writes the summaries instead.
     server_ai_reviews: bool = True
     free_trade_reviews: FreeTradeReviews = Field(default_factory=FreeTradeReviews)
+    ai_trade_decisions: AiTradeDecisions = Field(default_factory=AiTradeDecisions)  # ADR-059
 
     def effort_for(self, role: str) -> Effort:
         """Effort for a role (``default`` when the role has none)."""

@@ -9,9 +9,12 @@
 # v10 with their original approval.
 # Every value here is adjustable: edit it, raise `version`, update the approval fields, and
 # restart the account (RUNBOOK 2d). A value set to TBD stops the account (exit 3).
+# v2 (2026-12-11): owner decision UD-36 ("lets wire ai"): the AI step (ADR-059) acts on exits
+# and re-entries. No take-profit ladder, as before (EXP-2026-029: one cut its return). Every
+# value is unchanged.
 schema_version: "1.0.0"
 kind: PerpsConfig
-version: 1
+version: 2
 venue: jupiter_perps
 mode: paper
 starting_collateral_usd: {value: 2500, status: approved, ref: UD-32, approved_by: owner, approved_on: "2026-11-22", note: "the same paper balance as every other account"}
@@ -35,3 +38,6 @@ risk:
   min_liquidation_distance_pct: {value: 3.5, status: approved, ref: UD-27, approved_by: owner, approved_on: "2026-11-12", note: "same as the other accounts; at 1x liquidation is about 100% away"}
   max_open_positions: {value: 3, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-02", note: "one per market, same as the other accounts"}
   daily_loss_limit_pct: {value: 5, status: approved, ref: UD-32, approved_by: owner, approved_on: "2026-11-22", note: "alert and stop opening for the rest of the UTC day after a 5% loss"}
+# ADR-059 (UD-36): the AI step may bank profit, tighten a stop, exit early, skip an entry or
+# allow a re-entry after a winning exit; it cannot open, size, or widen a stop. shadow = journal only.
+ai_decisions: act

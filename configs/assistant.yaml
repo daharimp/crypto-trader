@@ -41,7 +41,8 @@ free_trade_reviews:
   retries: 1
   # Free accounts get 50 requests a day (1,000 after a one-time $10 credit purchase) and
   # failed requests count; raise this after the top-up.
-  daily_call_budget: 45
+  # ADR-059 (2026-12-11): 45 -> 14 so the AI step's 36 a day (ai_trade_decisions) fits in 50.
+  daily_call_budget: 14
   # ADR-052: trades the day's budget cannot reach wait for tomorrow's, so look back 2 days.
   lookback_hours: 48
   # ADR-052 (owner, 2026-11-26): two free models argue for (bull) and against (bear) how each
@@ -63,3 +64,26 @@ free_trade_reviews:
   # calls proved right once 6 candles after the exit had closed (data/reports/trades/lessons.md).
   memory_reviews: 5
   follow_up_bars: 6
+# ADR-059 (owner, 2026-12-11, UD-36: "lets wire ai"): once per new bar a free model may bank
+# profit, tighten a stop, exit early, skip an entry or allow a re-entry after a winning exit,
+# on each account whose perps settings say `ai_decisions: act` (or `shadow`: journal only).
+# Code checks every answer and applies only what lowers or keeps risk; on any failure the
+# account runs on its rules alone. It asks only when a position is `ask_from_r` R in profit or
+# an entry is about to happen. Same key and free models as the reviews (OPENROUTER_API_KEY).
+# The free account's 50 requests a day are shared with the reviews above: these budgets plus
+# daily_call_budget there should stay at or under 50 until the one-time credit purchase that
+# lifts the cap to 1,000 a day.
+ai_trade_decisions:
+  models:
+    - nvidia/nemotron-3-ultra-550b-a55b:free
+    - google/gemma-4-31b-it:free
+  reasoning_effort: low
+  max_tokens: 3000
+  retries: 1
+  ask_from_r: 1
+  candles: 24
+  daily_call_budget:
+    main: 6
+    degen: 12
+    spot-perps: 6
+    top10: 12

@@ -276,6 +276,19 @@ Alerts from the new account start with `[spot perps]`. It always runs the shared
 
 ## 2f. Ten coins, hourly, small positions: the top10 account (ADR-051)
 
+> **Retired 2026-12-11 (owner, ADR-063).** The service is gone from `docker-compose.yml`, the
+> auto-deploy list and the health check. To end it on the server (once, after the retiring
+> change is deployed):
+>
+> ```bash
+> docker stop crypto-trader-perps-top10-1 && docker rm crypto-trader-perps-top10-1
+> docker compose run --rm cli perps paper close-all --account top10 --reason "owner retired top10"
+> docker compose run --rm cli perps paper reset --account top10 --reason "owner retired top10"
+> ```
+>
+> `close-all` closes each open position at the last saved bar's close and journals it; `reset`
+> archives the run. The rest of this section is kept for the archived runs.
+
 A fourth paper perps account beside the others, with its own simulated $2,500, its own
 settings (`configs/perps/top10.yaml`) and its own record (`data/state/perps-top10.json`).
 It runs the shared trend rule on BTC, ETH, BNB, XRP, SOL, TRX, HYPE, ZEC, DOGE and LINK,

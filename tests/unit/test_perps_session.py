@@ -254,7 +254,7 @@ def test_cli_status_and_one_cycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     r = CliRunner().invoke(app, ["perps", "paper", "run", "--once"])
     assert r.exit_code == 0, r.output
     state = json.loads((tmp_path / "state" / "perps-paper.json").read_text())
-    assert state["meta"]["markets"] == ["BTC", "ETH", "SOL"]
+    assert state["meta"]["markets"] == ["BTC", "DOGE", "ETH", "SOL", "XRP"]
     r = CliRunner().invoke(app, ["perps", "paper", "status"])
     assert "perps paper (trend_50_200_range_10_30, 4h)" in r.output and "short" in r.output
     assert "not guaranteed" in r.output

@@ -46,13 +46,13 @@ def _long_sol(**overrides: str) -> PaperPerpsAccount:
 # --- configuration ---------------------------------------------------------------------
 def test_shipped_degen_config_has_the_owner_values_and_main_is_unchanged() -> None:
     degen = load_perps_params(SHIPPED_CONFIGS, "jupiter-degen.yaml")
-    assert degen.max_collateral_per_position_pct == D(5)
+    assert degen.max_collateral_per_position_pct == D(3)  # UD-37: 5 coins
     assert degen.liquidation_buffer_daily_moves == D(3)
     assert degen.stop_loss_pct_of_collateral == D(30)
     assert degen.daily_loss_limit_pct == D(15)
     main = load_perps_params(SHIPPED_CONFIGS)
     assert main.stop_loss_pct_of_collateral == D(30)  # UD-32, ADR-045
-    assert main.max_collateral_per_position_pct == D(10)
+    assert main.max_collateral_per_position_pct == D(6)  # UD-37: 5 coins
     assert main.liquidation_buffer_daily_moves == D(4)
     assert settings_summary(degen)["stop_pct_of_collateral"] == "30"
     assert settings_summary(main)["stop_pct_of_collateral"] == "30"
@@ -169,10 +169,10 @@ def test_cli_validates_each_account_and_rejects_unknown(
     monkeypatch.setenv("TRADER_DATA_DIR", str(tmp_path))
     r = CliRunner().invoke(app, ["perps", "validate", "--account", "degen"])
     assert r.exit_code == 0, r.output
-    assert "jupiter-degen.yaml v3" in r.output and "stop 30% of collateral" in r.output
+    assert "jupiter-degen.yaml v4" in r.output and "stop 30% of collateral" in r.output
     r = CliRunner().invoke(app, ["perps", "validate"])
     assert (
-        r.exit_code == 0 and "jupiter.yaml v12" in r.output and "stop 30% of collateral" in r.output
+        r.exit_code == 0 and "jupiter.yaml v13" in r.output and "stop 30% of collateral" in r.output
     )
     assert CliRunner().invoke(app, ["perps", "validate", "--account", "yolo"]).exit_code == 2
     r = CliRunner().invoke(app, ["perps", "paper", "status", "--account", "degen"])

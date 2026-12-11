@@ -37,6 +37,7 @@ git merge-base --is-ancestor "$local_sha" "$remote_sha" || \
   once "auto-deploy skipped: main was rewritten; needs a manual pull"
 
 [ "$local_sha" = "$remote_sha" ] || git merge --ff-only --quiet "origin/$DEPLOY_BRANCH"
+reload_services
 subject="$(git log -1 --format='%h %s')"
 if docker compose build --quiet && docker compose up -d "${PAPER_SERVICES[@]}"; then
   echo "$remote_sha" >"$OPS_STATE/deployed-sha"
@@ -45,6 +46,7 @@ if docker compose build --quiet && docker compose up -d "${PAPER_SERVICES[@]}"; 
 else
   touch "$OPS_STATE/failed-$remote_sha"
   git reset --quiet --hard "$local_sha"
+  reload_services
   docker compose build --quiet && docker compose up -d "${PAPER_SERVICES[@]}" || true
   notify "deploy of $subject FAILED; rolled back to $(git log -1 --format='%h'). It will retry when main changes."
   exit 1

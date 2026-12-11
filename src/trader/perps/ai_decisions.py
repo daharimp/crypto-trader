@@ -28,6 +28,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import ai_lessons
 from .backtest import Bar
 from .math import PerpSide, fee_usd, pnl_usd
 from .simulator import PaperPerpsAccount
@@ -55,6 +56,8 @@ class AiTradeDecisions(BaseModel):
     # Ask about an open position once it is this many R in profit (R = entry to first stop).
     ask_from_r: Decimal = Field(default=Decimal(1), ge=0, le=20)
     candles: int = Field(default=24, ge=6, le=96)
+    # ADR-060: each allowed call is graded this many bars later and the model sees its record.
+    follow_bars: int = Field(default=6, ge=1, le=48)
 
 
 class AiCall(BaseModel):
@@ -91,7 +94,10 @@ For every coin in `questions` answer one call:
   hold (wait for the next UTC day)
 You cannot open anything else, size a trade, widen a stop or change the ladder; such calls
 are ignored. Give a short concrete reason from the numbers (momentum, distance to the next
-TP, giveback from the best price, volatility)."""
+TP, giveback from the best price, volatility).
+If `your_track_record` is present, it grades your own past calls against what the price did
+next: lean toward the kinds of call that have been right and away from those that have not.
+Learn from it; do not repeat a call pattern that keeps being graded wrong."""
 
 
 @dataclass
@@ -237,6 +243,11 @@ def apply(
         q = asked.get(c.market)
         why = _refuse(acct, c, q, fills) if c.market not in seen else "repeated coin"
         seen.add(c.market)
+        held = acct.positions.get(c.market)
+        # Reason: R is read before the call can close the position; the grade needs it.
+        unit = None
+        if held is not None and held.initial_stop is not None:
+            unit = abs(held.entry_price - held.initial_stop)
         done = why is None and mode == "act" and c.action != "hold"
         if done:
             assert q is not None
@@ -253,6 +264,9 @@ def apply(
             mode=mode,
             model=model,
             reason=c.reason,
+            side=None if q is None else q.side.value,
+            price=None if c.market not in fills else str(fills[c.market]),
+            r_unit=None if unit is None else str(unit),
         )
     return skipped
 
@@ -351,6 +365,7 @@ def step(
     """
     if mode not in MODES:
         return set()
+    ai_lessons.grade_due(acct, meta, bars, cfg.follow_bars, now)
     qs = questions(acct, targets, fills, cfg.ask_from_r, clock)
     if not qs:
         return set()
@@ -362,6 +377,8 @@ def step(
         acct._log(now, "AI_DECISION_SKIPPED", reason=f"daily budget of {budget} used")
         return set()
     body = payload(acct, qs, fills, bars, trend_closes, cfg.candles, timeframe, now)
+    if (record := ai_lessons.track_record(meta, cfg.follow_bars)) is not None:
+        body["your_track_record"] = record
     try:
         answer, model, n, why = ask(SYSTEM, body)
     except Exception as exc:  # noqa: BLE001 - the rules keep running whatever the model does
@@ -370,4 +387,9 @@ def step(
     if answer is None:
         acct._log(now, "AI_DECISION_SKIPPED", reason=why or "no answer", model=model)
         return set()
-    return apply(acct, answer, qs, fills, now, clock, mode, model)
+    first = len(acct.events)
+    skipped = apply(acct, answer, qs, fills, now, clock, mode, model)
+    for e in acct.events[first:]:
+        if e["event"] == "AI_DECISION" and bars.get(e["market"]):
+            ai_lessons.remember(meta, e, bars[e["market"]][-1].open_time_utc)
+    return skipped

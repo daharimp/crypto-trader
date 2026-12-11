@@ -12,7 +12,7 @@
      crypto with regulation, rates, war, sanctions, ETFs or hacks plus the Crypto Fear & Greed
      index (`trader.perps.ai_news`, both free and keyless) and writes a regime view
      (risk_on / neutral / risk_off) cached at `data/state/ai-macro.json` for every account
-     (refreshed every 4 hours); the orchestrator gives the final calls.
+     (refreshed every hour, owner's choice); the orchestrator gives the final calls.
   2. The final calls pass the same code checks as before (ADR-059): only risk-lowering calls
      apply. If the orchestrator fails the decider's answer stands; if the decider fails
      nothing applies. A missing news source only means no fresh macro view.

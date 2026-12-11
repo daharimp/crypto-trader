@@ -103,9 +103,9 @@ ai_trade_decisions:
   # ADR-061 (owner, 2026-12-11: "another AI to challenge that AI, then a third to look at
   # political/fundamental analysis, then a 4th to synthesize"): the decider above proposes; a
   # challenger from another model family argues against every acting call; a macro analyst
-  # reads GDELT headlines and the Crypto Fear & Greed index every few hours (cached, shared by
+  # reads GDELT headlines and the Crypto Fear & Greed index every hour (owner; cached, shared by
   # all accounts); the orchestrator gives the final calls, which code still checks. A decision
-  # costs up to 3 requests plus the occasional macro refresh.
+  # costs up to 3 requests plus the hourly macro refresh (24 a day).
   panel:
     enabled: true
     panel_on: always
@@ -118,4 +118,4 @@ ai_trade_decisions:
     orchestrator_models:
       - meta/muse-ember-1.1:free
       - nvidia/nemotron-3-ultra-550b-a55b:free
-    macro_every_hours: 4
+    macro_every_hours: 1

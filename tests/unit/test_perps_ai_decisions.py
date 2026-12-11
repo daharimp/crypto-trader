@@ -276,3 +276,15 @@ def test_the_next_request_carries_the_track_record_and_new_calls_wait_for_gradin
     (p,) = meta["ai_pending"]
     assert p["action"] == "hold" and p["side"] == "long" and D(p["r_unit"]) > 0
     assert p["bar"] == sol[-1].open_time_utc.isoformat()
+
+
+def test_an_account_without_a_ladder_is_still_asked_about_its_winners() -> None:
+    a = PaperPerpsAccount.start(fixture_params(stop_loss_pct_of_collateral="30"), T0)
+    assert a.open("SOL", PerpSide.LONG, M, T0).approved
+    p = a.positions["SOL"]
+    assert p.initial_stop is None
+    stop = a.stop_price(p)
+    assert stop is not None
+    up = {**M, "SOL": p.entry_price + 2 * (p.entry_price - stop)}
+    assert ai.r_now(a, "SOL", up["SOL"]) == 2
+    assert [(q.market, q.kind) for q in _q(a, up)] == [("SOL", "position")]

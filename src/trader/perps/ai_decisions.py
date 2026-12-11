@@ -125,13 +125,29 @@ class Question:
     side: PerpSide
 
 
-def r_now(acct: PaperPerpsAccount, m: str, price: Decimal) -> Decimal | None:
-    """Open profit of ``m``'s position in R at ``price`` (None without a first stop)."""
+def r_unit(acct: PaperPerpsAccount, m: str) -> Decimal | None:
+    """
+    One R of ``m``'s position: entry to its first stop, or to the configured stop's distance
+    when the account has no ladder (spot-perps keeps no first stop); None without a stop.
+    """
     p = acct.positions[m]
-    if p.initial_stop is None or p.initial_stop == p.entry_price:
+    first = p.initial_stop
+    if first is None and p.moved_stop is None:
+        # Reason: without a ladder nothing records the first stop, but the stop the account
+        # enforces is still there; its distance is a fair R (ADR-060).
+        first = acct.stop_price(p)
+    if first is None or first == p.entry_price:
+        return None
+    return abs(p.entry_price - first)
+
+
+def r_now(acct: PaperPerpsAccount, m: str, price: Decimal) -> Decimal | None:
+    """Open profit of ``m``'s position in R at ``price`` (None without a stop)."""
+    p, unit = acct.positions[m], r_unit(acct, m)
+    if unit is None:
         return None
     sign = Decimal(1) if p.side == PerpSide.LONG else Decimal(-1)
-    return (price - p.entry_price) * sign / abs(p.entry_price - p.initial_stop)
+    return (price - p.entry_price) * sign / unit
 
 
 def questions(
@@ -261,9 +277,7 @@ def apply(
         seen.add(c.market)
         held = acct.positions.get(c.market)
         # Reason: R is read before the call can close the position; the grade needs it.
-        unit = None
-        if held is not None and held.initial_stop is not None:
-            unit = abs(held.entry_price - held.initial_stop)
+        unit = None if held is None else r_unit(acct, c.market)
         done = why is None and mode == "act" and c.action != "hold"
         if done:
             assert q is not None

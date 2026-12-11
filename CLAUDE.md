@@ -32,3 +32,18 @@
 - Tests live in `tests/` (unit, integration, e2e, safety): at least an expected case, an edge
   case, and a failure case for new features.
 - Record your own implementation decisions as ADRs (`docs/decisions/ADR-0NN-*.md`).
+
+### Daily review: grade the AI (ADR-059, ADR-060)
+The daily scheduled review also checks the AI step on every perps bot, from the event logs
+(`logs/perps-*-events.jsonl` in the ops repo) since the last review:
+- Hit rate per action (`take_profit`, `close`, `tighten_stop`, `skip`, `enter`, `hold`) and
+  per bot, from `AI_DECISION_GRADED` (`verdict` right / wrong / neutral, `move_after`).
+- How often it was asked and how often it was refused, skipped or failed: `AI_DECISION` with
+  `refused`, and `AI_DECISION_SKIPPED` (reason: budget, provider error, empty answer). Name
+  the failing model.
+- Closed-trade results (count, win rate, net P&L, average R) before and after each bot's
+  `SETTINGS_CHANGED` line that turned the AI on, never split by deploy time.
+- Proposals: changes to the AI prompt, `ask_from_r`, `follow_bars`, `daily_call_budget` or the
+  model list (`configs/assistant.yaml`) are paper-only tuning and may auto-merge on green CI.
+  Any change to a stop, take-profit, size, leverage or other perps risk value waits for the
+  owner.

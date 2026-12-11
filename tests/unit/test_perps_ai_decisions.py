@@ -183,3 +183,108 @@ def test_session_skips_an_entry_the_model_skips_and_keeps_rules_when_off(tmp_pat
     off, _ = _session(tmp_path / "off", feed, params=fixture_params(**LADDER), ai_ask=ask)
     assert [e["event"] for e in off.cycle(feed.now())].count("OPENED") == 2
     assert len(asked) == 1
+
+
+# --- ADR-060: the AI learns from its graded calls ------------------------------------------
+def _bars(start: Any, closes: list[str], low: str | None = None) -> list[Any]:
+    from trader.perps.backtest import Bar
+
+    out = []
+    for i, c in enumerate(closes):
+        lo = D(low) if low is not None and i == 0 else D(c)
+        out.append(Bar(start + timedelta(hours=4 * (i + 1)), D(c), max(D(c), lo), lo, D(c)))
+    return out
+
+
+def _pending(action: str, side: str = "long", **kw: Any) -> dict[str, Any]:
+    return {
+        "bar": T0.isoformat(),
+        "at_utc": T0.isoformat(),
+        "market": "SOL",
+        "action": action,
+        "side": side,
+        "price": "100",
+        "r_unit": "2",
+        "stop_price": None,
+        "reason": "x",
+        "applied": True,
+        **kw,
+    }
+
+
+def test_calls_are_graded_by_what_the_price_did_next() -> None:
+    from trader.perps import ai_lessons
+
+    a = _acct()
+    meta: dict[str, Any] = {
+        "ai_pending": [
+            _pending("take_profit"),  # price then falls 3R: banking was right
+            _pending("hold"),  # same fall: holding was wrong
+            _pending("skip", side="short"),  # a short entry would have won: skip was wrong
+            _pending("tighten_stop", stop_price="99"),  # hit at 98, ends below: right
+            _pending("enter", market="ETH"),  # ETH has too few bars yet: stays pending
+        ]
+    }
+    bars = {"SOL": _bars(T0, ["99", "96", "94"], low="98"), "ETH": _bars(T0, ["2000"])}
+    assert ai_lessons.grade_due(a, meta, bars, 3, T0) == 4
+    verdicts = [(e["action"], e["verdict"]) for e in a.events if e["event"] == "AI_DECISION_GRADED"]
+    assert verdicts == [
+        ("take_profit", "right"),
+        ("hold", "wrong"),
+        ("skip", "wrong"),
+        ("tighten_stop", "right"),
+    ]
+    assert [p["market"] for p in meta["ai_pending"]] == ["ETH"]
+    rec = ai_lessons.track_record(meta, 3)
+    assert rec is not None and rec["tally_by_action"]["hold"] == {
+        "right": 0,
+        "wrong": 1,
+        "neutral": 0,
+    }
+    assert len(rec["latest"]) == 4 and rec["latest"][0]["move_after"] == "-3.00R"
+
+
+def test_small_moves_are_neutral_and_refused_calls_are_never_kept() -> None:
+    from trader.perps import ai_lessons
+
+    a = _acct()
+    meta: dict[str, Any] = {"ai_pending": [_pending("close")]}
+    assert ai_lessons.grade_due(a, meta, {"SOL": _bars(T0, ["100.2"])}, 1, T0) == 1
+    assert a.events[-1]["verdict"] == "neutral"
+    ai_lessons.remember(meta, {"refused": "no", "price": "1", "side": "long", "at_utc": "x"}, T0)
+    assert meta["ai_pending"] == [] and ai_lessons.track_record({}, 6) is None
+
+
+def test_the_next_request_carries_the_track_record_and_new_calls_wait_for_grading() -> None:
+    a = _acct()
+    fills = _up(a, "1.5")
+    meta: dict[str, Any] = {
+        "ai_memory": {"recent": [], "tally": {"close": {"right": 2, "wrong": 0, "neutral": 0}}}
+    }
+    seen: list[dict[str, Any]] = []
+
+    def ask(system: str, payload: dict[str, Any]) -> tuple[ai.AiAnswer, str, int, str]:
+        seen.append(payload)
+        return _answer({"market": "SOL", "action": "hold", "reason": "trend intact"}), "m", 1, ""
+
+    sol = _bars(T0 - timedelta(days=2), ["100"] * 3)
+    targets = {"SOL": PerpSide.LONG, "ETH": None}
+    ai.step(
+        a, ask, CFG, "act", "main", targets, fills, {"SOL": sol, "ETH": []}, {}, "4h", T0, T0, meta
+    )
+    assert seen[0]["your_track_record"]["tally_by_action"]["close"]["right"] == 2
+    (p,) = meta["ai_pending"]
+    assert p["action"] == "hold" and p["side"] == "long" and D(p["r_unit"]) > 0
+    assert p["bar"] == sol[-1].open_time_utc.isoformat()
+
+
+def test_an_account_without_a_ladder_is_still_asked_about_its_winners() -> None:
+    a = PaperPerpsAccount.start(fixture_params(stop_loss_pct_of_collateral="30"), T0)
+    assert a.open("SOL", PerpSide.LONG, M, T0).approved
+    p = a.positions["SOL"]
+    assert p.initial_stop is None
+    stop = a.stop_price(p)
+    assert stop is not None
+    up = {**M, "SOL": p.entry_price + 2 * (p.entry_price - stop)}
+    assert ai.r_now(a, "SOL", up["SOL"]) == 2
+    assert [(q.market, q.kind) for q in _q(a, up)] == [("SOL", "position")]

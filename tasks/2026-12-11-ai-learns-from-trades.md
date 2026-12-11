@@ -6,4 +6,4 @@ Owner: "And let the ai analyze and improve upon the data gathered from the trade
 - [x] Grade it after `follow_bars` bars; journal `AI_DECISION_GRADED`
 - [x] Tally per action + latest 8 in the run state; send as `your_track_record`
 - [x] Tests: grading per action, neutral and pending cases, refused calls, record in request
-- [ ] Daily scheduled review: read the grades, report hit rates, propose tuning (trigger prompt)
+- [x] Daily scheduled review steps in CLAUDE.md (the review follows it)

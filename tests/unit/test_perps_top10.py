@@ -84,7 +84,7 @@ def _session(tmp: Path, now: datetime, **kw: Any) -> PerpsSession:
 
 
 # --- the settings file -----------------------------------------------------------------------
-def test_top10_file_holds_the_owner_values_and_is_listed_everywhere() -> None:
+def test_top10_file_holds_the_owner_values_and_is_retired_everywhere() -> None:
     p = load_perps_params(SHIPPED_CONFIGS, "top10.yaml")
     assert list(p.markets) == COINS  # decisions are taken in the file's order
     assert all(kraken_has(f"{m}/USD") for m in p.markets)
@@ -103,17 +103,18 @@ def test_top10_file_holds_the_owner_values_and_is_listed_everywhere() -> None:
         perps_cli.ACCOUNTS["top10"][:2] == REVIEW_ACCOUNTS["top10"] == ("top10.yaml", "perps-top10")
     )
     assert perps_cli.FIXED_TIMEFRAMES["top10"] == "1h" and "top10" in perps_cli.PACING
-    assert "perps-top10" in EXPECTED_SERVICES
-    command = load(ROOT / "docker-compose.yml")["services"]["perps-top10"]["command"]
-    assert command == ["perps", "paper", "run", "--account", "top10", "--timeframe", "1h"]
+    # ADR-063: retired. The account stays readable (its archived runs) but nothing runs it.
+    assert "perps-top10" not in EXPECTED_SERVICES
+    assert "perps-top10" not in load(ROOT / "docker-compose.yml")["services"]
     services = next(
         line
         for line in (ROOT / "scripts/ops/common.sh").read_text().splitlines()
         if line.startswith("PAPER_SERVICES=")
     )
-    assert " perps-top10 " in services and "live" not in services
+    assert "perps-top10" not in services and "live" not in services
     assistant = load_assistant_settings(SHIPPED_CONFIGS)
-    assert "top10" in assistant.accounts and "top10" in assistant.report_accounts
+    assert "top10" not in assistant.accounts and "top10" not in assistant.report_accounts
+    assert "top10" not in assistant.ai_trade_decisions.daily_call_budget
 
 
 def test_jupiter_files_are_unchanged_by_the_generic_venue() -> None:

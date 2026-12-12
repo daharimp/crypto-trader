@@ -118,13 +118,14 @@ def test_top10_file_holds_the_owner_values_and_is_retired_everywhere() -> None:
 
 
 def test_jupiter_priced_bots_run_five_coins_on_the_generic_venue() -> None:
-    # UD-37: the three Jupiter-priced bots trade XRP and DOGE too, so they run on the
+    # UD-38: the three Jupiter-priced bots trade top10's ten coins, so they run on the
     # generic venue and keep their SOL/ETH/BTC mints for the price panel only.
     for name in ("jupiter.yaml", "jupiter-degen.yaml", "jupiter-spot-perps.yaml"):
         cfg = load_perps_file(SHIPPED_CONFIGS, name)
         assert cfg.venue == "generic_perps" and set(cfg.price_mints()) == {"SOL", "ETH", "BTC"}
         assert all(len(mint) >= 32 for mint in cfg.price_mints().values())
-        assert [m.market for m in cfg.markets][-2:] == ["XRP", "DOGE"]
+        assert [m.market for m in cfg.markets] == COINS
+        assert perps_cli.PACING[next(a for a, v in perps_cli.ACCOUNTS.items() if v[0] == name)]
 
 
 @pytest.mark.parametrize(

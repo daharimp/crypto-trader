@@ -12,12 +12,13 @@
 # take-profit ladder moves to TP1 2R / TP2 4R / TP3 6R (closing 25/25/50, the stop still moves
 # after each TP; owner picked it from EXP-2026-029), and the AI step (ADR-059) acts on exits
 # and re-entries. Every other value is unchanged.
-# v13 (2026-12-11): owner decision UD-37: "incorporate XRP and DOGE into the list, divide up
-# the quantity and frequency equally", applied after the BTC/ETH/SOL trades closed (owner's
-# card). Five coins, each with 3/5 of the old per-position size (10% -> 6% of equity), so
-# the account posts the same total; up to five positions; same timeframe and rules. Jupiter
-# Perps lists only SOL, ETH and BTC, so the account now models no venue (generic_perps, the
-# top10 model: Kraken candles, the same cost values); the mints stay for the price panel.
+# v13 (2026-12-12): owner decisions UD-37 ("incorporate XRP and DOGE ... divide up the
+# quantity and frequency equally") and UD-38 (card, 2026-12-12 03:29 UTC: "Top 10 on all three
+# bots", to reach about ten trades a day): the ten coins of the retired top10 account, in its
+# decision order, each with 3/10 of the old per-position size (10% -> 3% of equity), so the
+# account posts the same total; up to ten positions; same timeframe and rules. Jupiter Perps
+# lists only SOL, ETH and BTC, so the account models no venue (generic_perps, the top10 model:
+# Kraken candles, the same cost values); the mints stay for the price panel.
 # A new market list needs a new run: archive the old one first (RUNBOOK).
 schema_version: "1.0.0"
 kind: PerpsConfig
@@ -27,11 +28,16 @@ mode: paper
 starting_collateral_usd: {value: 2500, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-02"}
 markets:
   # Token mints used only to read public USD prices (verify against Jupiter's token list).
-  - {market: SOL, price_mint: So11111111111111111111111111111111111111112}
-  - {market: ETH, price_mint: 7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs}
   - {market: BTC, price_mint: 3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh}
+  - {market: ETH, price_mint: 7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs}
+  - {market: BNB}
   - {market: XRP}
+  - {market: SOL, price_mint: So11111111111111111111111111111111111111112}
+  - {market: TRX}
+  - {market: HYPE}
+  - {market: ZEC}
   - {market: DOGE}
+  - {market: LINK}
 costs:
   open_fee_bps: {value: 7, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-10", note: "0.06% base + 0.01% minimum price impact (docs.jup.ag fees, 2026-11-10)"}
   close_fee_bps: {value: 7, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-10", note: "0.06% base + 0.01% minimum price impact (docs.jup.ag fees, 2026-11-10)"}
@@ -43,7 +49,7 @@ risk:
   max_leverage: {value: 25, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-02"}
   target_leverage: {value: 25, status: approved, ref: UD-27, approved_by: owner, approved_on: "2026-11-12", note: "ceiling for the assessed opening leverage; raised from 12 so a calm market can open higher"}
   liquidation_buffer_daily_moves: {value: 4, status: approved, ref: UD-26, approved_by: owner, approved_on: "2026-11-12", note: "each new position opens at the leverage that keeps liquidation this many typical daily moves (30-day) away, never above target_leverage"}
-  max_collateral_per_position_pct: {value: 6, status: approved, ref: UD-37, approved_by: owner, approved_on: "2026-12-11", note: "owner: divide the quantity equally over five coins; 3/5 of the old 10% so the total posted is unchanged"}
+  max_collateral_per_position_pct: {value: 3, status: approved, ref: UD-38, approved_by: owner, approved_on: "2026-12-12", note: "owner: top 10 coins on every bot, quantity divided equally; 3/10 of the old 10% so the total posted is unchanged"}
   stop_loss_pct_of_collateral: {value: 30, status: approved, ref: UD-32, approved_by: owner, approved_on: "2026-11-22", note: "owner: keep both stops around 20-30% (was 50%, UD-31); with the buffer of 4 daily moves the stop sits about 1.2 typical daily moves from entry, so a losing trade costs about 3% of equity (10% collateral x 30%) plus any gap; this distance is 1R for the ladder; after a stop that market waits for the next UTC day"}
   take_profit_1_r: {value: 2, status: approved, ref: UD-36, approved_by: owner, approved_on: "2026-12-11", note: "owner: secure gains sooner; TP1 at 2R closes 25% and moves the stop to breakeven, fees covered (ADR-045, EXP-2026-029)"}
   take_profit_1_close_pct: {value: 25, status: approved, ref: UD-32, approved_by: owner, approved_on: "2026-11-22", note: "% of the opening size closed at TP1 (ADR-045)"}
@@ -52,7 +58,7 @@ risk:
   take_profit_3_r: {value: 6, status: approved, ref: UD-36, approved_by: owner, approved_on: "2026-12-11", note: "owner: secure gains sooner; TP3 at 6R closes the remaining 50%; then the market waits for the next UTC day unless the AI step allows a re-entry (ADR-059)"}
   max_total_size_pct_of_equity: {value: 400, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-02", note: "sum of open position sizes as % of equity"}
   min_liquidation_distance_pct: {value: 3.5, status: approved, ref: UD-27, approved_by: owner, approved_on: "2026-11-12", note: "refuse opens whose liquidation price is closer than this; lowered from 8 so 25x (about 3.7% away) is allowed"}
-  max_open_positions: {value: 5, status: approved, ref: UD-37, approved_by: owner, approved_on: "2026-12-11", note: "one per coin, five coins"}
+  max_open_positions: {value: 10, status: approved, ref: UD-38, approved_by: owner, approved_on: "2026-12-12", note: "one per coin, ten coins"}
   daily_loss_limit_pct: {value: 15, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-02"}
 # ADR-059 (UD-36): the AI step may bank profit, tighten a stop, exit early, skip an entry or
 # allow a re-entry after a winning exit; it cannot open, size, or widen a stop. shadow = journal only.

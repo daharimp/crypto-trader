@@ -61,7 +61,7 @@ class PerpsConfigFile(BaseModel):
     kind: Literal["PerpsConfig"]
     version: int = Field(ge=1)
     # ``generic_perps`` (ADR-051) models no particular venue: any coin with public candles,
-    # at the costs the file states. It has no price mints because nothing is read on-chain.
+    # at the costs the file states. A price mint is optional and only feeds the price panel.
     venue: Literal["jupiter_perps", "generic_perps"]
     # Reason: paper is the only mode; a live mode needs its own ADR and gates.
     mode: Literal["paper"]
@@ -86,8 +86,6 @@ class PerpsConfigFile(BaseModel):
                     raise ValueError(f"jupiter_perps lists only {JUPITER_MARKETS}, not {m.market}")
                 if m.price_mint is None:
                     raise ValueError(f"jupiter_perps market {m.market} needs a price_mint")
-            elif m.price_mint is not None:
-                raise ValueError(f"generic_perps market {m.market} takes no price_mint")
         return self
 
     def price_mints(self) -> dict[str, str]:

@@ -91,7 +91,7 @@ def test_spot_perps_account_is_1x_with_the_owner_values_and_listed_everywhere() 
     assert p.max_leverage == p.target_leverage == D(1)
     assert p.liquidation_buffer_daily_moves is None  # every position opens at 1x
     assert p.stop_loss_pct_of_collateral == D(6)
-    assert p.max_collateral_per_position_pct == D(15)
+    assert p.max_collateral_per_position_pct == D("4.5")  # UD-38: ten coins
     assert p.daily_loss_limit_pct == D(5) and p.starting_collateral_usd == D(2500)
     assert ACCOUNTS["spot-perps"][:2] == REVIEW_ACCOUNTS["spot-perps"]
 

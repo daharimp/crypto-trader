@@ -18,12 +18,13 @@ from trader.perps.params import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+TOP10 = ["BTC", "ETH", "BNB", "XRP", "SOL", "TRX", "HYPE", "ZEC", "DOGE", "LINK"]
 
 
 def test_shipped_config_is_fully_approved() -> None:
     """UD-23 values (v2-v5), UD-26 assessed leverage (v7), UD-27 25x ceiling (v8), stop (v10)."""
     p = load_perps_params(ROOT / "configs")
-    assert p.version == 12  # v12: UD-36 ladder 2R/4R/6R and the AI step (ADR-059)
+    assert p.version == 13  # v13: UD-37/UD-38, the top 10 coins (ADR-062)
     assert p.ai_decisions == "act"
     assert p.stop_loss_pct_of_collateral == Decimal(30)  # UD-32, ADR-045
     assert (p.open_fee_bps, p.close_fee_bps, p.maintenance_bps) == (
@@ -33,11 +34,11 @@ def test_shipped_config_is_fully_approved() -> None:
     )
     assert p.borrow_rate_pct_per_hour == Decimal("0.0016") and p.venue_max_leverage == Decimal(250)
     assert (p.max_leverage, p.target_leverage) == (Decimal(25), Decimal(25))
-    assert p.max_collateral_per_position_pct == Decimal(10)
+    assert p.max_collateral_per_position_pct == Decimal(3)  # UD-38: 3/10 of 10%, ten coins
     assert p.max_total_size_pct_of_equity == Decimal(400)
-    assert p.min_liquidation_distance_pct == Decimal("3.5") and p.max_open_positions == 3
+    assert p.min_liquidation_distance_pct == Decimal("3.5") and p.max_open_positions == 10
     assert p.daily_loss_limit_pct == Decimal(15) and p.starting_collateral_usd == Decimal(2500)
-    assert set(p.markets) == {"SOL", "ETH", "BTC"}
+    assert list(p.markets) == TOP10  # top10's coins in its decision order (UD-38)
 
 
 def test_frozen_fixture_config_is_all_tbd() -> None:
@@ -130,16 +131,22 @@ def test_shipped_opening_leverage_is_assessed_and_clears_the_liquidation_rule() 
         "today's BTC": Decimal(12),
         "jumpy": Decimal("8.1"),
     }
-    # The total-size cap (400% of equity) still applies: one 25x position is 250% of
-    # equity, so a second one at 25x is refused.
+    # The total-size cap (400% of equity) still applies: at 3% collateral (UD-38) one 25x
+    # position is 75% of equity, so five fit (375%) and a sixth at 25x is refused.
     big = size_open(p, view, "SOL", PerpSide.LONG, Decimal(100), Decimal("0.005"))
+    assert big.size_usd == equity * Decimal("0.75")
     held = AccountView(
-        equity - big.collateral_usd, equity, equity, frozenset({"SOL"}), big.size_usd, False
+        equity - 5 * big.collateral_usd,
+        equity,
+        equity,
+        frozenset({"SOL", "ETH", "BNB", "XRP", "TRX"}),
+        5 * big.size_usd,
+        False,
     )
-    second = check_open(
-        p, held, size_open(p, held, "ETH", PerpSide.LONG, Decimal(100), Decimal("0.005"))
+    third = check_open(
+        p, held, size_open(p, held, "BTC", PerpSide.LONG, Decimal(100), Decimal("0.005"))
     )
-    assert not second.approved and second.reasons == ["PERP_TOTAL_SIZE_ABOVE_CAP"]
+    assert not third.approved and third.reasons == ["PERP_TOTAL_SIZE_ABOVE_CAP"]
     # Unknown volatility: no position (fail closed).
     refused = check_open(p, view, size_open(p, view, "SOL", PerpSide.LONG, Decimal(100)))
     assert not refused.approved and refused.reasons == ["PERP_VOLATILITY_UNAVAILABLE"]

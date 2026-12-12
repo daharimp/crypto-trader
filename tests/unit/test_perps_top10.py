@@ -117,17 +117,20 @@ def test_top10_file_holds_the_owner_values_and_is_retired_everywhere() -> None:
     assert "top10" not in assistant.ai_trade_decisions.daily_call_budget
 
 
-def test_jupiter_files_are_unchanged_by_the_generic_venue() -> None:
+def test_jupiter_priced_bots_run_five_coins_on_the_generic_venue() -> None:
+    # UD-38: the three Jupiter-priced bots trade top10's ten coins, so they run on the
+    # generic venue and keep their SOL/ETH/BTC mints for the price panel only.
     for name in ("jupiter.yaml", "jupiter-degen.yaml", "jupiter-spot-perps.yaml"):
         cfg = load_perps_file(SHIPPED_CONFIGS, name)
-        assert cfg.venue == "jupiter_perps" and set(cfg.price_mints()) == {"SOL", "ETH", "BTC"}
+        assert cfg.venue == "generic_perps" and set(cfg.price_mints()) == {"SOL", "ETH", "BTC"}
         assert all(len(mint) >= 32 for mint in cfg.price_mints().values())
+        assert [m.market for m in cfg.markets] == COINS
+        assert perps_cli.PACING[next(a for a, v in perps_cli.ACCOUNTS.items() if v[0] == name)]
 
 
 @pytest.mark.parametrize(
     ("venue", "markets", "why"),
     [
-        ("generic_perps", [{"market": "DOGE", "price_mint": "x" * 40}], "takes no price_mint"),
         ("jupiter_perps", [{"market": "DOGE", "price_mint": "x" * 40}], "lists only"),
         ("jupiter_perps", [{"market": "SOL"}], "needs a price_mint"),
         ("generic_perps", [{"market": "DOGE"}, {"market": "DOGE"}], "must not repeat"),

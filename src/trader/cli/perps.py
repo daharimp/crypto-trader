@@ -51,7 +51,14 @@ FIXED_TIMEFRAMES = {"top10": "1h"}
 # Accounts that read many markets: name -> (seconds between candle requests, seconds to wait
 # after a bar closes). Twenty requests a cycle are spaced out, and the later start keeps
 # them out of the second in which the three-coin accounts ask for the same pairs (ADR-051).
-PACING: dict[str, tuple[float, int]] = {"top10": (1.0, 180)}
+# UD-38: main, degen and spot-perps read the same ten coins, so they are paced too and start
+# in turn after each bar (main 90 s, spot-perps 120 s, degen 150 s; top10's slot was 180 s).
+PACING: dict[str, tuple[float, int]] = {
+    "main": (1.0, 90),
+    "spot-perps": (1.0, 120),
+    "degen": (1.0, 150),
+    "top10": (1.0, 180),
+}
 
 
 def resolve_signal(account: str, requested: str | None) -> str:

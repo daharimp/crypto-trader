@@ -37,6 +37,9 @@ ACCOUNTS = {
     "spot-perps": ("jupiter-spot-perps.yaml", "perps-spot-perps", "[spot perps]"),
     "top10": ("top10.yaml", "perps-top10", "[perps top10]"),
 }
+# Reason: a retired account keeps its entry so its archived runs stay listable, but nothing
+# runs it any more, so the watchdog must not report its missing state (ADR-063).
+RETIRED = frozenset({"top10"})
 ACCOUNT_HELP = (
     "Paper account: main (the running one), degen (ADR-038), spot-perps (spot's trend "
     "rule long and short at 1x, ADR-044), or top10 (retired, ADR-063: kept for its runs)."

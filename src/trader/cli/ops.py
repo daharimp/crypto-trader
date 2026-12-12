@@ -59,7 +59,7 @@ def run_checks(
     Returns:
         tuple: Problems, account summaries, and parsed container rows.
     """
-    from trader.cli.perps import ACCOUNTS, account_paths
+    from trader.cli.perps import ACCOUNTS, RETIRED, account_paths
     from trader.risk.controls import PersistedKillSwitch
 
     problems: list[Problem] = []
@@ -77,7 +77,11 @@ def run_checks(
         problems += check_logs(_read(logs) or "")
     root = data_root()
     spot_problems, spot = check_spot(root, now)
-    accounts = {name: (account_paths(root, name)[0], cfg[0]) for name, cfg in ACCOUNTS.items()}
+    accounts = {
+        name: (account_paths(root, name)[0], cfg[0])
+        for name, cfg in ACCOUNTS.items()
+        if name not in RETIRED
+    }
     perps_problems, perps = check_perps(accounts, _stop_pct, now)
     problems += spot_problems + perps_problems
     if PersistedKillSwitch().is_engaged():

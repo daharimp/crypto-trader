@@ -173,3 +173,19 @@ def test_alerts_new_repeat_escalate_and_resolve() -> None:
     # Cleared: one resolved line, then empty state.
     msgs, state = alerts_to_send(state, [], later, remind)
     assert msgs == ["resolved: dd"] and state == {}
+
+
+def test_run_checks_ignores_retired_accounts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # top10 was retired (ADR-063): no state file must not raise a "no state" warning,
+    # while a running account without state still does.
+    from trader.cli import ops
+    from trader.cli.perps import RETIRED
+
+    monkeypatch.setenv("TRADER_DATA_DIR", str(tmp_path))
+    problems, _, _ = ops.run_checks(None, None, NOW)
+    missing = {p.key for p in problems if p.key.endswith(":missing")}
+    assert "perps:top10:missing" not in missing
+    assert "perps:main:missing" in missing
+    assert RETIRED == {"top10"}

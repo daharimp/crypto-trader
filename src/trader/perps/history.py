@@ -16,6 +16,9 @@ from typing import Any
 # so 4 MB is years of history, and the cap keeps one request from reading without bound.
 MAX_BYTES = 4_000_000
 _OPEN_KEYS = ("size_usd", "collateral_usd", "entry", "leverage", "liquidation_price")
+# The dashboard's AI page lists the newest calls and partial take-profits (ADR-059, ADR-060).
+RECENT = 60
+_AI_KEYS = ("market", "action", "applied", "refused", "reason", "close_pct", "price", "stop_price")
 
 
 def _events(events_path: Path) -> list[dict[str, Any]]:
@@ -68,7 +71,8 @@ def read_history(events_path: Path) -> dict[str, Any]:
     opened: dict[str, dict[str, Any]] = {}
     trades: list[dict[str, Any]] = []
     equity: list[dict[str, Any]] = []
-    for e in _events(events_path):
+    events = _events(events_path)
+    for e in events:
         kind, market = e["event"], e.get("market")
         if kind == "ACCOUNT_STARTED":
             equity.append({"at_utc": e["at_utc"], "equity_usd": e.get("cash_usd")})
@@ -108,7 +112,65 @@ def read_history(events_path: Path) -> dict[str, Any]:
                 }
             )
     trades.reverse()
-    return {"trades": trades, "equity": equity, "open": opened}
+    return {"trades": trades, "equity": equity, "open": opened, **_ai_history(events)}
+
+
+def _ai_history(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    The AI step's calls, their grades and the partial take-profits, for the dashboard.
+
+    Args:
+        events (list[dict[str, Any]]): The session's events, oldest first.
+
+    Returns:
+        dict[str, Any]: ``ai`` (newest first, at most ``RECENT``; each call with its
+        ``verdict`` and ``move_after`` once graded), ``ai_summary`` (counts over the whole
+        log: asked, applied, refused, skipped and right / wrong / neutral grades) and
+        ``take_profit_fills`` (newest first, at most ``RECENT``; ``by`` is ``rule`` for a
+        ladder step and ``AI`` for a call; ``net_usd`` is after fees).
+    """
+    calls: list[dict[str, Any]] = []
+    by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    fills: list[dict[str, Any]] = []
+    summary = {"asked": 0, "applied": 0, "refused": 0, "skipped": 0}
+    grades = {"right": 0, "wrong": 0, "neutral": 0}
+    for e in events:
+        kind = e["event"]
+        if kind == "AI_DECISION":
+            call = {"at_utc": e["at_utc"], **{k: e.get(k) for k in _AI_KEYS}}
+            calls.append(call)
+            by_key[(e["at_utc"], str(e.get("market")))] = call
+            summary["asked"] += 1
+            summary["applied"] += bool(e.get("applied"))
+            summary["refused"] += e.get("refused") is not None
+        elif kind == "AI_DECISION_SKIPPED":
+            summary["skipped"] += 1
+        elif kind == "AI_DECISION_GRADED":
+            verdict = e.get("verdict")
+            if verdict in grades:
+                grades[verdict] += 1
+            # Reason: the grade names the call by its time and coin (ADR-060).
+            graded = by_key.get((str(e.get("decided_utc")), str(e.get("market"))))
+            if graded is not None:
+                graded["verdict"], graded["move_after"] = verdict, e.get("move_after")
+        elif kind == "TAKE_PROFIT" and e.get("market"):
+            step = e.get("step")
+            fills.append(
+                {
+                    "at_utc": e["at_utc"],
+                    "market": e["market"],
+                    "side": e.get("side"),
+                    "by": "AI" if step == "AI" else "rule",
+                    "step": step,
+                    "exit": e.get("exit"),
+                    "net_usd": _net(e.get("pnl_usd"), e.get("fees_usd")),
+                }
+            )
+    return {
+        "ai": calls[::-1][:RECENT],
+        "ai_summary": {**summary, **grades},
+        "take_profit_fills": fills[::-1][:RECENT],
+    }
 
 
 def with_history(status: dict[str, Any] | None, events_path: Path) -> dict[str, Any] | None:
@@ -135,4 +197,5 @@ def with_history(status: dict[str, Any] | None, events_path: Path) -> dict[str, 
         same = o is not None and o.get("entry") == p.get("entry_price")
         extra = {k: o[k] for k in ("leverage", "liquidation_price", "opened_at")} if same else {}
         positions.append({**p, **extra})
-    return {**status, "positions": positions, "trades": h["trades"], "equity": h["equity"]}
+    extra_keys = ("trades", "equity", "ai", "ai_summary", "take_profit_fills")
+    return {**status, "positions": positions, **{k: h[k] for k in extra_keys}}

@@ -18,7 +18,7 @@
   <div class="seg" id="acct" role="group" aria-label="Account">
     <button type="button" data-v="perps" aria-pressed="true">Leverage · paper</button>
     <button type="button" data-v="degen" aria-pressed="false">Degen · paper</button>
-    <button type="button" data-v="top10" aria-pressed="false">Top 10 · paper</button>
+    <button type="button" data-v="spotperps" aria-pressed="false">Spot-perps · paper</button>
     <button type="button" data-v="spot" aria-pressed="false">Spot</button>
     <button type="button" data-v="all" aria-pressed="false">All</button>
   </div>
@@ -35,6 +35,7 @@
   <button type="button" data-page="overview">Overview</button>
   <button type="button" data-page="positions">Positions</button>
   <button type="button" data-page="trades">Trades</button>
+  <button type="button" data-page="ai">AI</button>
   <button type="button" data-page="markets">Markets</button>
   <span class="ink" id="ink" aria-hidden="true"></span>
 </nav>
@@ -43,10 +44,11 @@
   <section class="page" id="p-overview" aria-label="Overview"><div class="wrap" id="overview"></div></section>
   <section class="page" id="p-positions" aria-label="Positions"><div class="wrap" id="positions"></div></section>
   <section class="page" id="p-trades" aria-label="Trades"><div class="wrap" id="trades"></div></section>
+  <section class="page" id="p-ai" aria-label="AI"><div class="wrap" id="ai"></div></section>
   <section class="page" id="p-markets" aria-label="Markets"><div class="wrap" id="markets"></div></section>
 </main>
 
-<div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
 
 <div class="scrim" id="scrim"></div>
 <aside class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Details" inert>

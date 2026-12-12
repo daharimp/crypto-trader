@@ -22,7 +22,6 @@ EXPECTED_SERVICES = (
     "perps",
     "perps-degen",
     "perps-spot-perps",
-    "perps-top10",
     "review",
     "dashboard",
 )

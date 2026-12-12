@@ -17,6 +17,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "ops" / "start_new.sh"
 OLD = ("paper", "perps", "perps-degen", "perps-spot-perps", "review", "dashboard")
+# Reason: top10 was retired (ADR-063), so no listed service is new any more; these tests treat
+# spot-perps as the one a deploy just added (no container yet).
+NEW = "perps-spot-perps"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
 pytestmark = pytest.mark.skipif(shutil.which("flock") is None, reason="needs flock (Linux)")
@@ -40,7 +43,8 @@ class Server:
         self.head.write_text(SHA + "\n")
         (self.state / "deployed-sha").write_text(SHA + "\n")
         for svc in OLD:
-            (self.containers / svc).touch()
+            if svc != NEW:
+                (self.containers / svc).touch()
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
         (bin_dir / "curl").write_text(
@@ -93,14 +97,14 @@ def server(tmp_path: Path) -> Server:
 def test_a_service_added_by_the_last_deploy_is_started_once(server: Server) -> None:
     r = server.run()
     assert r.returncode == 0, r.stdout + r.stderr
-    assert server.ups() == ["compose up -d --no-build perps-top10"]  # never a build
-    assert len(server.alerts()) == 1 and "started the new service perps-top10" in server.alerts()[0]
+    assert server.ups() == [f"compose up -d --no-build {NEW}"]  # never a build
+    assert len(server.alerts()) == 1 and f"started the new service {NEW}" in server.alerts()[0]
     assert server.run().returncode == 0
     assert len(server.ups()) == 1 and len(server.alerts()) == 1  # it exists now: left alone
 
 
 def test_existing_containers_and_a_stack_taken_down_are_left_alone(server: Server) -> None:
-    (server.containers / "perps-top10").touch()  # exists (perhaps stopped by the owner)
+    (server.containers / NEW).touch()  # exists (perhaps stopped by the owner)
     assert server.run().returncode == 0
     assert server.ups() == [] and server.alerts() == []
     for f in server.containers.iterdir():  # `docker compose down`: the owner's choice
@@ -126,7 +130,7 @@ def test_a_failed_start_alerts_once_and_never_names_live(server: Server) -> None
     assert len(server.alerts()) == 1 and "could not start the new service" in server.alerts()[0]
     server.up_fails.unlink()
     assert server.run().returncode == 0
-    assert "started the new service perps-top10" in server.alerts()[-1]
+    assert f"started the new service {NEW}" in server.alerts()[-1]
     assert not any("live" in c for c in server.docker_file.read_text().splitlines())
 
 
@@ -138,6 +142,6 @@ def test_every_listed_paper_service_exists_in_compose_and_live_is_not_listed() -
     )
     listed = line.split("(", 1)[1].rstrip(")").split()
     services = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]
-    assert listed == [*OLD[:4], "perps-top10", *OLD[4:]]
+    assert listed == list(OLD)
     assert all(s in services and "profiles" not in services[s] for s in listed)
     assert "live" not in listed

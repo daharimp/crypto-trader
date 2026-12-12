@@ -39,7 +39,7 @@ ACCOUNTS = {
 }
 ACCOUNT_HELP = (
     "Paper account: main (the running one), degen (ADR-038), spot-perps (spot's trend "
-    "rule long and short at 1x, ADR-044), or top10 (ten coins, hourly, ADR-051)."
+    "rule long and short at 1x, ADR-044), or top10 (retired, ADR-063: kept for its runs)."
 )
 # Reason: spot code is long-only by the safety rules, so spot's trend rule runs both ways in
 # this paper perps account (ADR-044); it must always run that rule, whatever --signal says.
@@ -55,19 +55,7 @@ PACING: dict[str, tuple[float, int]] = {"top10": (1.0, 180)}
 
 
 def resolve_signal(account: str, requested: str | None) -> str:
-    """
-    The signal an account runs.
-
-    Args:
-        account (str): Account name from ``ACCOUNTS``.
-        requested (str | None): ``--signal`` value, or None for the account's default.
-
-    Returns:
-        str: Signal name.
-
-    Raises:
-        ValueError: If the account has a fixed signal and another one was requested.
-    """
+    """The signal an account runs (``--signal`` or its default); ValueError if it is fixed."""
     fixed = FIXED_SIGNALS.get(account)
     if fixed is None:
         return requested or DEFAULT_SIGNAL
@@ -77,19 +65,7 @@ def resolve_signal(account: str, requested: str | None) -> str:
 
 
 def resolve_timeframe(account: str, requested: str | None) -> str:
-    """
-    The timeframe an account decides on.
-
-    Args:
-        account (str): Account name from ``ACCOUNTS``.
-        requested (str | None): ``--timeframe`` value, or None for the account's default.
-
-    Returns:
-        str: ``1h`` or ``4h``.
-
-    Raises:
-        ValueError: If the account has a fixed timeframe and another one was requested.
-    """
+    """The timeframe an account decides on (``1h``/``4h``); ValueError if it is fixed."""
     fixed = FIXED_TIMEFRAMES.get(account)
     if fixed is None:
         return requested or DEFAULT_TIMEFRAME
@@ -452,6 +428,29 @@ def paper_reset(
         f"largest drop {s['max_drawdown_pct']}%"
     )
     typer.echo(f"saved in {run_dir}; the next start begins a fresh run.")
+
+
+@paper_app.command("close-all")
+def paper_close_all(
+    reason: str = typer.Option(..., "--reason", help="Why the trades end (journaled)."),
+    account: str = typer.Option("main", "--account", help=ACCOUNT_HELP),
+) -> None:
+    """Close every open position at the last saved bar's close (ADR-063). Stop it first.
+
+    Exit 2 if there is no saved run or an open coin has no saved price (nothing is closed).
+    """
+    from trader.perps.close_all import CloseAllError, close_all
+
+    params = _params_or_exit(account)
+    state_path, events_path = account_paths(data_root(), account)
+    try:
+        events = close_all(params, state_path, events_path, reason, datetime.now(UTC))
+    except CloseAllError as exc:
+        typer.echo(f"nothing closed: {exc}", err=True)
+        raise typer.Exit(EXIT_INVALID) from None
+    for e in events:
+        typer.echo(f"closed {e['market']} {e['side']} at {e['exit']}: {_money(e['pnl_usd'])}")
+    typer.echo(f"{account}: {len(events)} position(s) closed (simulated money)")
 
 
 @paper_app.command("runs")

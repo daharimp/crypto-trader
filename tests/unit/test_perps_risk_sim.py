@@ -159,3 +159,22 @@ def test_assessed_leverage_sizes_the_position_and_is_journaled() -> None:
     a.close("SOL", M, T0, "TEST")
     d = a.open("SOL", PerpSide.LONG, M, T0)
     assert not d.approved and d.reasons == ["PERP_VOLATILITY_UNAVAILABLE"]
+
+
+def test_day_start_equity_uses_the_close_not_the_adverse_extreme() -> None:
+    a = PaperPerpsAccount.start(fixture_params(borrow_rate_pct_per_hour="0"), T0)
+    a.open("SOL", PerpSide.SHORT, M, T0)
+    next_day = T0 + timedelta(days=1)
+    # The bar spiked to 104 against the short (not far enough for the stop) and closed at 100.
+    a.mark({**M, "SOL": D(104)}, next_day, closes=dict(M))
+    rolled = [e for e in a.events if e["event"] == "DAY_ROLLED"][-1]
+    assert a.day_start_equity_usd == a.equity(M)
+    assert D(rolled["equity_usd"]) == a.equity(M)
+    assert a.day_start_equity_usd > a.equity({**M, "SOL": D(104)})
+
+
+def test_day_start_equity_without_closes_falls_back_to_marks() -> None:
+    a = PaperPerpsAccount.start(fixture_params(borrow_rate_pct_per_hour="0"), T0)
+    a.open("SOL", PerpSide.SHORT, M, T0)
+    a.mark({**M, "SOL": D(102)}, T0 + timedelta(days=1))
+    assert a.day_start_equity_usd == a.equity({**M, "SOL": D(102)})

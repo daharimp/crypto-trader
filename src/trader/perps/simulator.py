@@ -192,7 +192,9 @@ class PaperPerpsAccount:
                 self._take_profits(m, favorable[m], (closes or {}).get(m), now)
         today = now.date().isoformat()
         if today != self.day:
-            self.day, self.day_start_equity_usd = today, self.equity(marks)
+            # Reason: ``marks`` holds each open position's adverse extreme of the bar (for
+            # stops); the day starts from the bar's close, as the equity log does (ADR-064).
+            self.day, self.day_start_equity_usd = today, self.equity({**marks, **(closes or {})})
             self.stopped_today, self.day_halted = set(), False
             self.won_today = set()
             self._log(now, "DAY_ROLLED", day=today, equity_usd=str(self.day_start_equity_usd))

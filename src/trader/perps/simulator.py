@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
-from .math import PerpSide, fee_usd, is_liquidatable, pnl_usd, remaining_collateral
+from .math import PerpSide, fee_usd, is_liquidatable, pnl_usd, price_text, remaining_collateral
 from .params import PerpsParams
 from .position import PerpPosition
 from .risk import AccountView, PerpRiskDecision, check_open, size_open
@@ -397,7 +397,9 @@ class PaperPerpsAccount:
             collateral_usd=str(pr.collateral_usd),
             entry=str(pr.entry_price),
             leverage=str(pr.leverage),
-            liquidation_price=str(pr.liquidation_price.quantize(CENT)),
+            # Reason: cents hide the distance on sub-dollar coins (TRX 0.2848 showed as 0.28,
+            # DOGE 0.0548 as 0.05), so reviews misread the liquidation rule (ADR-065).
+            liquidation_price=price_text(pr.liquidation_price),
             fee_usd=str(open_fee),
             **sized,
         )

@@ -13,6 +13,7 @@ from . import (
     journal,
     killswitch,
     live,
+    meme,
     ops,
     perps,
     profile,
@@ -43,6 +44,7 @@ app.add_typer(perps.app, name="perps")
 app.add_typer(ui.app, name="ui")
 app.add_typer(review.app, name="review")
 app.add_typer(ops.app, name="ops")
+app.add_typer(meme.app, name="meme")
 
 
 @app.command("version")

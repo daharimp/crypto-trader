@@ -22,6 +22,7 @@ EXPECTED_SERVICES = (
     "perps",
     "perps-degen",
     "perps-spot-perps",
+    "meme-recorder",
     "review",
     "dashboard",
 )
@@ -29,6 +30,9 @@ EXPECTED_SERVICES = (
 DRAWDOWN_STEPS = ((15.0, "critical"), (10.0, "alert"), (5.0, "warn"))
 SEVERITY_RANK = {"warn": 1, "alert": 2, "critical": 3}
 SPOT_STALE_AFTER = timedelta(hours=9)  # two missed 4h cycles plus slack
+# Reason: the recorder reads new pools every minute; 20 minutes without one good answer from
+# any feed means it is stuck or every free source is down (ADR-066).
+MEME_STALE_AFTER = timedelta(minutes=20)
 ERROR_LINE = re.compile(r"Traceback|\bERROR\b|\bCRITICAL\b|Exception:")
 TIMEFRAMES = {"1h": timedelta(hours=1), "4h": timedelta(hours=4), "1d": timedelta(days=1)}
 
@@ -242,6 +246,29 @@ def check_perps(
             }
         )
     return problems, summaries
+
+
+def check_meme_recorder(state_file: Path, now: datetime) -> list[Problem]:
+    """
+    Check that the meme coin recorder is still collecting (ADR-066).
+
+    Args:
+        state_file (Path): ``data/state/meme-recorder.json``.
+        now (datetime): Current time (aware).
+
+    Returns:
+        list[Problem]: A warning before its first run, an alert when it has gone quiet.
+    """
+    if not state_file.exists():
+        return [Problem("meme:state", "warn", "meme recorder has not written its state yet")]
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [Problem("meme:state", "alert", "meme recorder state is unreadable")]
+    last = _ts(state.get("last_ok_utc"))
+    if last is None or now - last > MEME_STALE_AFTER:
+        return [Problem("meme:stale", "alert", f"meme recorder: no good fetch since {last}")]
+    return []
 
 
 def build_snapshot(

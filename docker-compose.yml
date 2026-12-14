@@ -58,6 +58,12 @@ services:
   # perps-top10 (ADR-051) was retired on 2026-12-11 (owner, ADR-063); its archived runs stay
   # under data/archive and `trader perps paper runs --account top10` still lists them.
 
+  # Meme coin data recorder (ADR-066): reads public, keyless market data and writes files
+  # under data/meme/. It has no wallet and no keys and cannot trade, paper or real.
+  meme-recorder:
+    <<: *trader
+    command: ["meme", "record"]
+
   live:
     <<: *trader
     profiles: ["live"]  # never starts unless explicitly requested with --profile live

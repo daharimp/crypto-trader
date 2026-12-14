@@ -22,6 +22,7 @@ from trader.ops.health import (
     build_snapshot,
     check_containers,
     check_logs,
+    check_meme_recorder,
     check_perps,
     check_spot,
     parse_compose_ps,
@@ -84,6 +85,7 @@ def run_checks(
     }
     perps_problems, perps = check_perps(accounts, _stop_pct, now)
     problems += spot_problems + perps_problems
+    problems += check_meme_recorder(root / "state" / "meme-recorder.json", now)
     if PersistedKillSwitch().is_engaged():
         problems.append(Problem("killswitch", "alert", "the kill switch is engaged"))
     return problems, spot + perps, rows

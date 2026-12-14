@@ -17,6 +17,7 @@ SERVICES = (
     "perps-degen",
     "perps-spot-perps",
     "perps-top10",
+    "meme-recorder",
     "review",
     "dashboard",
 )

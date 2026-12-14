@@ -1,0 +1,31 @@
+# Meme coin data recorder (ADR-066). Data collection only: it never trades, so nothing here
+# is a risk value. Free, keyless sources: GeckoTerminal (30 calls/min), DexScreener
+# (300/min on token endpoints) and RugCheck.
+
+# How often to read the newest Solana pools (GeckoTerminal page 1, the newest 20 pools).
+# Reason: on 2026-12-14 page 1 covered only about 45 seconds of Solana launches, so it is read
+# every cycle; a slower poll would miss pools.
+new_pools_every_s: 15
+# Ignore pools with less than this in liquidity when first seen (most are dead on arrival).
+# A pump.fun graduation opens its pool with roughly $20-25k.
+min_liquidity_usd: 10000
+# Ignore pools first listed more than this long after they were created.
+max_pool_age_min: 120
+# Most coins tracked at once; new ones are skipped (and counted) while full.
+max_tracked: 300
+# Follow each coin for this long after its pool was created.
+track_hours: 24
+# Snapshot every minute for the first two hours, then every five minutes.
+fast_snapshot_s: 60
+fast_for_min: 120
+slow_snapshot_s: 300
+# RugCheck safety report at these pool ages (minutes): at launch, then once settled.
+safety_at_min: [1, 30]
+# Recent trades with buyer wallets at these ages (minutes); each call returns the last 300.
+trades_at_min: [10, 30, 120, 360]
+# Most jobs of one kind per cycle (snapshot batches hold 30 coins each).
+max_jobs_per_cycle: 10
+# Seconds between cycles.
+cycle_s: 15
+# Minimum seconds between calls to one source, inside the free limits.
+rate_gaps_s: {gecko: 2.5, dex: 0.3, rug: 1.5}

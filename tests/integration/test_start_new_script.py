@@ -16,10 +16,18 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "ops" / "start_new.sh"
-OLD = ("paper", "perps", "perps-degen", "perps-spot-perps", "review", "dashboard")
-# Reason: top10 was retired (ADR-063), so no listed service is new any more; these tests treat
-# spot-perps as the one a deploy just added (no container yet).
-NEW = "perps-spot-perps"
+OLD = (
+    "paper",
+    "perps",
+    "perps-degen",
+    "perps-spot-perps",
+    "meme-recorder",
+    "review",
+    "dashboard",
+)
+# Reason: the meme coin recorder (ADR-066) is the service the latest deploy adds; these tests
+# treat it as the one with no container yet.
+NEW = "meme-recorder"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
 pytestmark = pytest.mark.skipif(shutil.which("flock") is None, reason="needs flock (Linux)")

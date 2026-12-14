@@ -229,3 +229,23 @@ def leverage_for_buffer(
     distance = buffer_daily_moves * daily_move
     raw = 1 / (distance + (close_fee_bps + maintenance_bps) / BPS)
     return max(Decimal(1), min(ceiling, raw.quantize(Decimal("0.1"), rounding="ROUND_DOWN")))
+
+
+def price_text(price: Decimal, digits: int = 6) -> str:
+    """
+    A price as text for the journal: ``digits`` significant digits, never rounded to cents.
+
+    Args:
+        price (Decimal): The price.
+        digits (int): Significant digits to keep.
+
+    Returns:
+        str: Plain notation, e.g. ``"0.284795"`` (TRX), ``"0.0547730"`` (DOGE) or
+        ``"55328.1"`` (BTC); whole units once the integer part has ``digits`` or more figures.
+    """
+    if price == 0:
+        return "0"
+    # Reason: round to significant digits, but never below whole units and never in
+    # scientific notation, so small-cap prices stay readable.
+    exponent = min(price.adjusted() - digits + 1, 0)
+    return format(price.quantize(Decimal(1).scaleb(exponent)), "f")

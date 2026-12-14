@@ -274,6 +274,20 @@ docker compose run --rm cli perps paper status --account spot-perps
 Alerts from the new account start with `[spot perps]`. It always runs the shared rule;
 `--signal` with anything else exits 2.
 
+## 2e2. Meme coin data recorder (ADR-066)
+
+`meme-recorder` reads public, keyless data on new Solana meme coins (GeckoTerminal,
+DexScreener, RugCheck) and writes it under `data/meme/recorder/` (one JSONL file per day,
+older days gzipped). It holds no wallet and cannot trade. The watchdog starts it after the
+deploy that adds it and alerts when it has had no good fetch for 20 minutes.
+
+```bash
+docker compose run --rm cli meme status         # pools tracked, snapshots, safety reads
+docker compose logs --tail 20 meme-recorder     # an hourly summary line, and feed hiccups
+```
+
+Settings are in `configs/meme/recorder.yaml` (collection only, no risk values).
+
 ## 2f. Ten coins, hourly, small positions: the top10 account (ADR-051)
 
 > **Retired 2026-12-11 (owner, ADR-063).** The service is gone from `docker-compose.yml`, the
@@ -628,7 +642,7 @@ status without logging in to the server.
 Alerts use the same `ALERT_WEBHOOK_URL` as the bots (section 1c), prefixed `[ops]` for
 deploys and `[watchdog]` for health problems. Logs are in `~/.local/state/crypto-trader-ops/`.
 
-Auto-deploy restarts only `paper perps perps-degen perps-spot-perps perps-top10 review
+Auto-deploy restarts only `paper perps perps-degen perps-spot-perps meme-recorder review
 dashboard`; it never starts `live`. A service that a deploy adds is created by the next
 watchdog run (`scripts/ops/start_new.sh`, ADR-051), because the deploy reads its service
 list before it pulls; that script never builds, never touches an existing container, and

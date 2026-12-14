@@ -310,6 +310,22 @@ def test_a_down_feed_skips_its_job_and_the_loop_goes_on(tmp_path: Path) -> None:
     assert rec.state["failures"]["new_pools"] == 0
 
 
+def test_a_failed_fetch_names_the_http_status(tmp_path: Path) -> None:
+    import urllib.error
+
+    lines: list[str] = []
+    feeds = FakeFeeds()
+    rec = _recorder(tmp_path, feeds)
+    rec.say = lines.append
+
+    def limited(url: str) -> Any:
+        raise urllib.error.HTTPError(url, 429, "Too Many Requests", None, None)  # type: ignore[arg-type]
+
+    rec.src.get = limited
+    rec.run_once(NOW)
+    assert lines == ["[meme recorder] new_pools fetch failed (HTTPError 429), will retry"]
+
+
 def test_event_log_gzips_finished_days(tmp_path: Path) -> None:
     log = EventLog(tmp_path)
     log.write(NOW, [{"type": "X"}])

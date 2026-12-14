@@ -3,9 +3,9 @@
 # (300/min on token endpoints) and RugCheck.
 
 # How often to read the newest Solana pools (GeckoTerminal page 1, the newest 20 pools).
-# Reason: on 2026-12-14 page 1 covered only about 45 seconds of Solana launches, so it is read
-# every cycle; a slower poll would miss pools.
-new_pools_every_s: 15
+# Reason: on 2026-12-14 page 1 covered only about 45 seconds of all Solana launches; the pools
+# that reach $10k liquidity arrive about one a minute, so every 20 seconds catches them.
+new_pools_every_s: 20
 # Ignore pools with less than this in liquidity when first seen (most are dead on arrival).
 # A pump.fun graduation opens its pool with roughly $20-25k.
 min_liquidity_usd: 10000
@@ -28,4 +28,7 @@ max_jobs_per_cycle: 10
 # Seconds between cycles.
 cycle_s: 15
 # Minimum seconds between calls to one source, inside the free limits.
-rate_gaps_s: {gecko: 2.5, dex: 0.3, rug: 1.5}
+# Reason: at 2.5 s GeckoTerminal answered trade reads with HTTP errors on the server on
+# 2026-12-14 (first hour: 27 pools waiting for their 10-minute trades read). 6 s is 10 calls a
+# minute: 3 for new pools and 7 for trades, against about 4 trades reads a minute needed.
+rate_gaps_s: {gecko: 6.0, dex: 0.3, rug: 1.5}

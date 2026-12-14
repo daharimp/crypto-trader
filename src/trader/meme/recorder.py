@@ -170,7 +170,9 @@ class Recorder:
             self.state["failures"][name] = self.state["failures"].get(name, 0) + 1
             # Reason: plain words, no "ERROR"/"Exception:", so a flaky free API does not trip
             # the watchdog's log alert every 15 minutes; staleness is checked instead.
-            self.say(f"[meme recorder] {name} fetch failed ({type(exc).__name__}), will retry")
+            code = getattr(exc, "code", None)
+            why = f"{type(exc).__name__} {code}" if code else type(exc).__name__
+            self.say(f"[meme recorder] {name} fetch failed ({why}), will retry")
             return None
         self.state["failures"][name] = 0
         return out

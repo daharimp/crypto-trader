@@ -70,3 +70,9 @@ The owner asked to "get rid of spot" (the purple account) and to see the meme tr
 - Moonbot takes series slot 4, now gold (#f2a600 light, #d28e05 dark); slots 1 to 4 passed
   the dataviz palette validator in both modes (light contrast WARN: every series is also
   named in text).
+
+Later the same day: a settings version change archives the running Moonbot run, including
+its summary (ADR-070), and the new run writes a summary only after replaying the recorder's
+history. In that gap `state/moonbot.json` exists without `moonbot-summary.json`, and
+`/api/moonbot` answers `{"running": true, "starting": true, "started_at": ...}`. The page
+then shows "starting…" instead of "not running".

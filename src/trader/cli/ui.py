@@ -107,13 +107,14 @@ def serve_cmd(
     def _moonbot(account: str = "") -> dict[str, Any] | None:
         # Reason: Moonbot's own files (ADR-069); coin names and prices from the recorder's.
         names, prices = feed.lookup()
-        _state, summary, journal = moonbot_files(data_root(), account)
+        state, summary, journal = moonbot_files(data_root(), account)
         return moonbot_payload(
             summary,
             journal,
             starting_balance(configs_root() / "meme" / f"{moonbot_name(account)}.yaml"),
             names=lambda pool: names.get(pool, ""),
             price=lambda pool: prices.get(pool),
+            state_path=state,
         )
 
     # ADR-075: the $500 twins, each read from its own files like the account it copies.

@@ -82,8 +82,9 @@
   const shortAddr = (a) => (a ? `${String(a).slice(0, 4)}…${String(a).slice(-4)}` : '?');
   const memeName = (r) => (r.name ? r.name.replace(/\s*\/\s*SOL$/i, '') : shortAddr(r.token));
   function moonModel(key = 'moon') {
-    const a = D[key];
+    const a = D[key], who = key === 'moon' ? 'Moonbot' : 'The $500 Moonbot twin';
     if (!a) return { error: D.errors[key] || 'Loading…' };
+    if (a.running && a.starting) return { error: `${who} is restarting${a.started_at ? ` (new run since ${when(a.started_at)})` : ''}: it replays the meme recorder's history before its account shows up, which can take a few minutes. A settings change archives the previous run first.`, status: 'starting…' };
     if (!a.running) return { error: key === 'moon' ? 'Moonbot, the meme coin paper bot, has not started on this server yet. It starts once its remaining risk values are approved (configs/meme/moonbot.yaml) and its service is running.' : 'The $500 Moonbot twin has not started. On the server: docker compose up -d moonbot-500' };
     const equity = num(a.equity_usd), start = num(a.start_equity_usd);
     const positions = (a.positions || []).map((p) => {
@@ -128,7 +129,7 @@
       tiles: [['Combined value', usd(equity), '', `${ok.length} accounts running`], ['Today', signed(today), tone(today), 'all accounts'],
         ['Open positions', String(ok.reduce((a, x) => a + x.m.positions.length, 0)), '', 'across accounts'], ...winTiles(trades),
         ['Fills banked', signed(ok.reduce((a, x) => a + (x.m.fills || []).reduce((b, f) => b + (num(f.net_usd) || 0), 0), 0)), '', 'partial take-profits']],
-      health: parts.map((x) => [NAMES[x.k], x.m.error ? 'not running' : `${x.m.positions.length} open · ${x.m.trades.length} closed`]),
+      health: parts.map((x) => [NAMES[x.k], x.m.error ? (x.m.status || 'not running') : `${x.m.positions.length} open · ${x.m.trades.length} closed`]),
       note: 'Every account added together, all simulated money: the three leverage accounts and Moonbot, the meme coin bot. Each account keeps its own limits. Results are not a forecast; profit is not guaranteed.',
     };
   }

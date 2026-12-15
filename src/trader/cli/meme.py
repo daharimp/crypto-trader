@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import signal
 import time
 from datetime import UTC, datetime
@@ -134,6 +135,18 @@ def _write_json(path: Path, data: Any) -> None:
     tmp.replace(path)
 
 
+def _archive_moonbot_run(root: Path, state: dict[str, Any]) -> Path:
+    """Move a finished run's state, summary and journal under ``data/archive/moonbot/``."""
+    stamp = str(state["run_start"])[:19].replace(":", "").replace("-", "")
+    dest = root / "archive" / "moonbot" / f"{stamp}-v{state.get('version')}"
+    dest.mkdir(parents=True, exist_ok=True)
+    for parts in (MOONBOT_SUMMARY, MOONBOT_LOG, MOONBOT_STATE):
+        src = root.joinpath(*parts)
+        if src.exists():
+            shutil.move(str(src), dest / src.name)
+    return dest
+
+
 @moonbot_app.command("run")
 def moonbot_run(
     config: Path = typer.Option(None, help="Settings (default configs/meme/moonbot.yaml)."),
@@ -148,6 +161,15 @@ def moonbot_run(
     root = data_root()
     state_file, log_file = root.joinpath(*MOONBOT_STATE), root.joinpath(*MOONBOT_LOG)
     state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    if "run_start" in state and state.get("version") != params.version:
+        # Reason: a run is replayed from its start, so new rules would silently rewrite its
+        # past trades. A settings version change archives the old run and starts a new one.
+        where = _archive_moonbot_run(root, state)
+        typer.echo(
+            f"[moonbot] settings v{state.get('version')} -> v{params.version}: "
+            f"run since {state['run_start']} archived to {where}; starting a new run"
+        )
+        state = {}
     if "run_start" not in state:
         state = {
             "run_start": datetime.now(UTC).isoformat(),

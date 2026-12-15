@@ -8,9 +8,12 @@
 # v3 (2026-12-15): owner approved the remaining values as proposed on a card ("Approve as
 # proposed"): 35% stop, 5 open, TP 2x/50% and 4x/25%, 35% trail, 6 h time stop unless +20%,
 # 1% swap fee, $0.05 network fee.
+# v4 (2026-12-15): owner changed the entry rule: market signals first, wallets as extra weight
+# (ADR-070), and the rug scout flags early dumpers (ADR-071). Only the filters and the new
+# ``signals`` section change; no risk value changes.
 schema_version: "1.0.0"
 kind: MoonbotConfig
-version: 3
+version: 4
 mode: paper
 risk:
   starting_balance_usd: {value: 10000, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "owner: raise the paper value to 10,000"}
@@ -40,13 +43,42 @@ filters:
   # skip almost every graduated coin; the recorder's data will show whether it predicts rugs.
   min_lp_locked_pct: 0
   max_insider_networks: 0
-  min_smart_wallets: 2
-  wallet_window_min: 15
   # A pool whose liquidity falls below 10% of its peak (or that vanishes twice) has rugged.
   rug_liquidity_fraction: 0.1
+  # Rug scout (ADR-071): a wallet that bought in the first 15 minutes of a coin that later
+  # rugged and sold at least $500 of it is flagged as an early dumper.
+  scam_early_min: 15
+  scam_min_dump_usd: 500
   # Smart wallet: at least 3 coins bought and sold, half of them at 1.5x or better, up in
   # total, and at most 40 coins in a day (sniper and bump bots trade hundreds).
   wallet_min_tokens: 3
   wallet_min_win_rate: 0.5
   wallet_win_multiple: 1.5
   wallet_max_tokens_per_day: 40
+# Entry score (ADR-070). Owner, 2026-12-15: buy on volume, liquidity, buy pressure, VWAP and
+# momentum first, social attention on top, and proven wallets only as extra weight. Strategy
+# settings, not risk values. A coin buys when it scores min_score AND its market checks alone
+# score min_market_score, so wallets and social links can never trigger a buy by themselves.
+signals:
+  min_score: 6
+  min_market_score: 5
+  points:
+    volume_turnover: 2      # last 5 min volume >= min_turnover_m5 x liquidity
+    volume_rising: 1        # last 5 min pace >= min_volume_rise_x x the hour's average pace
+    buy_pressure: 2         # buys >= min_buy_share_m5 of last-5-min trades, and min_buys_m5 buys
+    liquidity_growing: 1    # liquidity now >= liquidity_lookback_min ago (the pool's depth)
+    above_vwap: 1           # price above VWAP since launch, but at most max_vwap_stretch_x above
+    momentum: 1             # price up over 5 minutes and over the hour
+    smart_wallet_early: 1   # a proven wallet bought within early_wallet_min of launch
+    smart_wallet_large_buy: 1  # a proven wallet bought at least large_buy_usd at once
+    x_account: 0.5          # DexScreener lists an X account (free; real X mentions need a paid API)
+    website: 0.25
+    boosted: 0.25           # paid DexScreener boost: attention, but bought attention
+  min_turnover_m5: 0.05
+  min_volume_rise_x: 1.5
+  min_buy_share_m5: 0.55
+  min_buys_m5: 20
+  liquidity_lookback_min: 15
+  max_vwap_stretch_x: 1.5
+  early_wallet_min: 30
+  large_buy_usd: 2000

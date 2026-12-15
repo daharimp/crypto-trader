@@ -321,3 +321,62 @@ def watch_payload(
             }
         )
     return rows
+
+
+EQUITY_BARS_KEPT = 3000  # about 4 months of 1h bars, or 16 months of 4h bars
+
+
+def read_equity_bars(path: Path, limit: int = EQUITY_BARS_KEPT) -> list[dict[str, Any]]:
+    """
+    The newest per-bar equity points of a paper perps account (ADR-041 log), for the chart.
+
+    Args:
+        path (Path): ``logs/<stem>-equity.jsonl``.
+        limit (int): Most points returned (the newest).
+
+    Returns:
+        list[dict[str, Any]]: ``[{"at_utc", "equity_usd"}, ...]`` oldest first; empty when the
+        log is missing. Unreadable lines are skipped.
+    """
+    if not path.is_file():
+        return []
+    out: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines()[-limit:]:
+        try:
+            row = json.loads(line)
+            out.append({"at_utc": str(row["at_utc"]), "equity_usd": str(row["equity_usd"])})
+        except (ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def position_stops(state_path: Path) -> dict[str, dict[str, Any]]:
+    """
+    The stop each open paper perps position carries now, for display only (ADR-067).
+
+    The stop is the moved stop once a take-profit has moved it, else the initial stop. An
+    account whose stop is computed every candle (spot-perps, ADR-044) stores none, so its
+    positions get ``stop_price: None`` here, which is not a missing stop.
+
+    Args:
+        state_path (Path): ``state/<stem>.json`` of the account.
+
+    Returns:
+        dict[str, dict[str, Any]]: ``{market: {"stop_price", "tps_hit"}}``; empty when the
+        state cannot be read.
+    """
+    try:
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+        positions = raw["account"]["positions"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for market, p in positions.items() if isinstance(positions, dict) else []:
+        if not isinstance(p, dict):
+            continue
+        stop = p.get("moved_stop") or p.get("initial_stop")
+        out[str(market)] = {
+            "stop_price": None if stop is None else str(stop),
+            "tps_hit": p.get("tps_hit", 0),
+        }
+    return out

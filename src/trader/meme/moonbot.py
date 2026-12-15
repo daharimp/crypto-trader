@@ -4,10 +4,11 @@ The engine reads the recorder's events (ADR-066) in time order and nothing else,
 recorded days and the live bot run the same code and reach the same state. Restarting the live
 bot replays its run from the start instead of saving positions.
 
-A coin is bought only when, in this order: its safety report passes, it is old and liquid
-enough and has not already run up, it is not tied to a known scam wallet, and at least
-``min_smart_wallets`` smart wallets bought it within ``wallet_window_min`` of each other. The
-buy fills at the *next* snapshot's price, plus price impact and costs (never at the signal
+A coin is bought only when its safety report passes, it is old and liquid enough and has not
+already run up, it is not tied to a known scam wallet, and its entry score qualifies (ADR-070,
+``signals.py``): mostly volume, liquidity, buy pressure, VWAP and momentum, with proven wallets
+and social attention as extra weight that can never trigger a buy alone. The buy fills at
+the *next* snapshot's price, plus price impact and costs (never at the signal
 price). Every position has a stop from the moment it opens. Exits: the stop (a gap fills at the
 worse snapshot price), a take-profit ladder that moves the stop up after each step, a time
 stop, the smart wallets selling, and a rug (liquidity collapsed or the coin vanished), which
@@ -21,6 +22,7 @@ from datetime import datetime
 from typing import Any
 
 from trader.meme.params import MoonbotParams
+from trader.meme.signals import PoolSignals
 from trader.meme.wallets import ScamBook, WalletBook
 
 
@@ -57,8 +59,10 @@ class _Pool:
     peak_liquidity: float = 0.0
     safety: dict[str, Any] | None = None
     missing: int = 0
-    pending_wallets: list[str] | None = None  # a buy waiting for the next snapshot
+    pending: dict[str, Any] | None = None  # a buy signal waiting for the next snapshot
     traded: bool = False  # Moonbot already bought this coin once
+    sig: PoolSignals = field(default_factory=PoolSignals)
+    skipped: set[str] = field(default_factory=set)  # skip reasons already journaled
 
 
 class Moonbot:
@@ -82,7 +86,7 @@ class Moonbot:
             f.wallet_win_multiple,
             f.wallet_max_tokens_per_day,
         )
-        self.scams = ScamBook()
+        self.scams = ScamBook(f.scam_early_min, f.scam_min_dump_usd)
         self.pools: dict[str, _Pool] = {}
         self.positions: dict[str, Position] = {}
         self.cash = float(params.starting_balance_usd)
@@ -135,11 +139,16 @@ class Moonbot:
             # Reason: a run that starts mid-day meets pools seen before its first file; the
             # recorder repeats the token on every event, so the pool is rebuilt from here on.
             pool = self.pools[pool_addr] = _Pool(e["token"], None, e.get("price_usd"))
-        if kind == "SAFETY":
+        if kind == "RUG_DETECTED":
+            # Reason: the recorder's rug scout (ADR-071) saw it first; the engine's own check
+            # on the next snapshot closes any position.
+            self.scams.mark_rugged(pool.token)
+        elif kind == "SAFETY":
             pool.safety = e
             self.scams.note_safety(pool.token, e)
         elif kind == "TRADES":
             self.wallets.add_trades(pool.token, e.get("trades") or [])
+            self.scams.note_trades(pool.token, pool.created, e.get("trades") or [])
             out += self._on_trades(pool_addr, pool, e, now)
         elif kind == "SNAPSHOT":
             out += self._on_snapshot(pool_addr, pool, e, now)
@@ -202,32 +211,36 @@ class Moonbot:
         pos = self.positions.get(addr)
         if pos is not None:
             sellers = {t["wallet"] for t in trades if t.get("kind") == "sell"}
-            # Reason: the coin was bought because these wallets bought; when half of them
-            # sell, the reason for holding is gone.
+            # Reason: these proven wallets added weight to the buy; when half of them sell,
+            # that part of the reason for holding is gone.
             if pos.wallets and len(sellers & set(pos.wallets)) * 2 >= len(pos.wallets):
                 pos.exit_reason = pos.exit_reason or "smart_wallets_sold"
             return []
-        if pool.traded or pool.pending_wallets is not None or not self._trading(now):
-            return []
-        window = self.p.filters.wallet_window_min * 60
-        buys = sorted(
-            (_ts(t["ts"]), t["wallet"])
+        smart_buys = [
+            t
             for t in trades
-            if t.get("kind") == "buy" and t.get("ts") and self.wallets.is_smart(t["wallet"])
-        )
-        best: list[str] = []
-        for i, (start, _) in enumerate(buys):
-            group = {w for ts, w in buys[i:] if (ts - start).total_seconds() <= window}
-            if len(group) > len(best):
-                best = sorted(group)
-        if len(best) < self.p.filters.min_smart_wallets:
+            if t.get("kind") == "buy" and t.get("wallet") and self.wallets.is_smart(t["wallet"])
+        ]
+        pool.sig.note_smart_buys(smart_buys, pool.created, self.p.signals)
+        return []
+
+    def _consider(self, addr: str, pool: _Pool, now: str) -> list[dict[str, Any]]:
+        """Score the coin on this snapshot; a qualifying coin waits for the next snapshot."""
+        if pool.traded or pool.pending is not None or not self._trading(now):
             return []
+        s = self.p.signals
+        if not pool.sig.qualifies(s):
+            return []
+        total, market, passed = pool.sig.score(s)
         reason = self._gate(pool, now)
         if reason is None and len(self.positions) >= self.p.max_open_positions:
             reason = "max_open_positions"
         if reason is None and self.halted_day == now[:10]:
             reason = "daily_loss_limit"
         if reason is not None:
+            if reason in pool.skipped:
+                return []
+            pool.skipped.add(reason)
             return [
                 {
                     "type": "SKIPPED",
@@ -235,14 +248,21 @@ class Moonbot:
                     "pool": addr,
                     "token": pool.token,
                     "reason": reason,
-                    "wallets": best,
+                    "score": total,
+                    "checks": passed,
                 }
             ]
-        pool.pending_wallets = best
+        pool.pending = {
+            "score": total,
+            "market_score": market,
+            "checks": passed,
+            "wallets": sorted(pool.sig.early_wallets | pool.sig.large_buy_wallets),
+        }
         return []
 
     def _open(self, addr: str, pool: _Pool, price: float, now: str) -> dict[str, Any] | None:
-        wallets, pool.pending_wallets = pool.pending_wallets or [], None
+        signal, pool.pending = pool.pending or {}, None
+        wallets = list(signal.get("wallets") or [])
         if self._gate(pool, now) is not None or len(self.positions) >= self.p.max_open_positions:
             return None  # Reason: the coin changed between the signal and the fill
         usd = self.equity() * float(self.p.position_pct_of_equity) / 100
@@ -277,6 +297,9 @@ class Moonbot:
             "stop_price": pos.stop_price,
             "wallets": wallets,
             "liquidity_usd": pool.liquidity,
+            "score": signal.get("score"),
+            "market_score": signal.get("market_score"),
+            "checks": signal.get("checks"),
         }
 
     # -- exits -----------------------------------------------------------------------------
@@ -324,6 +347,7 @@ class Moonbot:
             pool.missing = 0
             pool.price, pool.liquidity = e.get("price_usd"), e.get("liquidity_usd")
             pool.peak_liquidity = max(pool.peak_liquidity, pool.liquidity or 0.0)
+            pool.sig.add_snapshot(e)
         rug = pool.missing >= 2 or (
             pool.liquidity is not None
             and pool.peak_liquidity > 0
@@ -334,11 +358,15 @@ class Moonbot:
         out: list[dict[str, Any]] = []
         pos = self.positions.get(addr)
         if pos is None:
-            if pool.pending_wallets is not None and pool.price and not e.get("missing"):
-                if rug:
-                    pool.pending_wallets = None
-                elif (opened := self._open(addr, pool, pool.price, now)) is not None:
+            if e.get("missing") or not pool.price:
+                return out
+            if rug:
+                pool.pending = None
+            elif pool.pending is not None:
+                if (opened := self._open(addr, pool, pool.price, now)) is not None:
                     out.append(opened)
+            else:
+                out += self._consider(addr, pool, now)
             return out
         if rug:
             return [self._close_all(addr, 0.0, pool, now, "rug")]
@@ -399,4 +427,6 @@ class Moonbot:
             "net_pnl_usd": round(sum(c["pnl_usd"] for c in self.closed), 2),
             "smart_wallets": len(self.wallets.smart_wallets()),
             "scam_wallets": len(self.scams.wallets),
+            "scam_wallet_reasons": self.scams.counts(),
+            "rugged_coins": len(self.scams.rugged_tokens),
         }

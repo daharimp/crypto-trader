@@ -122,6 +122,7 @@ def _ai_for(account: str, params: PerpsParams) -> tuple[object | None, object | 
 
     from trader.assistant.free_review import KEY_ENV, FreeReviewer
     from trader.common.paths import configs_root
+    from trader.intel import market as market_intel
     from trader.perps.ai_news import fetch_news
     from trader.perps.ai_panel import make_ask
     from trader.perps.review_agents import FreeTradeReviews, load_assistant_settings
@@ -149,9 +150,11 @@ def _ai_for(account: str, params: PerpsParams) -> tuple[object | None, object | 
     def raw(system: str, payload: dict[str, Any], models: list[str], schema: Any) -> Any:
         return client.ask(system, payload, models, schema)
 
-    # Reason: one macro view, refreshed every few hours, serves every account (ADR-061).
-    macro_path = data_root() / "state" / "ai-macro.json"
-    ask = make_ask(raw, cfg.models, cfg.panel, macro_path, fetch_news)
+    # Reason: one macro view, refreshed every few hours, serves every account (ADR-061); each
+    # refresh also saves the advisory market intel (ADR-073) that every model then sees.
+    root = data_root()
+    news, intel = market_intel.panel_sources(root, list(params.markets), fetch_news)
+    ask = make_ask(raw, cfg.models, cfg.panel, root / "state" / "ai-macro.json", news, intel=intel)
     panel = "4-AI panel" if cfg.panel.enabled else "1 model"
     return ask, cfg, f"AI decisions {params.ai_decisions} ({panel}), up to {budget} requests a day"
 

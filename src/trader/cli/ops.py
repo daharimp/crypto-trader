@@ -27,6 +27,15 @@ from trader.ops.health import (
     check_spot,
     parse_compose_ps,
 )
+from trader.ops.watchers import (
+    RunSpec,
+    check_feeds,
+    check_moonbot,
+    check_perps_runs,
+    check_trading,
+    check_unexpected,
+    load_watch_config,
+)
 
 app = typer.Typer(help="Server health checks (ADR-047).", no_args_is_help=True)
 
@@ -35,6 +44,91 @@ def _stop_pct(config_file: str) -> Any:
     from trader.perps.params import load_perps_params
 
     return load_perps_params(configs_root(), file_name=config_file).stop_loss_pct_of_collateral
+
+
+def _run_spec(config_file: str) -> RunSpec | None:
+    from trader.perps.params import load_perps_params
+
+    try:
+        p = load_perps_params(configs_root(), file_name=config_file)
+    except Exception:  # noqa: BLE001 - a config that does not load already alerts in check_perps
+        return None
+    return RunSpec(p.version, p.starting_collateral_usd, frozenset(p.markets))
+
+
+def _moonbot_spec() -> tuple[int | None, Any]:
+    from trader.meme.params import load_moonbot_params
+
+    try:
+        p = load_moonbot_params(configs_root() / "meme" / "moonbot.yaml")
+    except Exception:  # noqa: BLE001 - Moonbot exits 3 on a bad config; its container alerts
+        return None, None
+    return p.version, p.starting_balance_usd
+
+
+def _has_open(state: Path, key: str) -> bool:
+    try:
+        d = json.loads(state.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True  # Reason: unreadable state alerts elsewhere; never call it "quiet" too.
+    holder = d.get("account", d) if key == "positions" else d
+    return bool(holder.get(key))
+
+
+def run_watchers(
+    rows: list[dict[str, Any]], ops_log: Path | None, now: datetime
+) -> tuple[list[Problem], dict[str, Any]]:
+    """
+    Run the watchdog-over-the-watchers checks (ADR-072).
+
+    Args:
+        rows (list[dict[str, Any]]): Parsed container rows (empty when not given).
+        ops_log (Path | None): Saved ``git log`` of the crypto-trader-ops clone.
+        now (datetime): Current time.
+
+    Returns:
+        tuple[list[Problem], dict[str, Any]]: Problems and the snapshot's ``watchers`` block.
+    """
+    from trader.cli.perps import ACCOUNTS, RETIRED, account_paths
+
+    root = data_root()
+    try:
+        cfg = load_watch_config(configs_root() / "ops" / "watchers.yaml")
+    except ValueError as exc:
+        return [Problem("watchers:config", "alert", f"watcher settings: {exc}")], {}
+    live = {n: c for n, c in ACCOUNTS.items() if n not in RETIRED}
+    problems, runs = check_perps_runs(
+        {n: (account_paths(root, n)[0], _run_spec(c[0])) for n, c in live.items()}
+    )
+    version, start = _moonbot_spec()
+    state_dir = root / "state"
+    moon_problems, moon = check_moonbot(
+        state_dir / "moonbot.json", state_dir / "moonbot-summary.json", version, start, now
+    )
+    problems += moon_problems
+    bots: dict[str, tuple[Path, bool, datetime | None]] = {}
+    for name in live:
+        state, events = account_paths(root, name)
+        bots[name] = (events, _has_open(state, "positions"), None)
+    bots["moonbot"] = (
+        root / "logs" / "moonbot-events.jsonl",
+        _has_open(state_dir / "moonbot-summary.json", "open"),
+        _ts((moon or {}).get("run_start")),
+    )
+    problems += check_trading(bots, cfg.quiet_hours, now)
+    problems += check_unexpected(rows)
+    feed_problems, feeds = check_feeds(
+        cfg.feeds, root, None if ops_log is None else _read(ops_log), now
+    )
+    problems += feed_problems
+    return problems, {"runs": runs + ([moon] if moon else []), "feeds": feeds}
+
+
+def _ts(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value)) if value else None
+    except ValueError:
+        return None
 
 
 def _read(path: Path | None) -> str | None:
@@ -96,12 +190,17 @@ def health(
     containers: Path | None = typer.Option(None, help="docker compose ps --format json output."),
     logs: Path | None = typer.Option(None, help="Recent docker compose logs output."),
     commit: str = typer.Option("", help="Deployed git commit, recorded in the snapshot."),
+    ops_log: Path | None = typer.Option(
+        None, help="git log --name-only --format=@%cI of the crypto-trader-ops clone."
+    ),
     alert: bool = typer.Option(False, help="Send new or changed problems to the phone."),
     remind_hours: float = typer.Option(12.0, help="Repeat a lasting problem this often."),
 ) -> None:
     """Check the paper bots and write data/ops/health.json; optionally alert on problems."""
     now = datetime.now(UTC)
     problems, summaries, rows = run_checks(containers, logs, now)
+    watch_problems, watchers = run_watchers(rows, ops_log, now)
+    problems += watch_problems
     out_dir = data_root() / "ops"
     out_dir.mkdir(parents=True, exist_ok=True)
     snapshot = build_snapshot(
@@ -109,6 +208,7 @@ def health(
         summaries,
         now,
         commit=commit or None,
+        watchers=watchers,
         containers=[
             {k: r.get(k) for k in ("Service", "State", "Status", "ExitCode")} for r in rows
         ],

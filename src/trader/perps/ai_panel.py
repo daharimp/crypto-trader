@@ -32,6 +32,8 @@ from .ai_decisions import SYSTEM, AiAnswer, Ask, PanelSettings
 RawAsk = Callable[[str, dict[str, Any], list[str], type[BaseModel]], tuple[Any, str, int, str]]
 # () -> raw news facts (headlines, fear & greed); may raise
 NewsFetch = Callable[[], dict[str, Any]]
+# (now) -> advisory market intel (ADR-073) or None
+IntelRead = Callable[[datetime], dict[str, Any] | None]
 
 
 class Objection(BaseModel):
@@ -68,15 +70,22 @@ MACRO = """You are the MACRO ANALYST on a paper crypto trading panel (no real mo
 headlines and the Crypto Fear & Greed index given, judge the political, regulatory, monetary
 and fundamental backdrop for crypto over the next few days: risk_on, neutral or risk_off, how
 confident you are, the few events that matter most, and short notes per coin if any headline
-is coin-specific. Headlines can be stale, duplicated or wrong: weigh them, do not repeat them."""
+is coin-specific. Headlines can be stale, duplicated or wrong: weigh them, do not repeat them.
+When given, `coins` holds per-coin market numbers (24h volume vs its 7-day average, funding,
+open interest change, order-book depth within 2%, crowding) and `claude_analyst` a senior
+analyst's recent report (regime, bounce risk, event calendar, per-coin bias). Use them; say
+"unknown" rather than guess where a figure is missing."""
 
 ORCHESTRATOR = (
     """You are the ORCHESTRATOR of a paper crypto trading panel (no real money) and
 give the FINAL calls. You have the decider's `proposal`, the challenger's `objections`, and the
 `macro` view. Keep a proposed call when its reasoning survives the objections and fits the
 macro backdrop; change it (usually to hold) when a real objection (2-3) stands. Macro
-risk_off argues for banking profit on longs and against new longs; risk_on the reverse. The
-same rules bind you as the decider:
+risk_off argues for banking profit on longs and against new longs; risk_on the reverse.
+`intel`, when present, is advisory market context (volume, funding, open interest, depth,
+regime, bounce risk, upcoming events): it may support banking profit, tightening a stop or
+skipping an entry, never a bigger position or a looser stop. The same rules bind you as the
+decider:
 
 """
     + SYSTEM
@@ -137,6 +146,7 @@ def make_ask(
     macro_path: Path,
     news: NewsFetch,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    intel: IntelRead | None = None,
 ) -> Ask:
     """
     The AI step's ``ask``: the decider alone, or the four-model panel when enabled.
@@ -148,6 +158,7 @@ def make_ask(
         macro_path (Path): Shared macro cache file.
         news (NewsFetch): News source for the macro analyst.
         clock (Callable[[], datetime]): Wall clock (tests).
+        intel (IntelRead | None): Advisory market intel for every model (ADR-073).
 
     Returns:
         Ask: ``(system, payload) -> (answer, model, requests, why skipped)``.
@@ -156,9 +167,18 @@ def make_ask(
     def ask(system: str, payload: dict[str, Any]) -> tuple[AiAnswer | None, str, int, str]:
         calls = 0
         macro: dict[str, Any] | None = None
+        now = clock()
         if cfg.enabled:
-            macro, calls = macro_view(macro_path, raw, cfg, news, clock())
+            macro, calls = macro_view(macro_path, raw, cfg, news, now)
         body = {**payload, "macro": macro} if macro else payload
+        context = None
+        if intel is not None:
+            try:
+                context = intel(now)
+            except Exception:  # noqa: BLE001 - intel is optional context, never a blocker
+                context = None
+        if context:
+            body = {**body, "intel": context}
         first, model, n, why = raw(system, body, decider_models, AiAnswer)
         calls += n
         if first is None or not cfg.enabled:

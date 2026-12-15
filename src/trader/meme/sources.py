@@ -150,6 +150,8 @@ def parse_pairs(payload: Any) -> dict[str, dict[str, Any]]:
         old = best.get(token)
         if old is not None and (old["liquidity_usd"] or 0.0) >= (liq or 0.0):
             continue
+        info = p.get("info") or {}
+        socials = {str(x.get("type", "")).lower() for x in info.get("socials") or [] if x}
         tx5 = (p.get("txns") or {}).get("m5") or {}
         tx1 = (p.get("txns") or {}).get("h1") or {}
         best[token] = {
@@ -167,6 +169,10 @@ def parse_pairs(payload: Any) -> dict[str, dict[str, Any]]:
             "sells_h1": tx1.get("sells"),
             "change_m5_pct": _f((p.get("priceChange") or {}).get("m5")),
             "change_h1_pct": _f((p.get("priceChange") or {}).get("h1")),
+            # Social presence (ADR-070): free attention signals DexScreener already returns.
+            "x_linked": bool(socials & {"twitter", "x"}),
+            "website": bool(info.get("websites")),
+            "boosts": (p.get("boosts") or {}).get("active") or 0,
         }
     return best
 

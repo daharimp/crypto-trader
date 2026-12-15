@@ -288,12 +288,20 @@ docker compose logs --tail 20 meme-recorder     # an hourly summary line, and fe
 
 Settings are in `configs/meme/recorder.yaml` (collection only, no risk values).
 
+The recorder is also the rug scout (ADR-071): when a pool's liquidity drops below 10% of its
+peak or it vanishes twice, it writes `RUG_DETECTED` and reads RugCheck and the last trades
+again, so Moonbot's rug-wallet list gets the creator, insiders and early dumpers. The dashboard
+and `meme moonbot status` count flagged wallets by reason.
+
 ### Moonbot: paper meme coin bot (ADR-069)
 
-Moonbot trades simulated money on the recorder's files: it buys when wallets with a proven
-record buy a coin that passes the safety gates, and it simulates fills on the bad side.
-Settings are in `configs/meme/moonbot.yaml`. It refuses to run (exit 3) until every risk
-value is approved; there is no service for it until then.
+Moonbot trades simulated money on the recorder's files. It buys on a market-first score
+(volume, liquidity, buy pressure, VWAP, momentum; proven wallets and social links only add
+weight, ADR-070) when the coin passes the safety gates, and it simulates fills on the bad
+side. Settings are in `configs/meme/moonbot.yaml` (risk values owner-approved 2026-12-15). The
+`moonbot` service refuses to run (exit 3) if a risk value is ever `TBD`. Trades, with the
+checks that passed, are in `data/logs/moonbot-events.jsonl`. When the settings `version`
+changes, the next start archives the old run under `data/archive/moonbot/` and begins anew.
 
 ```bash
 docker compose run --rm cli meme moonbot status                 # balance, open positions
@@ -696,6 +704,27 @@ alternatives and writes `data/reports/audit/weekly-<day>.{json,md}` (pushed to t
 with the next status push). It changes no setting; a proposal waits for you. It waits while
 auto-deploy is on hold, alerts once a day if it fails, and logs to `weekly_audit.log`. To run
 it by hand: `docker compose run --rm -T cli audit weekly`.
+
+### 8c. Watchdog over the watchers (ADR-072)
+
+The same 15-minute watchdog also checks that each bot runs the run the repo describes and that
+every scheduled job reported. Alerts it can send, and what to do:
+
+- `perps main runs settings v13 but the repo has v14`: the bot is on old code. Check
+  `git log -1` and `docker compose ps`; `docker compose build && docker compose up -d perps`
+  (with the service named in the alert) restarts it on the current code.
+- `perps main started this run with $2,500 but its config says $10,000`: the run was started
+  with the wrong balance. Fixing it means archiving and resetting the run, which is the
+  owner's decision (pull and build the new code first, with `hold.sh on`).
+- `moonbot is flat and has not traded for ...`: a warning only; look at
+  `docker compose logs --tail 50 moonbot`.
+- `paper is running but is not a current service`: a retired bot's leftover container; the
+  alert prints the `docker compose stop ... && docker compose rm -f ...` command.
+- `daily Claude review is silent` (or another feed): the scheduled job did not run or could
+  not push. Feeds and their limits are in `configs/ops/watchers.yaml`; add an entry there for
+  every new scheduled job. `cat data/ops/health.json` shows the `watchers` block.
+- `cannot read the crypto-trader-ops clone`: the status push's clone in `~/crypto-trader-ops`
+  is missing or broken; `bash scripts/ops/push_status.sh` recreates it.
 
 ## 9. Emergency without the server
 

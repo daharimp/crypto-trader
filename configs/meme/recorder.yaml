@@ -20,7 +20,8 @@ fast_snapshot_s: 60
 fast_for_min: 120
 slow_snapshot_s: 300
 # RugCheck safety report at these pool ages (minutes): at launch, then once settled.
-safety_at_min: [1, 30]
+# Later reads (6 h, 23 h) catch slow rugs and late insider data (ADR-071).
+safety_at_min: [1, 30, 360, 1380]
 # Recent trades with buyer wallets at these ages (minutes); each call returns the last 300.
 trades_at_min: [10, 30, 120, 360]
 # Most jobs of one kind per cycle (snapshot batches hold 30 coins each).
@@ -32,3 +33,8 @@ cycle_s: 15
 # 2026-12-14 (first hour: 27 pools waiting for their 10-minute trades read). 6 s is 10 calls a
 # minute: 3 for new pools and 7 for trades, against about 4 trades reads a minute needed.
 rate_gaps_s: {gecko: 6.0, dex: 0.3, rug: 1.5}
+# Rug scout (ADR-071): liquidity below 10% of its peak, or the pool missing from DexScreener
+# twice in a row, is a rug; RugCheck and the last trades are then read once more (up to 3 tries).
+rug_liquidity_fraction: 0.1
+rug_missing_snapshots: 2
+rug_read_attempts: 3

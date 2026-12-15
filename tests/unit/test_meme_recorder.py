@@ -144,6 +144,16 @@ def test_parse_pairs_keeps_the_deepest_pair_per_token() -> None:
     assert got[TOKEN]["buys_m5"] == 191 and got[TOKEN]["change_h1_pct"] == 22.18
 
 
+def test_parse_pairs_keeps_free_social_signals() -> None:
+    pair = _dex_pair(TOKEN, "deep", 25000.0)
+    pair["info"] = {"websites": [{"url": "https://x.example"}], "socials": [{"type": "twitter"}]}
+    pair["boosts"] = {"active": 2}
+    got = parse_pairs([pair])[TOKEN]
+    assert got["x_linked"] and got["website"] and got["boosts"] == 2
+    bare = parse_pairs([_dex_pair(TOKEN, "deep", 25000.0)])[TOKEN]
+    assert not bare["x_linked"] and not bare["website"] and bare["boosts"] == 0
+
+
 def test_parse_safety_leaves_pool_accounts_out_of_holder_concentration() -> None:
     got = parse_safety(RUG_REPORT)
     assert got["mint_authority_revoked"] and got["freeze_authority_revoked"]
@@ -365,3 +375,39 @@ def test_meme_package_cannot_sign_send_or_hold_keys() -> None:
         low = text.lower()
         for word in ("private", "keypair", "sign_", "send_transaction", 'method="post"'):
             assert word not in low, f"{f.name}: {word}"
+
+
+def test_rug_scout_flags_a_pulled_pool_once_and_reads_it_again(tmp_path: Path) -> None:
+    feeds = FakeFeeds()
+    feeds.pools = [_gecko_pool(POOL, TOKEN, NOW, "30000")]
+    feeds.pairs = [_dex_pair(TOKEN, POOL, 30000.0)]
+    rec = _recorder(tmp_path, feeds)
+    rec.run_once(NOW)
+    feeds.pairs = [_dex_pair(TOKEN, POOL, 900.0)]  # liquidity pulled: 3% of its peak
+    feeds.trades = [_trade("d1", "DUMPER", "sell")]
+    got = rec.run_once(NOW + timedelta(minutes=2))
+    rug = next(e for e in got if e["type"] == "RUG_DETECTED")
+    assert rug["reason"] == "liquidity_pulled" and rug["peak_liquidity_usd"] == 30000.0
+    after = [e for e in got if e.get("check") == "rug"]
+    assert [e["type"] for e in after] == ["SAFETY", "TRADES"]
+    assert after[1]["trades"][0]["wallet"] == "DUMPER"
+    again = rec.run_once(NOW + timedelta(minutes=4))
+    assert not [e for e in again if e["type"] == "RUG_DETECTED" or e.get("check") == "rug"]
+
+
+def test_rug_scout_flags_a_vanished_pool_and_retries_failed_reads(tmp_path: Path) -> None:
+    feeds = FakeFeeds()
+    feeds.pools = [_gecko_pool(POOL, TOKEN, NOW, "30000")]
+    feeds.pairs = [_dex_pair(TOKEN, POOL, 30000.0)]
+    rec = _recorder(tmp_path, feeds)
+    rec.run_once(NOW)
+    feeds.pairs = []
+    rec.run_once(NOW + timedelta(minutes=2))  # missing once: not yet a rug
+    assert not rec.state["pools"][POOL].get("rug_utc")
+    feeds.down = {"rugcheck"}
+    got = rec.run_once(NOW + timedelta(minutes=4))
+    assert next(e for e in got if e["type"] == "RUG_DETECTED")["reason"] == "vanished"
+    assert rec.state["pools"][POOL]["rug_reads_left"] == 2  # RugCheck failed: try again
+    feeds.down = set()
+    rec.run_once(NOW + timedelta(minutes=6))
+    assert rec.state["pools"][POOL]["rug_reads_left"] == 0

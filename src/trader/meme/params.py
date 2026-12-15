@@ -15,6 +15,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from trader.meme.signals import SignalSettings
 from trader.perps.params import PerpValue
 
 RISK_KEYS = (
@@ -51,9 +52,9 @@ class Filters(BaseModel):
     max_top10_pct: float = Field(gt=0, le=100)
     min_lp_locked_pct: float = Field(ge=0, le=100)
     max_insider_networks: int = Field(ge=0)
-    min_smart_wallets: int = Field(ge=1)
-    wallet_window_min: float = Field(gt=0)
     rug_liquidity_fraction: float = Field(gt=0, lt=1)
+    scam_early_min: float = Field(gt=0)
+    scam_min_dump_usd: float = Field(ge=0)
     wallet_min_tokens: int = Field(ge=1)
     wallet_min_win_rate: float = Field(ge=0, le=1)
     wallet_win_multiple: float = Field(gt=1)
@@ -72,6 +73,7 @@ class MoonbotConfigFile(BaseModel):
     risk: dict[str, PerpValue]
     costs: dict[str, PerpValue]
     filters: Filters
+    signals: SignalSettings
 
 
 class MoonbotParams(BaseModel):
@@ -95,6 +97,7 @@ class MoonbotParams(BaseModel):
     swap_fee_pct: Decimal
     network_fee_usd: Decimal
     filters: Filters
+    signals: SignalSettings
 
 
 def load_moonbot_file(path: Path) -> MoonbotConfigFile:
@@ -128,4 +131,4 @@ def load_moonbot_params(path: Path) -> MoonbotParams:
     values: dict[str, Any] = {k: cfg.risk[k].value for k in RISK_KEYS}
     values |= {k: cfg.costs[k].value for k in COST_KEYS}
     values["max_open_positions"] = int(values["max_open_positions"])
-    return MoonbotParams(version=cfg.version, filters=cfg.filters, **values)
+    return MoonbotParams(version=cfg.version, filters=cfg.filters, signals=cfg.signals, **values)

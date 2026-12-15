@@ -172,3 +172,13 @@ def test_nothing_new_still_succeeds(server: Server) -> None:
     assert server.run().returncode == 0
     assert server.run().returncode == 0
     assert server.alerts() == []
+
+
+def test_claude_intel_report_reaches_the_bots_data_dir(server: Server) -> None:
+    # ADR-073: the scheduled analyst commits intel/latest.json; the push hands it to the bots.
+    server.upstream_commit("intel/latest.json", '{"as_of_utc": "2026-12-15T04:00:00Z"}\n')
+    server.snapshot(1)
+
+    assert server.run().returncode == 0
+    copied = server.bot / "data" / "intel" / "claude-latest.json"
+    assert copied.read_text() == '{"as_of_utc": "2026-12-15T04:00:00Z"}\n'

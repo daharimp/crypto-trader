@@ -66,6 +66,14 @@ for attempt in 1 2; do
   [ "$attempt" = 1 ] && sleep "${PUSH_RETRY_DELAY:-20}"
 done
 
+# ADR-073: hand the scheduled Claude analyst's latest report (committed to the ops repo) to the
+# bots' AI panel. Advisory only; the panel ignores it once it is over 8 hours old.
+if [ -f "$dest/intel/latest.json" ]; then
+  mkdir -p "$REPO/data/intel"
+  cp -f "$dest/intel/latest.json" "$REPO/data/intel/claude-latest.json.tmp" &&
+    mv -f "$REPO/data/intel/claude-latest.json.tmp" "$REPO/data/intel/claude-latest.json"
+fi
+
 # Alert on the first failure and every 6 hours while it lasts; say so once it recovers.
 marker="$OPS_STATE/push-failed"
 if [ "$pushed" = 1 ]; then

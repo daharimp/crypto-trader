@@ -338,3 +338,17 @@ def test_replay_cli_on_recorded_files(_isolated_data: Path, tmp_path: Path) -> N
     )
     assert r.exit_code == 0, r.output
     assert "closed T1 (stop)" in r.output and '"closed_trades": 1' in r.output
+
+
+def test_a_zero_daily_limit_means_no_daily_stop(tmp_path: Path) -> None:
+    bot = _opened(tmp_path, daily_loss_limit_pct=0)
+    _run(bot, [_snap("P1", "T1", 40, 0.9, liq=500.0), _snap("P1", "T1", 41, 0.9, liq=500.0)])
+    assert bot.halted_day is None
+    opened = _run(bot, _launch("P3", "T3", creator="C9") + [_snap("P3", "T3", 26, 1.0)])
+    assert [r["type"] for r in opened] == ["OPENED"]
+
+
+def test_shipped_daily_stop_is_off_by_owner_choice() -> None:
+    cfg = load_moonbot_file(SHIPPED)
+    assert cfg.risk["daily_loss_limit_pct"].value == 0
+    assert "daily_loss_limit_pct" not in unresolved(cfg)

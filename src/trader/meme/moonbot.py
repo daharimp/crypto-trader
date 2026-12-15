@@ -156,7 +156,12 @@ class Moonbot:
             self.day = day
             self.day_start_equity = self.equity()
         limit = float(self.p.daily_loss_limit_pct) / 100
-        if self.halted_day != day and self.equity() <= self.day_start_equity * (1 - limit):
+        # Reason: 0 means no daily stop (owner choice 2026-12-15); per-trade stops still apply.
+        if (
+            limit > 0
+            and self.halted_day != day
+            and self.equity() <= self.day_start_equity * (1 - limit)
+        ):
             self.halted_day = day
             return [{"type": "DAY_HALTED", "ts": now, "equity_usd": round(self.equity(), 2)}]
         return []

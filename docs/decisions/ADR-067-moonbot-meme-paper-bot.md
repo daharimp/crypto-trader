@@ -32,9 +32,10 @@ smart wallets kept a small edge. So Moonbot buys only when wallets with a proven
 - Exits: stop-loss on every position, TP1 (stop to entry), TP2 (stop to the TP1 level, then a
   trail from the peak), a time stop, half the trigger wallets selling, and a rug (liquidity
   collapse or the pool vanishing) written off at zero. A rug taints the creator and insiders.
-- Daily loss limit halts new buys for the rest of the UTC day.
+- Daily loss limit halts new buys for the rest of the UTC day; 0 turns it off. The owner chose
+  no daily stop (2026-12-15), so the shipped value is 0 and every trade keeps its own stop.
 - Risk and cost values live in `configs/meme/moonbot.yaml` as `PerpValue` entries. Only the
-  balance and size are approved (UD-39). Everything else is `TBD`, so `trader meme moonbot
+  balance, size and daily stop (off) are approved (UD-39). Everything else is `TBD`, so `trader meme moonbot
   run` exits 3 until the owner approves the values. `replay` takes any resolved config file
   for research.
 - No compose service yet: it would restart in a loop on exit 3. It is added in the PR that

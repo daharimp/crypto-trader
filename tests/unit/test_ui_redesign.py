@@ -203,6 +203,7 @@ def test_meme_route_and_new_scripts_served(served: Any) -> None:
             assert r.headers["Content-Type"].startswith("text/javascript") and r.read()
     page = (STATIC / "index.html").read_text()
     assert 'data-page="meme"' in page and 'id="meme"' in page and "/meme.js" in page
-    # Every account the page showed before the redesign is still there (ADR-067).
-    for v in ("perps", "degen", "spotperps", "spot", "all"):
+    # The leverage accounts, Moonbot and All; spot left at the owner's request (ADR-067).
+    for v in ("perps", "degen", "spotperps", "moon", "all"):
         assert f'data-v="{v}"' in page
+    assert 'data-v="spot"' not in page

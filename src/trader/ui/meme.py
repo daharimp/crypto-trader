@@ -147,6 +147,27 @@ class MemeFeed:
                     self._take(e)
             self._offset = pos
 
+    def _catch_up(self, now: datetime) -> None:
+        if not self._read_yesterday:
+            self._read_yesterday = True
+            self._read_old((now - timedelta(days=1)).strftime("%Y-%m-%d"))
+        self._read_log(now.strftime("%Y-%m-%d"))
+
+    def lookup(self, now: datetime | None = None) -> tuple[dict[str, str], dict[str, Any]]:
+        """
+        Coin names and latest prices by pool, after reading any new log lines.
+
+        Args:
+            now (datetime | None): Current time (tests pass one).
+
+        Returns:
+            tuple[dict[str, str], dict[str, Any]]: ``(names, prices)``, copies.
+        """
+        with self._lock:
+            self._catch_up(now or datetime.now(UTC))
+            prices = {p: s.get("price_usd") for p, s in self.snaps.items()}
+            return dict(self.names), prices
+
     def payload(self, now: datetime | None = None) -> dict[str, Any] | None:
         """
         The recorder summary, or None when the recorder has never run here.
@@ -162,10 +183,7 @@ class MemeFeed:
             return None
         state = json.loads(self.state_path.read_text(encoding="utf-8"))
         with self._lock:
-            if not self._read_yesterday:
-                self._read_yesterday = True
-                self._read_old((now - timedelta(days=1)).strftime("%Y-%m-%d"))
-            self._read_log(now.strftime("%Y-%m-%d"))
+            self._catch_up(now)
             pools = state.get("pools") or {}
             # Reason: forget coins the recorder stopped following, so memory stays bounded.
             for d in (self.names, self.snaps, self.safety):

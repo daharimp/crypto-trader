@@ -58,6 +58,9 @@ class RecorderSettings(BaseModel):
     rug_liquidity_fraction: float = Field(gt=0, lt=1)
     rug_missing_snapshots: int = Field(ge=1)
     rug_read_attempts: int = Field(ge=1)
+    # A rugged pool stops being tracked this long after the rug (its post-rug reads done), so
+    # dead coins do not hold tracking slots that new coins need (ADR-071).
+    rug_keep_min: float = Field(ge=0)
 
 
 def load_settings(path: Path) -> RecorderSettings:
@@ -252,7 +255,13 @@ class Recorder:
     def _expire(self, now: datetime) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []
         for addr, pool in list(self.state["pools"].items()):
-            if self._age_min(pool, now) >= self.s.track_hours * 60:
+            rug = _ts(pool.get("rug_utc"))
+            rug_done = (
+                rug is not None
+                and not pool.get("rug_reads_left")
+                and (now - rug).total_seconds() / 60 >= self.s.rug_keep_min
+            )
+            if rug_done or self._age_min(pool, now) >= self.s.track_hours * 60:
                 events.append(
                     {
                         "type": "POOL_DONE",
@@ -260,6 +269,7 @@ class Recorder:
                         "token": pool["token"],
                         "peak_liquidity_usd": pool.get("peak_liquidity_usd"),
                         "last_price_usd": pool.get("last_price_usd"),
+                        "reason": "rugged" if rug_done else "tracking_window",
                     }
                 )
                 del self.state["pools"][addr]

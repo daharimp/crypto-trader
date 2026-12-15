@@ -36,3 +36,10 @@ source, so the scout uses free RugCheck and GeckoTerminal data only.
   a paper bot whose bigger risk is buying a rug.
 - More RugCheck and GeckoTerminal reads (about one extra pair per rug, two more RugCheck reads
   per coin), inside the existing rate gaps.
+
+## Update 2026-12-15: rugged pools free their slot
+
+The first hours after deploy showed the recorder full at its 300-pool cap and skipping new
+coins (124 in a few hours), while rugged coins kept their slot for the whole 24-hour window. A
+rugged pool now stops being tracked `rug_keep_min` (30) minutes after the rug, once its
+post-rug reads are done; its `POOL_DONE` carries `reason: rugged`.

@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from trader.perps.review_agents import BANNED, AssistantSettings, Client, ask
 from trader.perps.review_facts import ACCOUNTS as PERPS_ACCOUNTS
 from trader.perps.review_facts import read_settings
+from trader.perps.trade_log import num
 
 from .trades import SPOT
 
@@ -110,6 +111,50 @@ def excursions(trade: dict[str, Any], window: list[list[Any]], bar_hours: int) -
     return out
 
 
+STOP_NOTE = (
+    "Every perps trade opens with a stop. stop_price on an AI_DECISION event is set only when "
+    "the AI moved the stop (tighten_stop); null there means the stop did not change, not that "
+    "there was none. After a ladder take-profit the code moves the stop toward the entry."
+)
+
+
+def stop_facts(trade: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any] | None:
+    """
+    The stop a perps trade opened with, as journaled or, for older trades, estimated.
+
+    Args:
+        trade (dict[str, Any]): A trade from ``trades.closed_trades``.
+        settings (dict[str, Any]): The account's settings from ``settings_for``.
+
+    Returns:
+        dict[str, Any] | None: ``price``, ``distance_pct``, ``source`` and ``note``; None
+        for spot trades (they have no leverage stop).
+    """
+    if trade.get("account") not in PERPS_ACCOUNTS:
+        return None
+    entry = num(trade.get("entry"))
+    price, source = num(trade.get("stop_at_entry")), "journaled at entry (OPENED event)"
+    if price is None:
+        # Reason: trades opened before ADR-068 did not journal the stop. Rebuild it from the
+        # stop setting; fees are left out, so the engine's real stop sat slightly closer.
+        risk = settings.get("risk") or {}
+        share = num((risk.get("stop_loss_pct_of_collateral") or {}).get("value"))
+        size, collateral = num(trade.get("size_usd")), num(trade.get("collateral_usd"))
+        if None in (entry, share, size, collateral) or not size:
+            return {"price": None, "source": "unknown", "note": STOP_NOTE}
+        assert entry is not None and share is not None and size and collateral is not None
+        sign = 1 if trade.get("side") == "long" else -1
+        price = entry * (1 - sign * collateral * share / 100 / size)
+        source = "estimated from stop_loss_pct_of_collateral, before fees"
+    distance = abs(price / entry - 1) * 100 if entry else None
+    return {
+        "price": price,
+        "distance_pct": None if distance is None else round(distance, 2),
+        "source": source,
+        "note": STOP_NOTE,
+    }
+
+
 def settings_for(configs_root: Path, account: str) -> dict[str, Any]:
     """The account's settings as written (perps), or a pointer to the spot profile."""
     if account in PERPS_ACCOUNTS:
@@ -146,12 +191,14 @@ def build_trade_facts(
         window = candle_window(rows, trade["opened_at_utc"], trade["closed_at_utc"])
     except Exception as exc:  # noqa: BLE001 - a candle outage is a fact, not a crash
         window, err = [], f"{type(exc).__name__}: {exc}"
+    settings = settings_for(configs_root, trade["account"])
     return {
         "money": "simulated (paper); nothing here can place a real order",
         "trade": trade,
         "account_rule": rule
         or ("spot paper strategy, long-only" if trade["account"] == SPOT else None),
-        "settings": settings_for(configs_root, trade["account"]),
+        "settings": settings,
+        "stop_at_entry": stop_facts(trade, settings),
         "candles": {
             "timeframe": timeframe,
             "columns": ["open_utc", "open", "high", "low", "close"],

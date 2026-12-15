@@ -402,8 +402,24 @@ class PaperPerpsAccount:
             liquidation_price=price_text(pr.liquidation_price),
             fee_usd=str(open_fee),
             **sized,
+            **self._stop_field(pos),
         )
         return decision
+
+    def _stop_field(self, pos: PerpPosition) -> dict[str, str]:
+        """
+        The stop a new position opens with, for the ``OPENED`` event (ADR-068).
+
+        Args:
+            pos (PerpPosition): The position just opened.
+
+        Returns:
+            dict[str, str]: ``{"stop_price": ...}``, or empty when no stop is configured.
+        """
+        # Reason: reviews only saw stops that the AI moved, so they called every untouched
+        # stop "missing" (14 of 21 per-trade reviews, Dec 10-14). Log the one it opens with.
+        stop = pos.initial_stop if pos.initial_stop is not None else self.stop_price(pos)
+        return {} if stop is None else {"stop_price": price_text(stop)}
 
     def close(
         self,

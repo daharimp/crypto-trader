@@ -74,6 +74,7 @@ def perps_trades(events: list[dict[str, Any]], account: str) -> list[dict[str, A
                     "size_usd": num(o.get("size_usd")),
                     "collateral_usd": collateral,
                     "liquidation_price": num(o.get("liquidation_price")),
+                    "stop_at_entry": num(o.get("stop_price")),
                     "pnl_usd_before_fees": pnl,
                     "fees_usd": fees + (num(o.get("fee_usd")) or 0.0),
                     "take_profit_steps_hit": len(partials),

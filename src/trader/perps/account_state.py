@@ -96,6 +96,9 @@ def _plain(value: Any) -> Any:
         return format(value.normalize(), "f")
     if isinstance(value, tuple):
         return [_plain(v) for v in value]
+    if isinstance(value, dict):
+        # Reason: contract sizes per market (ADR-075) are the first mapping setting.
+        return {k: _plain(v) for k, v in value.items()}
     return value
 
 

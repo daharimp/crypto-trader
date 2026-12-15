@@ -696,6 +696,15 @@ commit. Pause it before merging something that needs a reset first:
 state. While held it alerts once per waiting commit. To remove all of
 it: delete the `crypto-trader-ops` block in `crontab -e`.
 
+**Weekly strategy audit (ADR-074).** Each watchdog run also starts
+`scripts/ops/weekly_audit.sh` in the background. On Mondays (UTC), or on any day once the last
+report is over 8 days old, it runs `trader audit weekly` in the `cli` container: it fetches
+Kraken candles into `data/candles/kraken/`, replays each bot's rules against a few
+alternatives and writes `data/reports/audit/weekly-<day>.{json,md}` (pushed to the ops repo
+with the next status push). It changes no setting; a proposal waits for you. It waits while
+auto-deploy is on hold, alerts once a day if it fails, and logs to `weekly_audit.log`. To run
+it by hand: `docker compose run --rm -T cli audit weekly`.
+
 ### 8c. Watchdog over the watchers (ADR-072)
 
 The same 15-minute watchdog also checks that each bot runs the run the repo describes and that

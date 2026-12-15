@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from trader import SAFETY_STATEMENT, __version__
 
 from . import (
+    audit,
     backtest,
     data,
     journal,
@@ -45,6 +46,7 @@ app.add_typer(ui.app, name="ui")
 app.add_typer(review.app, name="review")
 app.add_typer(ops.app, name="ops")
 app.add_typer(meme.app, name="meme")
+app.add_typer(audit.app, name="audit")
 
 
 @app.command("version")

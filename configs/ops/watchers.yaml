@@ -31,6 +31,18 @@ feeds:
   # heartbeats/health-check.txt to crypto-trader-ops, add:
   #   health_check: {label: 4-hourly Claude health check, where: ops_repo,
   #                  path: heartbeats/health-check, max_age_hours: 9}
+  # ADR-074: the server audit runs Mondays (UTC) and the status push copies its report; the
+  # weekly Claude review writes its own file on Sunday evenings (Pacific).
+  weekly_audit_data:
+    label: weekly audit numbers
+    where: ops_repo
+    path: reports/audit/weekly-
+    max_age_hours: 176
+  weekly_review:
+    label: weekly strategy review
+    where: ops_repo
+    path: reviews/weekly-
+    max_age_hours: 176
   ai_macro:
     label: AI macro view (news and Fear & Greed)
     where: data

@@ -27,7 +27,13 @@
     perps: { key: 'paper', name: 'leverage paper account', service: 'perps', color: '--s1' },
     degen: { key: 'degen', name: 'degen paper account', service: 'perps-degen', color: '--s2' },
     spotperps: { key: 'spotperps', name: 'spot-perps paper account', service: 'perps-spot-perps', color: '--s3' },
+    // ADR-075: the $500 small-account twins, read from /api/twin/<name>.
+    main500: { key: 'main500', name: '$500 leverage twin', service: 'perps-main-500', color: '--s1', api: '/api/twin/main-500' },
+    degen500: { key: 'degen500', name: '$500 degen twin', service: 'perps-degen-500', color: '--s2', api: '/api/twin/degen-500' },
+    spotperps500: { key: 'spotperps500', name: '$500 spot-perps twin', service: 'perps-spot-perps-500', color: '--s3', api: '/api/twin/spot-perps-500' },
   };
+  // Reason: the twins stay out of "All accounts" so its total still reads as the $10k runs.
+  const TWINS = { main500: '$500 · leverage', degen500: '$500 · degen', spotperps500: '$500 · spot-perps', moon500: '$500 · Moonbot' };
   const winTiles = (trades) => {
     const k = trades.filter((t) => t.pnl != null), won = k.filter((t) => t.pnl > 0).length, net = k.reduce((a, t) => a + t.pnl, 0);
     return [['Win rate', k.length ? `${Math.round(won / k.length * 100)}%` : '—', '', `${won} of ${k.length} closed trades`], ['Closed-trade result', signed(net), tone(net), 'after fees']];
@@ -45,7 +51,7 @@
       const dist = now == null || liq == null || liq <= 0 ? null : (p.side === 'long' ? (now - liq) / now : (liq - now) / now) * 100;
       const stop = num(p.stop_price), stopDist = now == null || stop == null ? null : (p.side === 'long' ? (now - stop) / now : (stop - now) / now) * 100;
       return { coin: p.market, side: p.side, lev: num(p.leverage) ?? (coll ? size / coll : null), size, coll, entry, now, liq, dist, stop, stopDist,
-        tps: p.tps_hit ?? null, perBar: which === 'spotperps',
+        tps: p.tps_hit ?? null, perBar: which === 'spotperps' || which === 'spotperps500',
         pnl: move == null ? null : move * size, ret: move == null ? null : move * 100, opened: p.opened_at };
     });
     const trades = (a.trades || []).map((t) => ({ coin: t.market, side: t.side, lev: num(t.leverage), entry: num(t.entry), exit: num(t.exit), size: num(t.size_usd),
@@ -75,11 +81,11 @@
   const REASONS = { stop: 'stop', rug: 'rug: written off', time_stop: 'time stop', ladder_done: 'all take-profits done', smart_sold: 'smart wallets sold' };
   const shortAddr = (a) => (a ? `${String(a).slice(0, 4)}…${String(a).slice(-4)}` : '?');
   const memeName = (r) => (r.name ? r.name.replace(/\s*\/\s*SOL$/i, '') : shortAddr(r.token));
-  function moonModel() {
-    const a = D.moon;
-    if (!a) return { error: D.errors.moon || 'Loading…' };
-    if (a.running && a.starting) return { error: `Moonbot is restarting${a.started_at ? ` (new run since ${when(a.started_at)})` : ''}: it replays the meme recorder's history before its account shows up, which can take a few minutes. A settings change archives the previous run first.`, status: 'starting…' };
-    if (!a.running) return { error: 'Moonbot, the meme coin paper bot, has not started on this server yet. It starts once its remaining risk values are approved (configs/meme/moonbot.yaml) and its service is running.' };
+  function moonModel(key = 'moon') {
+    const a = D[key], who = key === 'moon' ? 'Moonbot' : 'The $500 Moonbot twin';
+    if (!a) return { error: D.errors[key] || 'Loading…' };
+    if (a.running && a.starting) return { error: `${who} is restarting${a.started_at ? ` (new run since ${when(a.started_at)})` : ''}: it replays the meme recorder's history before its account shows up, which can take a few minutes. A settings change archives the previous run first.`, status: 'starting…' };
+    if (!a.running) return { error: key === 'moon' ? 'Moonbot, the meme coin paper bot, has not started on this server yet. It starts once its remaining risk values are approved (configs/meme/moonbot.yaml) and its service is running.' : 'The $500 Moonbot twin has not started. On the server: docker compose up -d moonbot-500' };
     const equity = num(a.equity_usd), start = num(a.start_equity_usd);
     const positions = (a.positions || []).map((p) => {
       const entry = num(p.entry_price), now = num(p.price_now), stop = num(p.stop_price);
@@ -93,7 +99,7 @@
     if (equity != null && points.length) points.push({ t: Date.parse(a.updated_utc) || Date.now(), v: equity });
     const dayAgo = Date.now() - 86400000, today = trades.filter((t) => Date.parse(t.closed) >= dayAgo).reduce((x, t) => x + (t.pnl || 0), 0);
     return {
-      kind: 'meme', key: 'moon', color: '--s4', equity, start, points, positions, trades, cash: num(a.cash_usd), since: a.started_at,
+      kind: 'meme', key, color: '--s4', equity, start, points, positions, trades, cash: num(a.cash_usd), since: a.started_at,
       title: 'Account value · paper money', today, inUse: positions.reduce((x, p) => x + (p.cost || 0), 0),
       barNote: 'One point per closed trade.',
       tiles: [['Return since start', start ? pct((equity / start - 1) * 100, 2) : '—', tone(equity - start), start ? `${usd(start, 0)} to start` : ''],
@@ -128,7 +134,7 @@
     };
   }
   const newest = (rows) => rows.sort((a, b) => (Date.parse(b.at_utc) || 0) - (Date.parse(a.at_utc) || 0));
-  const model = () => (account === 'all' ? allModel() : account in PERPS ? perpsModel(account) : moonModel());
+  const model = () => (account === 'all' ? allModel() : account in PERPS ? perpsModel(account) : moonModel(account === 'moon500' ? 'moon500' : 'moon'));
 
   // ---- Positions ----
   function positionSheet(p) {
@@ -352,16 +358,19 @@
     Overview.draw(m, account, swapped); drawPositions(m); drawTrades(m); drawAi(m);
     ['positions', 'trades', 'ai'].forEach((id) => $(id).classList.toggle('swap', swapped));
     const all = allModel();
-    Overview.sidebar([...all.parts, { k: 'all', color: '--accent', m: { equity: all.equity, today: all.today, start: null, points: [] } }]);
+    const twins = Object.keys(TWINS).map((k) => ({ k, color: k in PERPS ? PERPS[k].color : '--s4', m: k in PERPS ? perpsModel(k) : moonModel(k) }));
+    Overview.sidebar([...all.parts, ...twins, { k: 'all', color: '--accent', m: { equity: all.equity, today: all.today, start: null, points: [] } }]);
     return all;
   }
   let lastOk = 0, next = 0;
   async function refresh() {
     document.body.classList.add('fetching');
     // Reason: /api/top10-prices still quotes the coins beyond BTC/ETH/SOL (XRP, DOGE, ...).
-    const [status, watch, paper, degen, spotperps, quotes, moon] = await Promise.allSettled([get('/api/status'), get('/api/watch'), get('/api/perps-paper'), get('/api/perps-degen'), get('/api/perps-spot-perps'), get('/api/top10-prices'), get('/api/moonbot')]);
+    const [status, watch, paper, degen, spotperps, quotes, moon, main500, degen500, spotperps500, moon500] = await Promise.allSettled([get('/api/status'), get('/api/watch'), get('/api/perps-paper'), get('/api/perps-degen'), get('/api/perps-spot-perps'), get('/api/top10-prices'), get('/api/moonbot'),
+      get('/api/twin/main-500'), get('/api/twin/degen-500'), get('/api/twin/spot-perps-500'), get('/api/twin/moonbot-500')]);
     const keep = (r, k, label) => { D[k] = r.status === 'fulfilled' ? r.value : null; D.errors[k] = r.status === 'rejected' ? `${label} unavailable: ${r.reason.message}` : null; };
     keep(spotperps, 'spotperps', 'Spot-perps paper account'); keep(moon, 'moon', 'Moonbot'); keep(paper, 'paper', 'Leverage paper account'); keep(degen, 'degen', 'Degen paper account');
+    keep(main500, 'main500', '$500 leverage twin'); keep(degen500, 'degen500', '$500 degen twin'); keep(spotperps500, 'spotperps500', '$500 spot-perps twin'); keep(moon500, 'moon500', '$500 Moonbot twin');
     // Reason: keep the last prices if this refresh failed, so positions keep a gain/loss.
     if (quotes.status === 'fulfilled') D.quotes = { ...D.quotes, ...quotes.value };
     D.status = status.status === 'fulfilled' ? status.value : null;

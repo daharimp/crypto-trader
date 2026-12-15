@@ -36,17 +36,22 @@ ACCOUNTS = {
     "degen": ("jupiter-degen.yaml", "perps-degen", "[perps degen]"),
     "spot-perps": ("jupiter-spot-perps.yaml", "perps-spot-perps", "[spot perps]"),
     "top10": ("top10.yaml", "perps-top10", "[perps top10]"),
+    # $500 small-account twins (ADR-075, UD-43): same rules at $500 on the US venue's coins.
+    "main-500": ("main-500.yaml", "perps-main-500", "[main $500]"),
+    "degen-500": ("degen-500.yaml", "perps-degen-500", "[degen $500]"),
+    "spot-perps-500": ("spot-perps-500.yaml", "perps-spot-perps-500", "[spot perps $500]"),
 }
 # Reason: a retired account keeps its entry so its archived runs stay listable, but nothing
 # runs it any more, so the watchdog must not report its missing state (ADR-063).
 RETIRED = frozenset({"top10"})
 ACCOUNT_HELP = (
     "Paper account: main (the running one), degen (ADR-038), spot-perps (spot's trend "
-    "rule long and short at 1x, ADR-044), or top10 (retired, ADR-063: kept for its runs)."
+    "rule long and short at 1x, ADR-044), top10 (retired, ADR-063: kept for its runs), or a "
+    "$500 twin: main-500, degen-500, spot-perps-500 (ADR-075)."
 )
 # Reason: spot code is long-only by the safety rules, so spot's trend rule runs both ways in
 # this paper perps account (ADR-044); it must always run that rule, whatever --signal says.
-FIXED_SIGNALS = {"spot-perps": DEFAULT_SIGNAL}
+FIXED_SIGNALS = {"spot-perps": DEFAULT_SIGNAL, "spot-perps-500": DEFAULT_SIGNAL}
 DEFAULT_TIMEFRAME = "4h"
 # Reason: the owner chose hourly decisions for the ten-coin account (UD-33); a start on
 # another timeframe would begin a different run, so it is refused instead (ADR-051).
@@ -61,6 +66,10 @@ PACING: dict[str, tuple[float, int]] = {
     "spot-perps": (1.0, 120),
     "degen": (1.0, 150),
     "top10": (1.0, 180),
+    # ADR-075: the $500 twins ask after the $10k bots, in the same order, 30 s apart.
+    "main-500": (1.0, 180),
+    "spot-perps-500": (1.0, 210),
+    "degen-500": (1.0, 240),
 }
 
 

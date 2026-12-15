@@ -1,0 +1,81 @@
+# Moonbot $500 twin, PAPER ONLY (ADR-069, ADR-075): simulated money, no wallet, no keys, no
+# transactions. A separate account next to configs/meme/moonbot.yaml (its v4 rules) on the same
+# recorder files; the $10,000 Moonbot run is never touched. Own state
+# (data/state/moonbot-500.json), summary and journal (data/logs/moonbot-500-events.jsonl).
+# v1 (2026-12-15): owner decision UD-43 (card, "Same, plus bigger bets on best setups"): $500,
+# and the entry score sizes each buy from 6% (the weakest qualifying score) to 24% of equity (a
+# perfect score). Stop, take-profits, trail, time stop, costs, filters and signals are copied
+# from moonbot.yaml with their approvals. The filters and signals sections must stay equal to
+# moonbot.yaml's (a test checks it): change both together, and raise this file's version too.
+schema_version: "1.0.0"
+kind: MoonbotConfig
+version: 1
+mode: paper
+risk:
+  starting_balance_usd: {value: 500, status: approved, ref: UD-43, approved_by: owner, approved_on: "2026-12-15", note: "owner: going live with about $500; this twin rehearses that on paper"}
+  position_pct_of_equity: {value: 24, status: approved, ref: UD-43, approved_by: owner, approved_on: "2026-12-15", note: "owner chose bigger bets on best setups: a perfect entry score buys 24% of equity (the $10k Moonbot buys a flat 10%)"}
+  min_position_pct_of_equity: {value: 6, status: approved, ref: UD-43, approved_by: owner, approved_on: "2026-12-15", note: "the weakest qualifying score (min_score) buys 6%; straight-line between (ADR-075)"}
+  stop_loss_pct: {value: 35, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "approved as proposed (card 2026-12-15): 35% below the effective entry price"}
+  max_open_positions: {value: 5, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "approved as proposed (card 2026-12-15): 5"}
+  daily_loss_limit_pct: {value: 0, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "0 = no daily stop (owner chose no daily stop, 2026-12-15); every trade keeps its own stop"}
+  take_profit_1_x: {value: 2, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "approved as proposed (card 2026-12-15): 2x the entry; the stop then moves to entry"}
+  take_profit_1_close_pct: {value: 50, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "approved as proposed (card 2026-12-15): 50% of the opening size"}
+  take_profit_2_x: {value: 4, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "approved as proposed (card 2026-12-15): 4x; the stop then moves to TP1 and trails"}
+  take_profit_2_close_pct: {value: 25, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "approved as proposed (card 2026-12-15): 25% of the opening size"}
+  trail_pct_after_tp2: {value: 35, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "approved as proposed (card 2026-12-15): 35% below the highest price since entry"}
+  time_stop_hours: {value: 6, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "approved as proposed (card 2026-12-15): 6 hours"}
+  time_stop_min_gain_pct: {value: 20, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "approved as proposed (card 2026-12-15):: exit at the time stop unless up 20%"}
+costs:
+  swap_fee_pct: {value: 1, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "approved as proposed (card 2026-12-15): 1% each way (DEX and aggregator fees)"}
+  network_fee_usd: {value: 0.05, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "approved as proposed (card 2026-12-15): $0.05 per swap (Solana base plus priority fee)"}
+# Which coins are eligible. Research settings, not risk values (ADR-069).
+filters:
+  min_age_min: 20
+  min_liquidity_usd: 50000
+  max_run_up_x: 5
+  require_mint_revoked: true
+  require_freeze_revoked: true
+  max_top10_pct: 30
+  # Reason: pump.fun's own AMM pools show 0% LP locked in RugCheck, so requiring a lock would
+  # skip almost every graduated coin; the recorder's data will show whether it predicts rugs.
+  min_lp_locked_pct: 0
+  max_insider_networks: 0
+  # A pool whose liquidity falls below 10% of its peak (or that vanishes twice) has rugged.
+  rug_liquidity_fraction: 0.1
+  # Rug scout (ADR-071): a wallet that bought in the first 15 minutes of a coin that later
+  # rugged and sold at least $500 of it is flagged as an early dumper.
+  scam_early_min: 15
+  scam_min_dump_usd: 500
+  # Smart wallet: at least 3 coins bought and sold, half of them at 1.5x or better, up in
+  # total, and at most 40 coins in a day (sniper and bump bots trade hundreds).
+  wallet_min_tokens: 3
+  wallet_min_win_rate: 0.5
+  wallet_win_multiple: 1.5
+  wallet_max_tokens_per_day: 40
+# Entry score (ADR-070). Owner, 2026-12-15: buy on volume, liquidity, buy pressure, VWAP and
+# momentum first, social attention on top, and proven wallets only as extra weight. Strategy
+# settings, not risk values. A coin buys when it scores min_score AND its market checks alone
+# score min_market_score, so wallets and social links can never trigger a buy by themselves.
+signals:
+  min_score: 6
+  min_market_score: 5
+  points:
+    volume_turnover: 2      # last 5 min volume >= min_turnover_m5 x liquidity
+    volume_rising: 1        # last 5 min pace >= min_volume_rise_x x the hour's average pace
+    buy_pressure: 2         # buys >= min_buy_share_m5 of last-5-min trades, and min_buys_m5 buys
+    liquidity_growing: 1    # liquidity now >= liquidity_lookback_min ago (the pool's depth)
+    above_vwap: 1           # price above VWAP since launch, but at most max_vwap_stretch_x above
+    momentum: 1             # price up over 5 minutes and over the hour
+    smart_wallet_early: 1   # a proven wallet bought within early_wallet_min of launch
+    smart_wallet_large_buy: 1  # a proven wallet bought at least large_buy_usd at once
+    x_account: 0.5          # DexScreener lists an X account (free; real X mentions need a paid API)
+    website: 0.25
+    boosted: 0.25           # paid DexScreener boost: attention, but bought attention
+  min_turnover_m5: 0.05
+  min_volume_rise_x: 1.5
+  min_buy_share_m5: 0.55
+  min_buys_m5: 20
+  liquidity_lookback_min: 15
+  max_vwap_stretch_x: 1.5
+  early_wallet_min: 30
+  large_buy_usd: 2000

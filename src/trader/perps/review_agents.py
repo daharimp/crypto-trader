@@ -103,6 +103,11 @@ class FreeTradeReviews(BaseModel):
         return 1 + self.retries
 
 
+PerpsAccountName = Literal[
+    "main", "degen", "spot-perps", "top10", "main-500", "degen-500", "spot-perps-500"
+]
+
+
 class AssistantSettings(BaseModel):
     """``configs/assistant.yaml``: which model and effort each role uses (not risk values)."""
 
@@ -114,14 +119,12 @@ class AssistantSettings(BaseModel):
     max_tokens: int = Field(ge=1024, le=64000)
     effort: dict[str, Effort]
     review_on_bad_day: bool
-    accounts: list[Literal["main", "degen", "spot-perps", "top10"]]
+    accounts: list[PerpsAccountName]
     # ADR-045: per-trade analysis, a daily summary and drawdown alerts for every account.
     # Defaults keep an older assistant.yaml valid; they are alert settings, not risk values.
     review_every_trade: bool = False
     daily_summary: bool = False
-    report_accounts: list[Literal["main", "degen", "spot-perps", "top10", "spot"]] = Field(
-        default_factory=list
-    )
+    report_accounts: list[PerpsAccountName | Literal["spot"]] = Field(default_factory=list)
     drawdown_alert_pct: list[float] = Field(default_factory=list)
     # ADR-048: False turns off every Anthropic API call on the server (bad-day reviews, the
     # daily summary and trade reviews); drawdown alerts are code only and keep running. The

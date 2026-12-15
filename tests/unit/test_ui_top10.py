@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from typing import Any
@@ -127,3 +128,18 @@ def test_spot_perps_account_route_and_ai_page(served: Any) -> None:
     page, views = _get(base, "/"), _get(base, "/views.js")
     assert b'data-page="ai"' in page and b'id="ai"' in page
     assert b"/api/perps-spot-perps" in views and b"function drawAi" in views
+
+
+def test_twin_routes_serve_each_500_account_and_unknown_names_404(served: Any) -> None:
+    acct = {"equity_usd": "500", "positions": [], "trades": []}
+    src = _src(lambda s, t: [])
+    src.twins = {"main-500": lambda: acct, "moonbot-500": lambda: None}
+    base = served(src)
+    assert _get(base, "/api/twin/main-500") == {"running": True, **acct}
+    assert _get(base, "/api/twin/moonbot-500") == {"running": False}
+    with pytest.raises(urllib.error.HTTPError) as err:
+        _get(base, "/api/twin/nope")
+    assert err.value.code == 404
+    page, views = _get(base, "/"), _get(base, "/views.js")
+    assert b'data-v="main500"' in page and b'data-v="moon500"' in page
+    assert b"/api/twin/degen-500" in views and b"/api/twin/spot-perps-500" in views

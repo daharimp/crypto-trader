@@ -64,6 +64,8 @@ ACCOUNT_ROUTES = {
     "/api/meme-recorder": "meme",
     "/api/moonbot": "moonbot",
 }
+# ADR-075: the $500 twins, served from Sources.twins under /api/twin/<name>.
+TWIN_PREFIX = "/api/twin/"
 # Reason: a client (or the Tailscale proxy) that opens a connection and never finishes its
 # request would otherwise hold a server thread forever; enough of those and the page hangs.
 REQUEST_TIMEOUT_SECONDS = 30
@@ -85,6 +87,7 @@ class Sources:
         perps_spot_perps: Callable[[], dict[str, Any] | None] = lambda: None,
         meme: Callable[[], dict[str, Any] | None] = lambda: None,
         moonbot: Callable[[], dict[str, Any] | None] = lambda: None,
+        twins: dict[str, Callable[[], dict[str, Any] | None]] | None = None,
     ) -> None:
         """
         Store the readers.
@@ -102,6 +105,7 @@ class Sources:
             perps_spot_perps (Callable): The same for the spot-perps account (ADR-044).
             meme (Callable): The meme recorder summary (ADR-067), or None when it never ran.
             moonbot (Callable): The Moonbot paper account (ADR-069, ADR-067), or None.
+            twins (dict | None): $500 twin accounts by name (ADR-075), e.g. ``main-500``.
         """
         self.status, self.fetch, self.perps_params, self.prices = (
             status,
@@ -116,6 +120,7 @@ class Sources:
         self.perps_spot_perps = perps_spot_perps
         self.meme = meme
         self.moonbot = moonbot
+        self.twins = twins or {}
         self._cache: dict[tuple[str, str], tuple[float, list[list[float]]]] = {}
         self._locks: dict[tuple[str, str], threading.Lock] = {}
         self._locks_guard = threading.Lock()
@@ -252,8 +257,14 @@ def make_handler(src: Sources) -> type[BaseHTTPRequestHandler]:
                     self._json(200, src.prices())
                 elif url.path == "/api/top10-prices":
                     self._json(200, src.quotes())
-                elif url.path in ACCOUNT_ROUTES:
-                    acct = getattr(src, ACCOUNT_ROUTES[url.path])()
+                elif url.path in ACCOUNT_ROUTES or (
+                    url.path.startswith(TWIN_PREFIX)
+                    and url.path.removeprefix(TWIN_PREFIX) in src.twins
+                ):
+                    reader = src.twins.get(url.path.removeprefix(TWIN_PREFIX)) or getattr(
+                        src, ACCOUNT_ROUTES.get(url.path, "")
+                    )
+                    acct = reader()
                     self._json(
                         200, {"running": False} if acct is None else {"running": True, **acct}
                     )

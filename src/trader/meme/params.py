@@ -33,6 +33,9 @@ RISK_KEYS = (
     "time_stop_min_gain_pct",
 )
 COST_KEYS = ("swap_fee_pct", "network_fee_usd")
+# Optional (ADR-075): with it, ``position_pct_of_equity`` is the largest buy and the entry score
+# picks the size between this and that; without it every buy is ``position_pct_of_equity``.
+MIN_SIZE_KEY = "min_position_pct_of_equity"
 
 
 class MoonbotConfigUnresolvedError(ValueError):
@@ -97,6 +100,7 @@ class MoonbotParams(BaseModel):
     swap_fee_pct: Decimal
     network_fee_usd: Decimal
     filters: Filters
+    min_position_pct_of_equity: Decimal | None = None
     signals: SignalSettings
 
 
@@ -108,6 +112,8 @@ def load_moonbot_file(path: Path) -> MoonbotConfigFile:
 def unresolved(cfg: MoonbotConfigFile) -> list[str]:
     """Risk and cost keys that are missing or still TBD."""
     out = [k for k in RISK_KEYS if k not in cfg.risk or cfg.risk[k].value == "TBD"]
+    if MIN_SIZE_KEY in cfg.risk and cfg.risk[MIN_SIZE_KEY].value == "TBD":
+        out.append(MIN_SIZE_KEY)
     return out + [k for k in COST_KEYS if k not in cfg.costs or cfg.costs[k].value == "TBD"]
 
 
@@ -131,4 +137,12 @@ def load_moonbot_params(path: Path) -> MoonbotParams:
     values: dict[str, Any] = {k: cfg.risk[k].value for k in RISK_KEYS}
     values |= {k: cfg.costs[k].value for k in COST_KEYS}
     values["max_open_positions"] = int(values["max_open_positions"])
+    if unknown := sorted(set(cfg.risk) - {*RISK_KEYS, MIN_SIZE_KEY}):
+        # Reason: a misspelled optional key would otherwise switch its range off silently.
+        raise ValueError(f"unknown Moonbot risk settings: {unknown}")
+    if MIN_SIZE_KEY in cfg.risk:
+        low = Decimal(cfg.risk[MIN_SIZE_KEY].value)
+        if not Decimal(0) < low <= Decimal(values["position_pct_of_equity"]):
+            raise ValueError(f"{MIN_SIZE_KEY} must be positive and at most position_pct_of_equity")
+        values[MIN_SIZE_KEY] = low
     return MoonbotParams(version=cfg.version, filters=cfg.filters, signals=cfg.signals, **values)

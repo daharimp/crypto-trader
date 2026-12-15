@@ -49,6 +49,21 @@ services:
     <<: *trader
     command: ["perps", "paper", "run", "--account", "spot-perps"]
 
+  # $500 small-account paper twins (ADR-075, UD-43): the same rules at $500 on the coins
+  # Kraken US perps list, whole contracts, 10x cap. Separate accounts; the $10k runs above are
+  # never touched by them.
+  perps-main-500:
+    <<: *trader
+    command: ["perps", "paper", "run", "--account", "main-500"]
+
+  perps-degen-500:
+    <<: *trader
+    command: ["perps", "paper", "run", "--account", "degen-500", "--timeframe", "1h"]
+
+  perps-spot-perps-500:
+    <<: *trader
+    command: ["perps", "paper", "run", "--account", "spot-perps-500"]
+
   # perps-top10 (ADR-051) was retired on 2026-12-11 (owner, ADR-063); its archived runs stay
   # under data/archive and `trader perps paper runs --account top10` still lists them.
 
@@ -63,6 +78,11 @@ services:
   moonbot:
     <<: *trader
     command: ["meme", "moonbot", "run"]
+
+  # Moonbot's $500 twin (ADR-075): its own settings, state and journal; simulated money only.
+  moonbot-500:
+    <<: *trader
+    command: ["meme", "moonbot", "run", "--account", "500"]
 
   live:
     <<: *trader

@@ -15,6 +15,10 @@ quiet_hours:
   degen: 24
   spot-perps: 72
   moonbot: 24
+  main-500: 48
+  degen-500: 24
+  spot-perps-500: 72
+  moonbot-500: 24
 
 feeds:
   status_push:

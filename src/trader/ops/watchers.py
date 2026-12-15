@@ -179,6 +179,7 @@ def check_moonbot(
     version: int | None,
     start_usd: Decimal | None,
     now: datetime,
+    name: str = "moonbot",
 ) -> tuple[list[Problem], dict[str, Any] | None]:
     """
     Check Moonbot (ADR-069) is alive and on the run its config describes.
@@ -189,29 +190,32 @@ def check_moonbot(
         version (int | None): Settings version in ``configs/meme/moonbot.yaml``.
         start_usd (Decimal | None): Its starting balance.
         now (datetime): Current time (aware).
+        name (str): ``moonbot`` or a twin such as ``moonbot-500`` (ADR-075); names the
+            problem keys and the summary line.
 
     Returns:
         tuple[list[Problem], dict[str, Any] | None]: Problems and a summary line.
     """
+    label = "Moonbot" if name == "moonbot" else f"Moonbot {name.removeprefix('moonbot-')}"
     if not state_file.exists():
-        return [Problem("moonbot:state", "warn", "Moonbot has not written its state yet")], None
+        return [Problem(f"{name}:state", "warn", f"{label} has not written its state yet")], None
     try:
         state = json.loads(state_file.read_text(encoding="utf-8"))
         summary = json.loads(summary_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return [Problem("moonbot:state", "alert", "Moonbot state or summary is unreadable")], None
+        return [Problem(f"{name}:state", "alert", f"{label} state or summary is unreadable")], None
     problems: list[Problem] = []
     updated = _ts(summary.get("updated_utc"))
     if updated is None or now - updated > MOONBOT_STALE_AFTER:
         problems.append(
-            Problem("moonbot:stale", "alert", f"Moonbot has not updated since {updated}")
+            Problem(f"{name}:stale", "alert", f"{label} has not updated since {updated}")
         )
     if version is not None and state.get("version") != version:
         problems.append(
             Problem(
-                "run:moonbot:version",
+                f"run:{name}:version",
                 "alert",
-                f"Moonbot runs settings v{state.get('version')} but the repo has v{version}: "
+                f"{label} runs settings v{state.get('version')} but the repo has v{version}: "
                 "it is probably on old code; rebuild and restart it",
             )
         )
@@ -223,14 +227,14 @@ def check_moonbot(
         if abs(began - start_usd) > start_usd * Decimal("0.02"):
             problems.append(
                 Problem(
-                    "run:moonbot:start",
+                    f"run:{name}:start",
                     "alert",
-                    f"Moonbot's run began near ${began:,.0f} but its config says "
+                    f"{label}'s run began near ${began:,.0f} but its config says "
                     f"${start_usd:,.0f}: the run needs an archive and reset (owner's call)",
                 )
             )
     return problems, {
-        "bot": "moonbot",
+        "bot": name,
         "config_version": state.get("version"),
         "expected_version": version,
         "run_start": state.get("run_start"),

@@ -7,6 +7,7 @@ from typing import Any
 
 import typer
 
+from trader.cli.meme import moonbot_files, moonbot_name
 from trader.common.paths import configs_root, data_root
 from trader.perps.history import with_history
 from trader.perps.params import (
@@ -103,17 +104,25 @@ def serve_cmd(
 
     feed = MemeFeed(data_root() / "state" / "meme-recorder.json", data_root() / "meme" / "recorder")
 
-    def _moonbot() -> dict[str, Any] | None:
+    def _moonbot(account: str = "") -> dict[str, Any] | None:
         # Reason: Moonbot's own files (ADR-069); coin names and prices from the recorder's.
         names, prices = feed.lookup()
+        state, summary, journal = moonbot_files(data_root(), account)
         return moonbot_payload(
-            data_root() / "state" / "moonbot-summary.json",
-            data_root() / "logs" / "moonbot-events.jsonl",
-            starting_balance(configs_root() / "meme" / "moonbot.yaml"),
+            summary,
+            journal,
+            starting_balance(configs_root() / "meme" / f"{moonbot_name(account)}.yaml"),
             names=lambda pool: names.get(pool, ""),
             price=lambda pool: prices.get(pool),
-            state_path=data_root() / "state" / "moonbot.json",
+            state_path=state,
         )
+
+    # ADR-075: the $500 twins, each read from its own files like the account it copies.
+    twins: dict[str, Any] = {
+        name: (lambda n=name: _paper_account(n))
+        for name in ("main-500", "degen-500", "spot-perps-500")
+    }
+    twins["moonbot-500"] = lambda: _moonbot("500")
 
     src = Sources(
         lambda: status_snapshot(data_root(), _kill_switch(), _live_gate()),
@@ -130,6 +139,7 @@ def serve_cmd(
         # Reason: the recorder's own files (ADR-066), read only (ADR-067).
         meme=feed.payload,
         moonbot=_moonbot,
+        twins=twins,
     )
     # Reason: in Docker the server binds 0.0.0.0 inside the container, while compose
     # publishes it on the host's 127.0.0.1 only (docker-compose.yml, ADR-026).

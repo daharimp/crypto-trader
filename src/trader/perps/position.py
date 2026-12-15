@@ -31,3 +31,6 @@ class PerpPosition:
     # the result of every take-profit. Added to the final close it says whether the whole
     # trade lost money. A position saved before ADR-053 starts from zero.
     realized_usd: Decimal = Decimal(0)
+    # ADR-070: how many times the AI step banked part of this position, so the model knows
+    # what it already took (it banked one ZEC short seven times on 2026-12-14).
+    ai_banks: int = 0

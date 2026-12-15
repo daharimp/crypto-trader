@@ -194,11 +194,13 @@ def test_an_account_without_a_range_ignores_a_score() -> None:
 
 
 # --- the setting -----------------------------------------------------------------------------
-def test_no_shipped_account_has_a_range_yet() -> None:
-    for name in SHIPPED:
+def test_every_shipped_account_sizes_by_setup_score_from_8_to_16_pct() -> None:
+    # UD-41: the owner chose "% based on how good the setup is" on all three bots.
+    for name in SHIPPED[:3]:  # top10.yaml is retired (ADR-063) and keeps no range
         p = load_perps_params(SHIPPED_CONFIGS, name)
-        assert p.min_collateral_per_position_pct is None
-        assert settings_summary(p)["min_collateral_pct"] is None
+        assert p.min_collateral_per_position_pct == D(8)
+        assert p.max_collateral_per_position_pct == D(16)
+        assert settings_summary(p)["min_collateral_pct"] is not None
 
 
 @pytest.mark.parametrize("low", ["0.5", "10", "20"])

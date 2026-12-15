@@ -34,7 +34,7 @@ def test_live_service_needs_explicit_profile_and_project_is_named() -> None:
     c = _compose()
     assert c["services"]["live"]["profiles"] == ["live"]
     assert c["name"] == "crypto-trader"
-    assert "ports" not in c["services"]["paper"]
+    assert "ports" not in c["services"]["perps"]
 
 
 def test_ui_static_files_ship_in_the_package() -> None:
@@ -101,8 +101,9 @@ def _image_problems(compose: dict[str, Any]) -> list[str]:
 def test_every_service_runs_the_one_shared_image() -> None:
     compose = _compose()
     assert _image_problems(compose) == []
-    assert {"paper", "perps", "dashboard", "live", "cli", "builder"} <= set(compose["services"])
-    assert "build" in compose["services"]["paper"]
+    assert {"perps", "dashboard", "live", "cli", "builder"} <= set(compose["services"])
+    # ADR-071: the spot `paper` service is retired; `perps` builds the shared image.
+    assert "paper" not in compose["services"] and "build" in compose["services"]["perps"]
 
 
 def test_old_per_service_image_layout_is_rejected() -> None:

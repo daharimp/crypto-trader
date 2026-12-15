@@ -21,7 +21,7 @@ from trader.perps.session import PerpsSession, SessionStateError
 from trader.perps.signals import make_signal
 
 NOW = datetime(2026, 11, 16, 6, 2, tzinfo=UTC)
-STEP = {"1h": timedelta(hours=1), "4h": timedelta(hours=4)}
+STEP = {"1h": timedelta(hours=1), "4h": timedelta(hours=4), "1d": timedelta(days=1)}
 
 
 def _feed(symbol: str, tf: str) -> list[list[float]]:
@@ -30,6 +30,8 @@ def _feed(symbol: str, tf: str) -> list[list[float]]:
     start = NOW.replace(minute=0) - step * (n - 1)
     if tf == "4h":
         start = start.replace(hour=start.hour // 4 * 4)
+    if tf == "1d":  # Reason: the shipped bots size by setup score, which reads daily bars.
+        start = start.replace(hour=0)
     out, prev = [], None
     for i in range(n):
         c = 100 * (1 + 0.25 * (n - 1 - i) / n) * (1 + 0.003 * (-1) ** i)
@@ -69,9 +71,10 @@ def test_hourly_sweep_trades_only_with_the_4h_trend(tmp_path: Path) -> None:
     hybrid = _session(tmp_path / "b", "4h")
     events = hybrid.cycle(NOW)
     opened = [e for e in events if e["event"] == "OPENED"]
-    assert len(opened) == 10 and all(e["side"] == "short" for e in opened)
+    assert len(opened) == 6  # UD-42: six coins
+    assert all(e["side"] == "short" for e in opened)
     assert hybrid.meta["trend_timeframe"] == "4h" and hybrid.meta["timeframe"] == "1h"
-    assert all(m in hybrid.acct.daily_moves for m in ("BTC", "ETH", "SOL", "XRP", "DOGE", "LINK"))  # type: ignore[union-attr]
+    assert all(m in hybrid.acct.daily_moves for m in ("BTC", "ETH", "SOL", "XRP", "HYPE", "ZEC"))  # type: ignore[union-attr]
 
 
 def test_trend_timeframe_must_be_longer(tmp_path: Path) -> None:

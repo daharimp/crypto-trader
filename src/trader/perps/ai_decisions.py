@@ -72,6 +72,19 @@ class AiTradeDecisions(BaseModel):
     candles: int = Field(default=24, ge=6, le=96)
     # ADR-060: each allowed call is graded this many bars later and the model sees its record.
     follow_bars: int = Field(default=6, ge=1, le=48)
+    # ADR-070: when set, the grade waits this many hours whatever the bar length (24 -> 24
+    # bars on 1h, 6 on 4h); replaces ``follow_bars``.
+    follow_hours: int | None = Field(default=None, ge=1, le=192)
+
+    def bars_to_follow(self, timeframe: str) -> int:
+        """Bars a call waits before it is graded, on this timeframe."""
+        if self.follow_hours is None:
+            return self.follow_bars
+        hours = {"1h": 1, "4h": 4}.get(timeframe)
+        if hours is None:
+            return self.follow_bars
+        return max(1, self.follow_hours // hours)
+
     # ADR-061: challenger, macro analyst and orchestrator behind the decider.
     panel: PanelSettings = Field(default_factory=PanelSettings)
 
@@ -113,7 +126,11 @@ are ignored. Give a short concrete reason from the numbers (momentum, distance t
 TP, giveback from the best price, volatility).
 If `your_track_record` is present, it grades your own past calls against what the price did
 next: lean toward the kinds of call that have been right and away from those that have not.
-Learn from it; do not repeat a call pattern that keeps being graded wrong."""
+Calls of one bar that one market move decided count once. Learn from it; do not repeat a
+call pattern that keeps being graded wrong.
+`times_you_banked` says how often you already took part of a position. Once you have
+banked part, let the ladder and the stop manage the rest unless the trade has clearly
+turned; many small banks shrink the runner that the trend pays on."""
 
 
 @dataclass
@@ -232,6 +249,8 @@ def payload(
                 if p.tps_hit >= len(ladder)
                 else _num(acct.tp_price(p, p.tps_hit) or Decimal(0)),
                 hours_open=round((now - p.opened_at).total_seconds() / 3600, 1),
+                times_you_banked=p.ai_banks,
+                realized_so_far_usd=_num(p.realized_usd),
                 open_pnl_usd=_num(pnl_usd(p.side, p.size_usd, p.entry_price, px)),
             )
         out.append(item)
@@ -370,6 +389,8 @@ def _do(
     elif c.action == "take_profit":
         assert c.close_pct is not None
         acct._close_part(m, c.close_pct / HUNDRED, fills[m], now, "AI")
+        if m in acct.positions:
+            acct.positions[m].ai_banks += 1
 
 
 def step(
@@ -395,7 +416,8 @@ def step(
     """
     if mode not in MODES:
         return set()
-    ai_lessons.grade_due(acct, meta, bars, cfg.follow_bars, now)
+    follow = cfg.bars_to_follow(timeframe)
+    ai_lessons.grade_due(acct, meta, bars, follow, now)
     qs = questions(acct, targets, fills, cfg.ask_from_r, clock)
     if not qs:
         return set()
@@ -407,7 +429,7 @@ def step(
         acct._log(now, "AI_DECISION_SKIPPED", reason=f"daily budget of {budget} used")
         return set()
     body = payload(acct, qs, fills, bars, trend_closes, cfg.candles, timeframe, now)
-    if (record := ai_lessons.track_record(meta, cfg.follow_bars)) is not None:
+    if (record := ai_lessons.track_record(meta, follow, timeframe)) is not None:
         body["your_track_record"] = record
     try:
         answer, model, n, why = ask(SYSTEM, body)

@@ -1,6 +1,5 @@
 # Usage (see docs/operations/RUNBOOK.md):
 #   docker compose build                             # builds the one shared image (ADR-036)
-#   docker compose up -d paper                       # forward paper session
 #   docker compose --profile live up -d live         # real money (only after the runbook gates)
 #   docker compose run --rm cli session status       # any trader command
 #   docker compose up -d review                      # AI review of bad days (ADR-039)
@@ -10,7 +9,7 @@
 #   docker compose up -d perps-spot-perps            # spot's trend rule both ways, 1x paper perps (ADR-044)
 # Project name keeps these containers separate from other stacks on the same server (n8n).
 name: crypto-trader
-# Reason: every service runs the same image, crypto-trader:local (ADR-036). Only `paper`
+# Reason: every service runs the same image, crypto-trader:local (ADR-036). Only `perps`
 # builds it, so a plain `docker compose build` refreshes the code for every service, including
 # the profile-gated cli, builder and live services that a plain build skips. pull_policy never
 # stops Compose from ever looking for this name on Docker Hub.
@@ -28,18 +27,13 @@ x-trader: &trader
     options: {max-size: "20m", max-file: "5"}
 
 services:
-  paper:
-    <<: *trader
-    build: .  # the only build in this file: never move it to a profile-gated service
-    # Reason: paper spot runs the 50/200 trend stance (ADR-043, EXP-2026-018). Live keeps the
-    # profile default until paper results justify switching it.
-    command: ["session", "run", "--profile", "${TRADER_PROFILE:-configs/profiles/balanced-paper.yaml}",
-              "--environment", "paper", "--strategy", "${TRADER_PAPER_STRATEGY:-sma_stance}"]
-
   # Paper-only leverage practice, long and short, on live prices (ADR-031). It has no keys
   # and cannot place a real order.
   perps:
     <<: *trader
+    # The only build in this file: never move it to a profile-gated service. It moved here
+    # from the retired spot `paper` service (ADR-071).
+    build: .
     command: ["perps", "paper", "run"]
 
   # A second, separate paper-only perps account with its own settings, state file and

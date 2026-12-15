@@ -43,11 +43,12 @@ path, and writes a `watchers` block into `health.json`:
    remove it.
 
 The cloud side watches the server back: the 4-hourly health check already flags a
-`health.json` older than two hours, and now also writes `heartbeats/health-check.txt` to the
-ops repo on every run so the server can see that it ran.
+`health.json` older than two hours, so a server whose watchdog stops is still caught.
 
-Feeds at first: hourly status push (2.5h), daily review (27h), 4-hourly health check (9h),
-AI macro view (4h). Threads that add a scheduled job add its entry to the same file.
+Feeds at first: hourly status push (2.5h), daily review (27h), AI macro view (4h). Threads
+that add a scheduled job add its entry to the same file. The 4-hourly health check commits
+nothing, so it can be watched only once its prompt (changeable by the owner on claude.ai)
+writes `heartbeats/health-check.txt`; the entry is ready, commented out, in the file.
 
 ## Consequences
 

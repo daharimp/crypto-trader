@@ -217,7 +217,7 @@ def test_feeds_alert_when_ops_clone_unreadable(tmp_path: Path) -> None:
 
 def test_repo_watch_config_loads_and_rejects_bad_files(tmp_path: Path) -> None:
     cfg = load_watch_config(Path("configs/ops/watchers.yaml"))
-    assert {"status_push", "daily_review", "health_check", "ai_macro"} <= set(cfg.feeds)
+    assert {"status_push", "daily_review", "ai_macro"} <= set(cfg.feeds)
     assert cfg.quiet_hours["degen"] == 24
     bad = tmp_path / "w.yaml"
     bad.write_text(

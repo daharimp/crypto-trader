@@ -27,11 +27,10 @@ feeds:
     where: ops_repo
     path: reviews/daily-
     max_age_hours: 27
-  health_check:
-    label: 4-hourly Claude health check
-    where: ops_repo
-    path: heartbeats/health-check
-    max_age_hours: 9
+  # The 4-hourly Claude health check commits nothing yet. Once its prompt writes
+  # heartbeats/health-check.txt to crypto-trader-ops, add:
+  #   health_check: {label: 4-hourly Claude health check, where: ops_repo,
+  #                  path: heartbeats/health-check, max_age_hours: 9}
   ai_macro:
     label: AI macro view (news and Fear & Greed)
     where: data

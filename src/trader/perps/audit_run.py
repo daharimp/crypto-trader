@@ -1,4 +1,4 @@
-"""Run the weekly strategy audit and write its report (ADR-073). Paper only.
+"""Run the weekly strategy audit and write its report (ADR-074). Paper only.
 
 Reads the accounts' settings, event and equity logs and the stored candles; writes
 ``data/reports/audit/weekly-<day>.json`` and ``.md``, which the hourly status push copies to
@@ -225,7 +225,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines = [
         f"# Weekly strategy audit, {report['generated_utc'][:10]}",
         "",
-        "Rules-only replays of the real bot code over stored Kraken candles (ADR-073). "
+        "Rules-only replays of the real bot code over stored Kraken candles (ADR-074). "
         "Paper only; nothing here changed a setting.",
         f"Rule: propose one alternative only if it beats the current settings by "
         f"{r['min_gain_pts']}+ points over up to {r['long_days']} days, is not worse over the "

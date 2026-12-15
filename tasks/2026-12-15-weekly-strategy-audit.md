@@ -1,4 +1,4 @@
-# 2026-12-15: Weekly strategy audit (ADR-073)
+# 2026-12-15: Weekly strategy audit (ADR-074)
 
 - [x] Candle store that grows past Kraken's 720-candle window (`data/candles/kraken/`)
 - [x] Rules-only replays through `PerpsSession` with an as-of feed; alternatives: stop width, no ladder, one coin fewer

@@ -1,4 +1,4 @@
-# ADR-073: A weekly strategy audit that replays the week against alternatives
+# ADR-074: A weekly strategy audit that replays the week against alternatives
 
 - Status: accepted (paper only)
 - Date: 2026-12-15

@@ -1,4 +1,4 @@
-"""ADR-073: ``scripts/ops/weekly_audit.sh`` runs the audit about once a week, on its own lock.
+"""ADR-074: ``scripts/ops/weekly_audit.sh`` runs the audit about once a week, on its own lock.
 
 Runs the real script with ``docker``, ``curl`` and ``date`` replaced by stubs, so no network
 or containers are needed. The docker stub writes a report the way the audit would.

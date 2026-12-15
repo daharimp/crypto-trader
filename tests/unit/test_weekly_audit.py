@@ -1,4 +1,4 @@
-"""Weekly strategy audit (ADR-073): store, feed, alternatives, after-exit checks, the rule."""
+"""Weekly strategy audit (ADR-074): store, feed, alternatives, after-exit checks, the rule."""
 
 from __future__ import annotations
 

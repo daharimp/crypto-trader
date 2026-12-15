@@ -1,4 +1,4 @@
-"""Weekly strategy audit (ADR-073): the week against its alternatives. Paper only.
+"""Weekly strategy audit (ADR-074): the week against its alternatives. Paper only.
 
 Once a week, per paper perps account:
 
@@ -29,7 +29,7 @@ from typing import Any
 from .audit_replay import ReplayResult
 from .trade_log import perps_trades
 
-# The pre-registered rule (ADR-073). An alternative is proposed only when, over the long
+# The pre-registered rule (ADR-074). An alternative is proposed only when, over the long
 # window, it beats the current settings by at least MIN_GAIN_PTS points of return, is not
 # worse in the last week, has at least MIN_TRADES closed trades, and its worst drawdown is
 # at most MAX_EXTRA_DD_PTS points deeper, and it is not worse in either half of the window.

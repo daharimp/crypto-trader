@@ -688,7 +688,7 @@ commit. Pause it before merging something that needs a reset first:
 state. While held it alerts once per waiting commit. To remove all of
 it: delete the `crypto-trader-ops` block in `crontab -e`.
 
-**Weekly strategy audit (ADR-073).** Each watchdog run also starts
+**Weekly strategy audit (ADR-074).** Each watchdog run also starts
 `scripts/ops/weekly_audit.sh` in the background. On Mondays (UTC), or on any day once the last
 report is over 8 days old, it runs `trader audit weekly` in the `cli` container: it fetches
 Kraken candles into `data/candles/kraken/`, replays each bot's rules against a few

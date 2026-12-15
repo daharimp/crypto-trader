@@ -8,7 +8,7 @@ bash "$(dirname "$0")/dashboard_check.sh" || true
 # health check counts it as missing (ADR-051).
 bash "$(dirname "$0")/start_new.sh" || true
 # Reason: the weekly audit takes minutes, so it runs in the background under its own lock,
-# started before this script takes the shared lock so it never holds it (ADR-073).
+# started before this script takes the shared lock so it never holds it (ADR-074).
 nohup bash "$(dirname "$0")/weekly_audit.sh" >>"$OPS_STATE/weekly_audit.log" 2>&1 </dev/null &
 take_lock 120
 trim_log watchdog.log

@@ -1,4 +1,4 @@
-"""Rules-only replays for the weekly strategy audit (ADR-073). Paper only.
+"""Rules-only replays for the weekly strategy audit (ADR-074). Paper only.
 
 The audit drives ``PerpsSession``, the code the server runs, over stored candles: once an
 hour, the feed answers as the exchange would have at that moment (up to 719 completed

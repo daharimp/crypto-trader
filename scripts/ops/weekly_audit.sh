@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Weekly strategy audit (ADR-073): replay each paper bot's rules against a few alternatives
+# Weekly strategy audit (ADR-074): replay each paper bot's rules against a few alternatives
 # and write data/reports/audit/weekly-<day>.{json,md}; the hourly status push copies them to
 # the ops repo, where the weekly review reads them. Paper only: it changes no setting.
 #

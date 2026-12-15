@@ -1,4 +1,4 @@
-"""``trader audit weekly``: the weekly strategy audit (ADR-073). Paper only.
+"""``trader audit weekly``: the weekly strategy audit (ADR-074). Paper only.
 
 Run weekly on the server by ``scripts/ops/weekly_audit.sh``. It fetches the latest public
 Kraken candles into ``data/candles/kraken/``, replays each running paper perps account's rules
@@ -16,7 +16,7 @@ from trader.common.paths import configs_root, data_root
 
 from .perps import ACCOUNTS, RETIRED, account_equity_path, account_paths
 
-app = typer.Typer(help="Weekly strategy audit (ADR-073), paper only.", no_args_is_help=True)
+app = typer.Typer(help="Weekly strategy audit (ADR-074), paper only.", no_args_is_help=True)
 
 
 @app.command("weekly")

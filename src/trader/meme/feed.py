@@ -1,4 +1,4 @@
-"""Read the recorder's event files in time order (ADR-066, ADR-067).
+"""Read the recorder's event files in time order (ADR-066, ADR-069).
 
 Days are ``<YYYY-MM-DD>.jsonl`` (the current day) or ``.jsonl.gz`` (finished days). ``Tail``
 remembers how far it has read so the live bot only sees new lines; a half-written last line

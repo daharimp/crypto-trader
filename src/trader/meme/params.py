@@ -1,4 +1,4 @@
-"""Moonbot settings (ADR-067): the meme coin paper bot. PAPER ONLY.
+"""Moonbot settings (ADR-069): the meme coin paper bot. PAPER ONLY.
 
 Risk and cost values carry their approval like the perps configs (``PerpValue``): each is either
 ``TBD`` (unresolved) or owner-approved with who and when. Any ``TBD`` stops the bot (exit 3).
@@ -39,7 +39,7 @@ class MoonbotConfigUnresolvedError(ValueError):
 
 
 class Filters(BaseModel):
-    """Which coins Moonbot may buy (ADR-067). Research settings, not risk values."""
+    """Which coins Moonbot may buy (ADR-069). Research settings, not risk values."""
 
     model_config = ConfigDict(extra="forbid")
 

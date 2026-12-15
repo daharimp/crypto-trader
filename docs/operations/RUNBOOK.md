@@ -288,7 +288,7 @@ docker compose logs --tail 20 meme-recorder     # an hourly summary line, and fe
 
 Settings are in `configs/meme/recorder.yaml` (collection only, no risk values).
 
-### Moonbot: paper meme coin bot (ADR-067)
+### Moonbot: paper meme coin bot (ADR-069)
 
 Moonbot trades simulated money on the recorder's files: it buys when wallets with a proven
 record buy a coin that passes the safety gates, and it simulates fills on the bad side.

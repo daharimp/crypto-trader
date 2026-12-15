@@ -288,6 +288,18 @@ docker compose logs --tail 20 meme-recorder     # an hourly summary line, and fe
 
 Settings are in `configs/meme/recorder.yaml` (collection only, no risk values).
 
+### Moonbot: paper meme coin bot (ADR-067)
+
+Moonbot trades simulated money on the recorder's files: it buys when wallets with a proven
+record buy a coin that passes the safety gates, and it simulates fills on the bad side.
+Settings are in `configs/meme/moonbot.yaml`. It refuses to run (exit 3) until every risk
+value is approved; there is no service for it until then.
+
+```bash
+docker compose run --rm cli meme moonbot status                 # balance, open positions
+docker compose run --rm cli meme moonbot replay --config FILE --trades   # research replay
+```
+
 ## 2f. Ten coins, hourly, small positions: the top10 account (ADR-051)
 
 > **Retired 2026-12-11 (owner, ADR-063).** The service is gone from `docker-compose.yml`, the

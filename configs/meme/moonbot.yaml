@@ -1,0 +1,48 @@
+# Moonbot: the meme coin paper bot (ADR-067). PAPER ONLY: simulated money, no wallet, no keys,
+# no transactions. It reads only the meme recorder's files (ADR-066).
+# v1 (2026-12-15): owner, in the thread "Build a degen meme coin trader": "maximum damage on
+# paper trading so we can build a lot of data ... increase to 10% per trade, raise the paper
+# trading value ... to 10,000". Every other risk and cost value is TBD until the owner approves
+# it; while any is TBD the bot exits 3 (it does not start).
+schema_version: "1.0.0"
+kind: MoonbotConfig
+version: 2
+mode: paper
+risk:
+  starting_balance_usd: {value: 10000, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "owner: raise the paper value to 10,000"}
+  position_pct_of_equity: {value: 10, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "owner: 10% per trade, maximum damage on paper for data"}
+  stop_loss_pct: {value: TBD, status: unresolved, ref: UD-39, note: "proposed 35% below the effective entry price"}
+  max_open_positions: {value: TBD, status: unresolved, ref: UD-39, note: "proposed 5"}
+  daily_loss_limit_pct: {value: 0, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "0 = no daily stop (owner chose no daily stop, 2026-12-15); every trade keeps its own stop"}
+  take_profit_1_x: {value: TBD, status: unresolved, ref: UD-39, note: "proposed 2x the entry; the stop then moves to entry"}
+  take_profit_1_close_pct: {value: TBD, status: unresolved, ref: UD-39, note: "proposed 50% of the opening size"}
+  take_profit_2_x: {value: TBD, status: unresolved, ref: UD-39, note: "proposed 4x; the stop then moves to TP1 and trails"}
+  take_profit_2_close_pct: {value: TBD, status: unresolved, ref: UD-39, note: "proposed 25% of the opening size"}
+  trail_pct_after_tp2: {value: TBD, status: unresolved, ref: UD-39, note: "proposed 35% below the highest price since entry"}
+  time_stop_hours: {value: TBD, status: unresolved, ref: UD-39, note: "proposed 6 hours"}
+  time_stop_min_gain_pct: {value: TBD, status: unresolved, ref: UD-39, note: "proposed: exit at the time stop unless up 20%"}
+costs:
+  swap_fee_pct: {value: TBD, status: unresolved, ref: UD-39, note: "proposed 1% each way (DEX and aggregator fees)"}
+  network_fee_usd: {value: TBD, status: unresolved, ref: UD-39, note: "proposed $0.05 per swap (Solana base plus priority fee)"}
+# Which coins are eligible. Research settings, not risk values (ADR-067).
+filters:
+  min_age_min: 20
+  min_liquidity_usd: 50000
+  max_run_up_x: 5
+  require_mint_revoked: true
+  require_freeze_revoked: true
+  max_top10_pct: 30
+  # Reason: pump.fun's own AMM pools show 0% LP locked in RugCheck, so requiring a lock would
+  # skip almost every graduated coin; the recorder's data will show whether it predicts rugs.
+  min_lp_locked_pct: 0
+  max_insider_networks: 0
+  min_smart_wallets: 2
+  wallet_window_min: 15
+  # A pool whose liquidity falls below 10% of its peak (or that vanishes twice) has rugged.
+  rug_liquidity_fraction: 0.1
+  # Smart wallet: at least 3 coins bought and sold, half of them at 1.5x or better, up in
+  # total, and at most 40 coins in a day (sniper and bump bots trade hundreds).
+  wallet_min_tokens: 3
+  wallet_min_win_rate: 0.5
+  wallet_win_multiple: 1.5
+  wallet_max_tokens_per_day: 40

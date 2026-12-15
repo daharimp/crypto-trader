@@ -1,0 +1,40 @@
+# Watchdog over the watchers (ADR-072): what `trader ops health` expects to keep happening.
+# A feed that misses its limit alerts the owner's phone (ALERT_WEBHOOK_URL), de-duplicated like
+# every other health problem. Add an entry here when you add a scheduled job.
+#
+# where: data      -> a file under the server's data/ directory; its time is the JSON field
+#                     `time_field` when given, else the file's modification time.
+# where: ops_repo  -> a path in daharimp/crypto-trader-ops; its time is the newest commit on
+#                     origin/main touching a file whose path starts with `path`.
+schema_version: "1.0.0"
+
+# A flat bot (no open positions) that has not opened, closed or taken profit for this many
+# hours gets a warning. A bot holding positions is never "quiet".
+quiet_hours:
+  main: 48
+  degen: 24
+  spot-perps: 72
+  moonbot: 24
+
+feeds:
+  status_push:
+    label: hourly status push
+    where: ops_repo
+    path: health.json
+    max_age_hours: 2.5
+  daily_review:
+    label: daily Claude review
+    where: ops_repo
+    path: reviews/daily-
+    max_age_hours: 27
+  health_check:
+    label: 4-hourly Claude health check
+    where: ops_repo
+    path: heartbeats/health-check
+    max_age_hours: 9
+  ai_macro:
+    label: AI macro view (news and Fear & Greed)
+    where: data
+    path: state/ai-macro.json
+    time_field: as_of_utc
+    max_age_hours: 4

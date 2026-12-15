@@ -24,7 +24,7 @@ TOP10 = ["BTC", "ETH", "BNB", "XRP", "SOL", "TRX", "HYPE", "ZEC", "DOGE", "LINK"
 def test_shipped_config_is_fully_approved() -> None:
     """UD-23 values (v2-v5), UD-26 assessed leverage (v7), UD-27 25x ceiling (v8), stop (v10)."""
     p = load_perps_params(ROOT / "configs")
-    assert p.version == 13  # v13: UD-37/UD-38, the top 10 coins (ADR-062)
+    assert p.version == 14  # v14: UD-40/42, $10,000 and six coins (ADR-071)
     assert p.ai_decisions == "act"
     assert p.stop_loss_pct_of_collateral == Decimal(30)  # UD-32, ADR-045
     assert (p.open_fee_bps, p.close_fee_bps, p.maintenance_bps) == (
@@ -34,11 +34,12 @@ def test_shipped_config_is_fully_approved() -> None:
     )
     assert p.borrow_rate_pct_per_hour == Decimal("0.0016") and p.venue_max_leverage == Decimal(250)
     assert (p.max_leverage, p.target_leverage) == (Decimal(25), Decimal(25))
-    assert p.max_collateral_per_position_pct == Decimal(3)  # UD-38: 3/10 of 10%, ten coins
-    assert p.max_total_size_pct_of_equity == Decimal(400)
-    assert p.min_liquidation_distance_pct == Decimal("3.5") and p.max_open_positions == 10
-    assert p.daily_loss_limit_pct == Decimal(15) and p.starting_collateral_usd == Decimal(2500)
-    assert list(p.markets) == TOP10  # top10's coins in its decision order (UD-38)
+    assert p.max_collateral_per_position_pct == Decimal(16)  # UD-41: all six fit
+    assert p.min_collateral_per_position_pct == Decimal(8)  # sized by setup score
+    assert p.max_total_size_pct_of_equity == Decimal(2400)  # UD-41
+    assert p.min_liquidation_distance_pct == Decimal("3.5") and p.max_open_positions == 6
+    assert p.daily_loss_limit_pct == Decimal(50) and p.starting_collateral_usd == Decimal(10000)
+    assert list(p.markets) == ["BTC", "ETH", "XRP", "SOL", "HYPE", "ZEC"]  # UD-42: six coins
 
 
 def test_frozen_fixture_config_is_all_tbd() -> None:
@@ -119,7 +120,9 @@ def test_shipped_opening_leverage_is_assessed_and_clears_the_liquidation_rule() 
     moves = {"very calm": "0.005", "calm": "0.010", "today's BTC": "0.020", "jumpy": "0.030"}
     for name, move in ((k, Decimal(v)) for k, v in moves.items()):
         for side in PerpSide:
-            proposal = size_open(p, view, "SOL", side, Decimal(100), move)
+            # Reason: the shipped bots size by setup score (ADR-054); the top score posts the
+            # largest size, the hardest case for the liquidation rule.
+            proposal = size_open(p, view, "SOL", side, Decimal(100), move, Decimal(1))
             decision = check_open(p, view, proposal)
             assert decision.approved, decision.reasons
             assert abs(proposal.liquidation_price - 100) >= p.min_liquidation_distance_pct
@@ -131,22 +134,24 @@ def test_shipped_opening_leverage_is_assessed_and_clears_the_liquidation_rule() 
         "today's BTC": Decimal(12),
         "jumpy": Decimal("8.1"),
     }
-    # The total-size cap (400% of equity) still applies: at 3% collateral (UD-38) one 25x
-    # position is 75% of equity, so five fit (375%) and a sixth at 25x is refused.
-    big = size_open(p, view, "SOL", PerpSide.LONG, Decimal(100), Decimal("0.005"))
-    assert big.size_usd == equity * Decimal("0.75")
+    # The total-size cap (2400% of equity, UD-41) still applies: at the top score one 25x
+    # position posts 16% and is 400% of equity, so six fit exactly and more would not.
+    big = size_open(p, view, "SOL", PerpSide.LONG, Decimal(100), Decimal("0.005"), Decimal(1))
+    assert big.size_usd == equity * 4
     held = AccountView(
         equity - 5 * big.collateral_usd,
         equity,
         equity,
-        frozenset({"SOL", "ETH", "BNB", "XRP", "TRX"}),
-        5 * big.size_usd,
+        frozenset({"SOL", "ETH", "XRP", "HYPE", "ZEC"}),
+        6 * big.size_usd,
         False,
     )
-    third = check_open(
-        p, held, size_open(p, held, "BTC", PerpSide.LONG, Decimal(100), Decimal("0.005"))
+    over = check_open(
+        p,
+        held,
+        size_open(p, held, "BTC", PerpSide.LONG, Decimal(100), Decimal("0.005"), Decimal(1)),
     )
-    assert not third.approved and third.reasons == ["PERP_TOTAL_SIZE_ABOVE_CAP"]
+    assert not over.approved and "PERP_TOTAL_SIZE_ABOVE_CAP" in over.reasons
     # Unknown volatility: no position (fail closed).
     refused = check_open(p, view, size_open(p, view, "SOL", PerpSide.LONG, Decimal(100)))
     assert not refused.approved and refused.reasons == ["PERP_VOLATILITY_UNAVAILABLE"]

@@ -18,7 +18,6 @@ from typing import Any
 # Reason: these are the services `docker compose up -d` should keep running; `live` and the
 # cli/builder profiles are intentionally absent (live is never started by automation).
 EXPECTED_SERVICES = (
-    "paper",
     "perps",
     "perps-degen",
     "perps-spot-perps",

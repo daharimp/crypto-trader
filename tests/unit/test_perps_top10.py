@@ -124,7 +124,8 @@ def test_jupiter_priced_bots_run_five_coins_on_the_generic_venue() -> None:
         cfg = load_perps_file(SHIPPED_CONFIGS, name)
         assert cfg.venue == "generic_perps" and set(cfg.price_mints()) == {"SOL", "ETH", "BTC"}
         assert all(len(mint) >= 32 for mint in cfg.price_mints().values())
-        assert [m.market for m in cfg.markets] == COINS
+        # UD-42 (2026-12-15): six coins on the three bots; top10 (retired) keeps its list.
+        assert [m.market for m in cfg.markets] == ["BTC", "ETH", "XRP", "SOL", "HYPE", "ZEC"]
         assert perps_cli.PACING[next(a for a, v in perps_cli.ACCOUNTS.items() if v[0] == name)]
 
 

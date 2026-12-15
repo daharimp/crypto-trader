@@ -300,6 +300,29 @@ docker compose run --rm cli meme moonbot status                 # balance, open 
 docker compose run --rm cli meme moonbot replay --config FILE --trades   # research replay
 ```
 
+## 2g. Fresh $10,000 runs on six coins, spot retired (ADR-071, 2026-12-15)
+
+Run this once on the server **before** the pull request that carries ADR-071 merges (the
+new configs refuse to load over an old run with other coins). From
+`/home/trader/crypto-trader`:
+
+```bash
+bash scripts/ops/hold.sh on "fresh 10k runs (ADR-071)"
+docker compose stop perps perps-degen perps-spot-perps paper
+for a in main degen spot-perps; do
+  docker compose run --rm cli perps paper close-all --account $a --reason "UD-40 fresh 10k runs"
+  docker compose run --rm cli perps paper reset --account $a --reason "UD-40 fresh 10k runs"
+done
+mkdir -p data/archive/spot/2026-12-15
+mv data/state/session-paper-*.json data/logs/ses-paper-*.jsonl data/archive/spot/2026-12-15/ 2>/dev/null
+docker compose rm -sf paper
+```
+
+Then merge the pull request and release the hold (`bash scripts/ops/hold.sh off`); the next
+auto-deploy (within 5 minutes) starts the three bots on $10,000. Check with
+`docker compose run --rm cli perps paper status --account main` (and degen, spot-perps):
+balance $10,000, markets BTC ETH XRP SOL HYPE ZEC.
+
 ## 2f. Ten coins, hourly, small positions: the top10 account (ADR-051)
 
 > **Retired 2026-12-11 (owner, ADR-063).** The service is gone from `docker-compose.yml`, the

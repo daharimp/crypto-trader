@@ -47,6 +47,7 @@ def dump_account(acct: PaperPerpsAccount) -> dict[str, Any]:
                 "tps_hit": p.tps_hit,
                 "moved_stop": None if p.moved_stop is None else str(p.moved_stop),
                 "realized_usd": str(p.realized_usd),
+                "ai_banks": p.ai_banks,
             }
             for m, p in acct.positions.items()
         },
@@ -84,6 +85,7 @@ def load_account(params: PerpsParams, d: dict[str, Any]) -> PaperPerpsAccount:
             int(p.get("tps_hit", 0)),
             None if p.get("moved_stop") is None else Decimal(p["moved_stop"]),
             Decimal(p.get("realized_usd", "0")),
+            int(p.get("ai_banks", 0)),  # Reason: state before ADR-070 has no count.
         )
     return acct
 

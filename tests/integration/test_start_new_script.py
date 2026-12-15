@@ -17,7 +17,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "ops" / "start_new.sh"
 OLD = (
-    "paper",
     "perps",
     "perps-degen",
     "perps-spot-perps",

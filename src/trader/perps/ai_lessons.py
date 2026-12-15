@@ -14,7 +14,8 @@ it is graded against what the price did next:
 
 A move smaller than a quarter of R (or 0.5% when R is unknown) is neutral. Each grade is
 journaled (``AI_DECISION_GRADED``), so the daily review can read it, and the run keeps a
-short memory: the latest graded calls and a right/wrong/neutral tally per action. The next
+short memory: the latest graded calls and a right/wrong/neutral tally per action, where calls
+of one bar with the same action, side and verdict count once (ADR-070). The next
 request carries that memory as ``your_track_record``. Nothing here changes a setting.
 """
 
@@ -105,6 +106,10 @@ def grade_due(
     pending: list[dict[str, Any]] = meta.get("ai_pending") or []
     mem = meta.setdefault("ai_memory", {"recent": [], "tally": {}})
     keep, graded = [], 0
+    # Reason: calls of one bar with the same action, side and verdict were decided by one
+    # market move; ten holds graded wrong by one bounce taught the model to cut ten trends on
+    # 2026-12-14 (ADR-070). Each call is still journaled; the memory counts the group once.
+    groups: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     for p in pending:
         series = bars.get(p["market"], [])
         start = datetime.fromisoformat(p["bar"])
@@ -127,30 +132,39 @@ def grade_due(
             move_after=f"{shown:.2f}{unit}",
             bars_after=follow_bars,
         )
-        row = mem["tally"].setdefault(p["action"], {"right": 0, "wrong": 0, "neutral": 0})
-        row[verdict] += 1
-        mem["recent"].append(
+        key = (p["bar"], p["action"], str(p.get("side")), verdict)
+        g = groups.setdefault(
+            key,
             {
-                "market": p["market"],
+                "markets": [],
                 "action": p["action"],
                 "verdict": verdict,
                 "move_after": f"{shown:.2f}{unit}",
                 "reason": (p.get("reason") or "")[:120],
-            }
+            },
         )
+        g["markets"].append(p["market"])
+    for g in groups.values():
+        row = mem["tally"].setdefault(g["action"], {"right": 0, "wrong": 0, "neutral": 0})
+        row[g["verdict"]] += 1
+        markets = g.pop("markets")
+        mem["recent"].append({"market": ", ".join(markets), "calls": len(markets), **g})
         del mem["recent"][:-RECENT]
     meta["ai_pending"] = keep
     return graded
 
 
-def track_record(meta: dict[str, Any], follow_bars: int) -> dict[str, Any] | None:
+def track_record(
+    meta: dict[str, Any], follow_bars: int, timeframe: str = "bars"
+) -> dict[str, Any] | None:
     """The memory handed to the model, or None before any call was graded."""
     mem = meta.get("ai_memory")
     if not mem or not mem.get("tally"):
         return None
     return {
         "how_graded": (
-            f"each of your past calls checked {follow_bars} bars later: take_profit/close/skip "
+            f"each of your past calls checked {follow_bars} {timeframe} bars later; calls of "
+            "one bar decided by one market move count once: take_profit/close/skip "
             "are right when price then went against the position, hold/enter/tighten_stop "
             "when the call paid off; moves under 0.25R are neutral"
         ),

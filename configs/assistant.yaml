@@ -95,6 +95,9 @@ ai_trade_decisions:
   retries: 1
   ask_from_r: 1
   candles: 24
+  # ADR-070: grade each AI call one day later on every bot (24 bars on 1h, 6 on 4h). Six 1h
+  # bars agreed with the later outcome 4 times in 16; 24 bars, 17 in 25 (Dec 12-15 calls).
+  follow_hours: 24
   daily_call_budget:
     # ADR-063: top10's 200 went to the three bots that keep running.
     main: 140

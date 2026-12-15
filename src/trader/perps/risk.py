@@ -8,7 +8,7 @@ failed rule so the journal shows why.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from decimal import ROUND_DOWN, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, ROUND_UP, Decimal
 
 from .math import PerpSide, fee_usd, leverage_for_buffer, liquidation_price
 from .params import PerpsParams
@@ -150,6 +150,10 @@ def size_open(
     # Reason: round down so rounding can never push collateral past the cap or free cash.
     collateral = max(min(cap, affordable), Decimal(0)).quantize(Decimal("0.01"), ROUND_DOWN)
     size = (collateral * lev).quantize(Decimal("0.01"), ROUND_DOWN)
+    contract = (params.contract_sizes or {}).get(market)
+    if contract is not None and size > 0:
+        collateral, size = whole_contracts(params, account, contract * mark, collateral, size)
+        lev = (size / collateral).quantize(Decimal("0.1")) if size > 0 else lev
     liq = (
         liquidation_price(
             side, size, collateral, mark, params.close_fee_bps, Decimal(0), params.maintenance_bps
@@ -158,6 +162,53 @@ def size_open(
         else Decimal(0)
     )
     return OpenProposal(market, side, collateral, size, mark, liq, lev, share)
+
+
+def whole_contracts(
+    params: PerpsParams,
+    account: AccountView,
+    contract_usd: Decimal,
+    collateral: Decimal,
+    size: Decimal,
+) -> tuple[Decimal, Decimal]:
+    """
+    Turn a sized position into whole venue contracts (ADR-075).
+
+    The size goes to the nearest whole number of contracts, at least one. If that needs
+    more leverage than ``max_leverage``, the collateral rises to the least that carries it,
+    but never past the per-position cap or free cash; if even that cannot carry one
+    contract the size is 0 and the open is refused. The leverage is never raised past the
+    owner's cap and the stop stays a share of the (possibly larger) collateral.
+
+    Args:
+        params (PerpsParams): Resolved parameters.
+        account (AccountView): Account state.
+        contract_usd (Decimal): One contract's value at the mark price.
+        collateral (Decimal): Collateral sized by the usual rules.
+        size (Decimal): Position size sized by the usual rules.
+
+    Returns:
+        tuple[Decimal, Decimal]: (collateral, size); size 0 when no contract fits.
+    """
+    cent = Decimal("0.01")
+    contracts = max((size / contract_usd).quantize(Decimal(1), ROUND_HALF_UP), Decimal(1))
+    whole = contracts * contract_usd
+    need = (whole / params.max_leverage).quantize(cent, ROUND_UP)
+    if need <= collateral:
+        return collateral, whole.quantize(cent, ROUND_DOWN)
+    cap = (account.equity_usd * params.max_collateral_per_position_pct / HUNDRED).quantize(
+        cent, ROUND_DOWN
+    )
+    fee_share = params.max_leverage * params.open_fee_bps / Decimal(10_000)
+    room = min(cap, (account.free_cash_usd / (1 + fee_share)).quantize(cent, ROUND_DOWN))
+    # Reason: fewer contracts than rounded to, but more than none, when the room allows them.
+    fits = (room * params.max_leverage / contract_usd).quantize(Decimal(1), ROUND_DOWN)
+    contracts = min(contracts, fits)
+    if contracts < 1:
+        return collateral, Decimal(0)
+    whole = contracts * contract_usd
+    need = max((whole / params.max_leverage).quantize(cent, ROUND_UP), collateral)
+    return min(need, room), whole.quantize(cent, ROUND_DOWN)
 
 
 def check_open(
@@ -193,6 +244,10 @@ def check_open(
     if params.min_collateral_per_position_pct is not None and p.collateral_pct <= 0:
         r.append("PERP_CONFIDENCE_UNAVAILABLE")
         return PerpRiskDecision(False, None, r)
+    if p.collateral_usd > 0 and p.size_usd <= 0 and params.contract_sizes:
+        if p.market in params.contract_sizes:
+            r.append("PERP_BELOW_ONE_CONTRACT")
+            return PerpRiskDecision(False, None, r)
     if p.collateral_usd <= 0 or p.size_usd <= 0:
         r.append("PERP_NO_COLLATERAL_AVAILABLE")
         return PerpRiskDecision(False, None, r)

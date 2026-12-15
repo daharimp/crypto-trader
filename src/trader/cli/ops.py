@@ -56,11 +56,11 @@ def _run_spec(config_file: str) -> RunSpec | None:
     return RunSpec(p.version, p.starting_collateral_usd, frozenset(p.markets))
 
 
-def _moonbot_spec() -> tuple[int | None, Any]:
+def _moonbot_spec(name: str = "moonbot") -> tuple[int | None, Any]:
     from trader.meme.params import load_moonbot_params
 
     try:
-        p = load_moonbot_params(configs_root() / "meme" / "moonbot.yaml")
+        p = load_moonbot_params(configs_root() / "meme" / f"{name}.yaml")
     except Exception:  # noqa: BLE001 - Moonbot exits 3 on a bad config; its container alerts
         return None, None
     return p.version, p.starting_balance_usd
@@ -89,6 +89,7 @@ def run_watchers(
     Returns:
         tuple[list[Problem], dict[str, Any]]: Problems and the snapshot's ``watchers`` block.
     """
+    from trader.cli.meme import MOONBOT_ACCOUNTS, moonbot_files, moonbot_name
     from trader.cli.perps import ACCOUNTS, RETIRED, account_paths
 
     root = data_root()
@@ -100,28 +101,33 @@ def run_watchers(
     problems, runs = check_perps_runs(
         {n: (account_paths(root, n)[0], _run_spec(c[0])) for n, c in live.items()}
     )
-    version, start = _moonbot_spec()
-    state_dir = root / "state"
-    moon_problems, moon = check_moonbot(
-        state_dir / "moonbot.json", state_dir / "moonbot-summary.json", version, start, now
-    )
-    problems += moon_problems
     bots: dict[str, tuple[Path, bool, datetime | None]] = {}
     for name in live:
         state, events = account_paths(root, name)
         bots[name] = (events, _has_open(state, "positions"), None)
-    bots["moonbot"] = (
-        root / "logs" / "moonbot-events.jsonl",
-        _has_open(state_dir / "moonbot-summary.json", "open"),
-        _ts((moon or {}).get("run_start")),
-    )
+    moons: list[dict[str, Any]] = []
+    # Reason: Moonbot and its $500 twin (ADR-075) run the same checks on their own files.
+    for account in MOONBOT_ACCOUNTS:
+        moon_name = moonbot_name(account)
+        state_file, summary_file, log_file = moonbot_files(root, account)
+        version, start = _moonbot_spec(moon_name)
+        moon_problems, moon = check_moonbot(
+            state_file, summary_file, version, start, now, name=moon_name
+        )
+        problems += moon_problems
+        moons += [moon] if moon else []
+        bots[moon_name] = (
+            log_file,
+            _has_open(summary_file, "open"),
+            _ts((moon or {}).get("run_start")),
+        )
     problems += check_trading(bots, cfg.quiet_hours, now)
     problems += check_unexpected(rows)
     feed_problems, feeds = check_feeds(
         cfg.feeds, root, None if ops_log is None else _read(ops_log), now
     )
     problems += feed_problems
-    return problems, {"runs": runs + ([moon] if moon else []), "feeds": feeds}
+    return problems, {"runs": runs + moons, "feeds": feeds}
 
 
 def _ts(value: Any) -> datetime | None:

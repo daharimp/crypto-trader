@@ -50,6 +50,9 @@ class PerpMarketCfg(BaseModel):
 
     market: str = Field(pattern=r"^[A-Z][A-Z0-9]{1,9}$")
     price_mint: str | None = Field(default=None, min_length=32, max_length=44)
+    # Optional (ADR-075): coins per contract on the venue the account rehearses (a venue fact,
+    # not a risk value). With it, every position is a whole number of contracts.
+    contract_size: Decimal | None = Field(default=None, gt=0)
 
 
 class PerpsConfigFile(BaseModel):
@@ -150,6 +153,8 @@ class PerpsParams:
     min_collateral_per_position_pct: Decimal | None = None
     # Optional (ADR-059): "shadow" or "act" turns the AI step on; None means rules only.
     ai_decisions: str | None = None
+    # Optional (ADR-075): coins per contract for markets that trade in whole contracts.
+    contract_sizes: dict[str, Decimal] | None = None
 
 
 BUFFER_KEY = "liquidation_buffer_daily_moves"
@@ -283,6 +288,7 @@ def resolve(cfg: PerpsConfigFile) -> PerpsParams:
         max_open_positions=int(values.pop("max_open_positions")),
         take_profits=ladder,
         ai_decisions=cfg.ai_decisions,
+        contract_sizes={m.market: m.contract_size for m in cfg.markets if m.contract_size} or None,
         **values,
     )
 
@@ -375,4 +381,7 @@ def settings_summary(p: PerpsParams) -> dict[str, Any]:
         "cooldown_after_loss_hours": None if cooldown is None else str(cooldown),
         "min_collateral_pct": None if low is None else str(low),
         "ai_decisions": p.ai_decisions,
+        "contract_sizes": None
+        if p.contract_sizes is None
+        else {m: str(c) for m, c in p.contract_sizes.items()},
     }

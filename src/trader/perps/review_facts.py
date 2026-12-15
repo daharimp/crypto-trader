@@ -28,6 +28,9 @@ ACCOUNTS = {
     "degen": ("jupiter-degen.yaml", "perps-degen"),
     "spot-perps": ("jupiter-spot-perps.yaml", "perps-spot-perps"),
     "top10": ("top10.yaml", "perps-top10"),
+    "main-500": ("main-500.yaml", "perps-main-500"),
+    "degen-500": ("degen-500.yaml", "perps-degen-500"),
+    "spot-perps-500": ("spot-perps-500.yaml", "perps-spot-perps-500"),
 }
 # Settings a proposal may name. Costs, venue limits, markets and the starting balance are
 # facts about the venue or the account, not strategy settings, so they are never proposed.

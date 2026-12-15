@@ -260,12 +260,36 @@ class Moonbot:
         }
         return []
 
+    def size_pct(self, score: float | None) -> float:
+        """
+        Share of equity a buy spends: flat, or by entry score inside the owner's range (ADR-075).
+
+        The weakest qualifying score (``min_score``) buys the minimum, a perfect score (every
+        check's points) the maximum, straight-line between. Without a score a ranged account
+        buys the minimum, never more.
+
+        Args:
+            score (float | None): The entry score from ``signals``.
+
+        Returns:
+            float: % of equity.
+        """
+        high, low = float(self.p.position_pct_of_equity), self.p.min_position_pct_of_equity
+        if low is None:
+            return high
+        s = self.p.signals
+        top = sum(s.points.values())
+        if score is None or top <= s.min_score:
+            return float(low)
+        frac = min(max((float(score) - s.min_score) / (top - s.min_score), 0.0), 1.0)
+        return float(low) + (high - float(low)) * frac
+
     def _open(self, addr: str, pool: _Pool, price: float, now: str) -> dict[str, Any] | None:
         signal, pool.pending = pool.pending or {}, None
         wallets = list(signal.get("wallets") or [])
         if self._gate(pool, now) is not None or len(self.positions) >= self.p.max_open_positions:
             return None  # Reason: the coin changed between the signal and the fill
-        usd = self.equity() * float(self.p.position_pct_of_equity) / 100
+        usd = self.equity() * self.size_pct(signal.get("score")) / 100
         fee = float(self.p.network_fee_usd)
         if usd <= fee or usd + fee > self.cash:
             return None
@@ -292,6 +316,7 @@ class Moonbot:
             "pool": addr,
             "token": pool.token,
             "usd": round(usd, 2),
+            "size_pct": round(usd / max(self.equity(), 1e-9) * 100, 2),
             "price": price,
             "entry_price": paid,
             "stop_price": pos.stop_price,

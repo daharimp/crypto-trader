@@ -1,0 +1,52 @@
+# Main $500 twin, PAPER ONLY (ADR-025, ADR-075). No wallet, no keys, no transactions. A separate
+# small-account paper twin of configs/perps/jupiter.yaml (its v14 rules), next to the $10,000 run,
+# which it never touches. Own state file (data/state/perps-main-500.json) and log.
+# v1 (2026-12-15): owner decision UD-43 (card, "Same, plus bigger bets on best setups"): go live
+# later with about $500, so rehearse it on paper first. $500; the coins Kraken US perps list (BTC
+# ETH SOL XRP, plus DOGE and LINK in place of ZEC and HYPE, which it does not list, so the coin
+# count and trade count hold); leverage capped at 10x, the US venue cap (was 25x); the setup score
+# sizes each trade 6-24% of equity (the best setups 1.5x the $10k bot's largest, the weakest
+# smaller). Stops, ladder, daily limit, costs and the AI step are copied from jupiter.yaml with
+# their approvals.
+# Each position is a whole number of the venue's contracts (contract_size, Bitnomial rulebook for
+# Kraken US perps, 2026-12-15): nearest whole number, at least one, never past 10x or the 24% cap;
+# a trade that cannot carry one contract is refused (PERP_BELOW_ONE_CONTRACT).
+schema_version: "1.0.0"
+kind: PerpsConfig
+version: 1
+venue: generic_perps
+mode: paper
+starting_collateral_usd: {value: 500, status: approved, ref: UD-43, approved_by: owner, approved_on: "2026-12-15", note: "owner: going live with about $500, aiming to grow it; this twin rehearses that on paper"}
+markets:
+  - {market: BTC, contract_size: 0.01}
+  - {market: ETH, contract_size: 0.5}
+  - {market: SOL, contract_size: 5}
+  - {market: XRP, contract_size: 500}
+  - {market: DOGE, contract_size: 5000}
+  - {market: LINK, contract_size: 50}
+costs:
+  open_fee_bps: {value: 7, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-10", note: "0.06% base + 0.01% minimum price impact (docs.jup.ag fees, 2026-11-10)"}
+  close_fee_bps: {value: 7, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-10", note: "0.06% base + 0.01% minimum price impact (docs.jup.ag fees, 2026-11-10)"}
+  borrow_rate_pct_per_hour: {value: 0.0016, status: approved, ref: UD-28, approved_by: owner, approved_on: "2026-11-12", note: "the rate in Jupiter's documented worked example (docs.jup.ag fees, read 2026-11-12; about 14% of position size a year; the real rate changes with pool utilization). Replaces the cautious 0.01%/h after EXP-2026-014 measured 6-14% a year on other venues; $1.92/day on a $5,000 position"}
+venue_limits:
+  maintenance_bps: {value: 20, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-10", note: "liquidation at size/500 (docs.jup.ag liquidation, 2026-11-10)"}
+  venue_max_leverage: {value: 250, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-10", note: "trading maximum (docs.jup.ag positions, 2026-11-10)"}
+risk:
+  max_leverage: {value: 10, status: approved, ref: UD-43, approved_by: owner, approved_on: "2026-12-15", note: "Coinbase US perps cap leverage at 10x and Kraken US does not publish a higher one (checked 2026-12-15); whole contracts may raise a position up to this, never past it"}
+  target_leverage: {value: 10, status: approved, ref: UD-43, approved_by: owner, approved_on: "2026-12-15", note: "ceiling for the leverage assessed from volatility, the US venue cap"}
+  liquidation_buffer_daily_moves: {value: 4, status: approved, ref: UD-26, approved_by: owner, approved_on: "2026-11-12", note: "each new position opens at the leverage that keeps liquidation this many typical daily moves (30-day) away, never above target_leverage"}
+  max_collateral_per_position_pct: {value: 24, status: approved, ref: UD-43, approved_by: owner, approved_on: "2026-12-15", note: "owner chose bigger bets on best setups: the best setup posts 24% of equity (1.5x the $10k bot's 16%); free cash limits later opens when several are big"}
+  min_collateral_per_position_pct: {value: 6, status: approved, ref: UD-43, approved_by: owner, approved_on: "2026-12-15", note: "the weakest setup posts 6% of equity (card: 6-24% instead of 8-16%)"}
+  stop_loss_pct_of_collateral: {value: 30, status: approved, ref: UD-32, approved_by: owner, approved_on: "2026-11-22", note: "owner: keep both stops around 20-30% (was 50%, UD-31); with the buffer of 4 daily moves the stop sits about 1.2 typical daily moves from entry, so a losing trade costs about 3% of equity (10% collateral x 30%) plus any gap; this distance is 1R for the ladder; after a stop that market waits for the next UTC day"}
+  take_profit_1_r: {value: 2, status: approved, ref: UD-36, approved_by: owner, approved_on: "2026-12-11", note: "owner: secure gains sooner; TP1 at 2R closes 25% and moves the stop to breakeven, fees covered (ADR-045, EXP-2026-029)"}
+  take_profit_1_close_pct: {value: 25, status: approved, ref: UD-32, approved_by: owner, approved_on: "2026-11-22", note: "% of the opening size closed at TP1 (ADR-045)"}
+  take_profit_2_r: {value: 4, status: approved, ref: UD-36, approved_by: owner, approved_on: "2026-12-11", note: "owner: secure gains sooner; TP2 at 4R closes 25% and moves the stop to TP1 (ADR-045, EXP-2026-029)"}
+  take_profit_2_close_pct: {value: 25, status: approved, ref: UD-32, approved_by: owner, approved_on: "2026-11-22", note: "% of the opening size closed at TP2 (ADR-045)"}
+  take_profit_3_r: {value: 6, status: approved, ref: UD-36, approved_by: owner, approved_on: "2026-12-11", note: "owner: secure gains sooner; TP3 at 6R closes the remaining 50%; then the market waits for the next UTC day unless the AI step allows a re-entry (ADR-059)"}
+  max_total_size_pct_of_equity: {value: 1440, status: approved, ref: UD-43, approved_by: owner, approved_on: "2026-12-15", note: "6 positions x 24% x 10x, so it never blocks one of the six; stops and the liquidation rule bound the risk (worked out by Claude for UD-43, approved by merging ADR-075)"}
+  min_liquidation_distance_pct: {value: 3.5, status: approved, ref: UD-27, approved_by: owner, approved_on: "2026-11-12", note: "refuse opens whose liquidation price is closer than this; lowered from 8 so 25x (about 3.7% away) is allowed"}
+  max_open_positions: {value: 6, status: approved, ref: UD-42, approved_by: owner, approved_on: "2026-12-15", note: "one per coin, six coins"}
+  daily_loss_limit_pct: {value: 50, status: approved, ref: UD-41, approved_by: owner, approved_on: "2026-12-15", note: "owner (card 2026-12-15): risk up to 50% of the account a day; alert and stop opening for the rest of the UTC day after a 50% loss"}
+# ADR-059 (UD-36): the AI step may bank profit, tighten a stop, exit early, skip an entry or
+# allow a re-entry after a winning exit; it cannot open, size, or widen a stop. shadow = journal only.
+ai_decisions: act

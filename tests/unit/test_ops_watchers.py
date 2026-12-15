@@ -246,3 +246,15 @@ def test_health_cli_includes_watchers(tmp_path: Path, monkeypatch: pytest.Monkey
     snap = json.loads((tmp_path / "ops" / "health.json").read_text())
     assert {f["feed"] for f in snap["watchers"]["feeds"]} >= {"status_push", "daily_review"}
     assert any(p["key"] == "container:extra:paper" for p in snap["problems"])
+
+
+def test_moonbot_twin_problems_carry_its_own_name(tmp_path: Path) -> None:
+    state, summary = _moon(tmp_path, version=2, equity=10000, updated=NOW - timedelta(hours=1))
+    problems, row = check_moonbot(state, summary, 1, Decimal("500"), NOW, name="moonbot-500")
+    assert {p.key for p in problems} == {
+        "moonbot-500:stale",
+        "run:moonbot-500:version",
+        "run:moonbot-500:start",
+    }
+    assert all("Moonbot 500" in p.message for p in problems)
+    assert row is not None and row["bot"] == "moonbot-500"

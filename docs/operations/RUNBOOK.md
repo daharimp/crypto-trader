@@ -331,6 +331,24 @@ auto-deploy (within 5 minutes) starts the three bots on $10,000. Check with
 `docker compose run --rm cli perps paper status --account main` (and degen, spot-perps):
 balance $10,000, markets BTC ETH XRP SOL HYPE ZEC.
 
+## 2h. $500 small-account twins (ADR-075, 2026-12-15)
+
+Four extra paper accounts rehearse a $500 live start: `main-500`, `degen-500`,
+`spot-perps-500` and Moonbot's `500`. They start by themselves: the watchdog's
+`start_new.sh` creates each new service within 15 minutes of the deploy. Nothing to reset;
+the $10,000 runs are untouched. Check them with:
+
+```bash
+docker compose ps perps-main-500 perps-degen-500 perps-spot-perps-500 moonbot-500
+docker compose run --rm cli perps paper status --account main-500
+docker compose run --rm cli meme moonbot status --account 500
+```
+
+A trade that cannot buy one whole venue contract is journaled as `OPEN_REJECTED` with
+`PERP_BELOW_ONE_CONTRACT`. To change a twin, edit its file, raise `version`, update the
+approval fields and restart only its service; archive its run first if the coins or the
+starting balance change.
+
 ## 2f. Ten coins, hourly, small positions: the top10 account (ADR-051)
 
 > **Retired 2026-12-11 (owner, ADR-063).** The service is gone from `docker-compose.yml`, the

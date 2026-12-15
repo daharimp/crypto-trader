@@ -33,8 +33,12 @@ ALL = (
     "perps-degen",
     "perps-spot-perps",
     "perps-top10",
+    "perps-main-500",
+    "perps-degen-500",
+    "perps-spot-perps-500",
     "meme-recorder",
     "moonbot",
+    "moonbot-500",
     "review",
     "dashboard",
 )

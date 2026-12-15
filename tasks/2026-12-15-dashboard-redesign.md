@@ -5,4 +5,4 @@
 - [x] Positions sort, filter and table view with each position's stop; trade filters and running total
 - [x] AI grades by action; command menu, refresh countdown, toasts
 - [x] Meme radar section and read-only `/api/meme-recorder`
-- [x] Tests (unit + ADR-030 safety test covers the new scripts), ADR-067
+- [x] Tests (unit + ADR-030 safety test covers the new scripts), ADR-068

@@ -352,7 +352,7 @@ def read_equity_bars(path: Path, limit: int = EQUITY_BARS_KEPT) -> list[dict[str
 
 def position_stops(state_path: Path) -> dict[str, dict[str, Any]]:
     """
-    The stop each open paper perps position carries now, for display only (ADR-067).
+    The stop each open paper perps position carries now, for display only (ADR-068).
 
     The stop is the moved stop once a take-profit has moved it, else the initial stop. An
     account whose stop is computed every candle (spot-perps, ADR-044) stores none, so its

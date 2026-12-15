@@ -1,4 +1,4 @@
-/* Trader Desk shell (ADR-037, ADR-067): sections you slide between, the sheet that slides in
+/* Trader Desk shell (ADR-037, ADR-068): sections you slide between, the sheet that slides in
    with details, the command menu, toasts, the appearance choice, and the helpers every view
    uses (formatting, sparklines, interactive charts). Read-only: the only request this page
    makes is a GET to this server's /api. */

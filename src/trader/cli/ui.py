@@ -26,6 +26,7 @@ from trader.ui.data import (
     status_snapshot,
 )
 from trader.ui.meme import MemeFeed
+from trader.ui.moonbot import moonbot_payload, starting_balance
 from trader.ui.server import Sources, serve
 
 app = typer.Typer(help="Read-only dashboard (ADR-026).", no_args_is_help=True)
@@ -65,7 +66,7 @@ def _paper_account(account: str) -> dict[str, Any] | None:
     out = with_history(read_status(state), events)
     if out is None:
         return None
-    # Reason: the per-bar equity log (ADR-041) draws the value chart bar by bar (ADR-067).
+    # Reason: the per-bar equity log (ADR-041) draws the value chart bar by bar (ADR-068).
     stops = position_stops(state)
     out = {
         **out,
@@ -100,6 +101,19 @@ def serve_cmd(
         markets = load_perps_file().price_mints()
         return {k: float(v) for k, v in fetch_prices(markets).items()}
 
+    feed = MemeFeed(data_root() / "state" / "meme-recorder.json", data_root() / "meme" / "recorder")
+
+    def _moonbot() -> dict[str, Any] | None:
+        # Reason: Moonbot's own files (ADR-067); coin names and prices from the recorder's.
+        names, prices = feed.lookup()
+        return moonbot_payload(
+            data_root() / "state" / "moonbot-summary.json",
+            data_root() / "logs" / "moonbot-events.jsonl",
+            starting_balance(configs_root() / "meme" / "moonbot.yaml"),
+            names=lambda pool: names.get(pool, ""),
+            price=lambda pool: prices.get(pool),
+        )
+
     src = Sources(
         lambda: status_snapshot(data_root(), _kill_switch(), _live_gate()),
         kraken_public_ohlc,
@@ -112,10 +126,9 @@ def serve_cmd(
         lambda: _paper_account("top10"),
         _top10_markets,
         perps_spot_perps=lambda: _paper_account("spot-perps"),
-        # Reason: the recorder's own files (ADR-066), read only (ADR-067).
-        meme=MemeFeed(
-            data_root() / "state" / "meme-recorder.json", data_root() / "meme" / "recorder"
-        ).payload,
+        # Reason: the recorder's own files (ADR-066), read only (ADR-068).
+        meme=feed.payload,
+        moonbot=_moonbot,
     )
     # Reason: in Docker the server binds 0.0.0.0 inside the container, while compose
     # publishes it on the host's 127.0.0.1 only (docker-compose.yml, ADR-026).

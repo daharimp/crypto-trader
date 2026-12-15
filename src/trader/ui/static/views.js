@@ -1,11 +1,12 @@
-/* Trader Desk account views (ADR-037, ADR-067): the data model of every account, and the
+/* Trader Desk account views (ADR-037, ADR-068): the data model of every account, and the
    Positions, Trades and AI sections, for the leverage paper accounts (main and degen,
-   ADR-038; spot-perps, ADR-044) and the spot account. The top-10 account was retired
-   (ADR-063). Read-only: every request is a GET to /api. */
+   ADR-038; spot-perps, ADR-044) and Moonbot, the meme coin paper bot (ADR-067). The top-10
+   account was retired (ADR-063); the spot account left the page at the owner's request
+   (ADR-068). Read-only: every request is a GET to /api. */
 (() => {
   'use strict';
   const { $, el, css, usd, signed, pct, arrow, tone, digits, span, when, stat, tile, meter, get, openSheet, timeChart, dropChart } = Desk;
-  const D = { status: null, watch: [], quotes: {}, paper: null, degen: null, spotperps: null, errors: {} };
+  const D = { status: null, watch: [], quotes: {}, paper: null, degen: null, spotperps: null, moon: null, errors: {} };
   const SIGNALS = { tsmom_30d: '1-month trend', sma_stance_20_50: 'moving-average trend', consensus_sma_tsmom: 'both trend rules agree', trend_50_200_range_10_30: '50/200 trend, 10/30 range' };
   const NEAR = 15; // Reason: display only; a position inside 15% of liquidation is drawn amber.
   let account = 'perps', lastAccount = null;
@@ -70,38 +71,43 @@
       note: 'Simulated money; it cannot place a real order. Account value is marked at the last completed candle; gain or loss per position uses the latest Kraken price, before closing fees and borrow. The liquidation price is the one recorded when the position opened. Results are not a forecast; profit is not guaranteed.',
     };
   }
-  function spotModel() {
-    const all = (D.status?.sessions || []).filter((s) => !s.error);
-    const s = all.find((x) => x.environment === 'live') || all[0];
-    if (!s) return { error: D.errors.status || 'No spot session has run on this server yet. On the server: docker compose up -d paper' };
-    const live = s.environment === 'live', gate = D.status.live_gate;
-    const positions = s.positions.map((p) => {
-      const now = priceOf(p.instrument);
-      return { coin: String(p.instrument).split(/[-/]/)[0], side: 'long', lev: null, qty: p.quantity, entry: p.entry, now, stop: p.stop,
-        size: now == null ? null : now * p.quantity, pnl: now == null ? null : (now - p.entry) * p.quantity, ret: now == null ? null : (now / p.entry - 1) * 100,
-        room: now && p.stop ? (now - p.stop) / now * 100 : null, opened: p.opened_at };
+  // Moonbot, the meme coin paper bot (ADR-067): read from its own files (ADR-068).
+  const REASONS = { stop: 'stop', rug: 'rug: written off', time_stop: 'time stop', ladder_done: 'all take-profits done', smart_sold: 'smart wallets sold' };
+  const shortAddr = (a) => (a ? `${String(a).slice(0, 4)}…${String(a).slice(-4)}` : '?');
+  const memeName = (r) => (r.name ? r.name.replace(/\s*\/\s*SOL$/i, '') : shortAddr(r.token));
+  function moonModel() {
+    const a = D.moon;
+    if (!a) return { error: D.errors.moon || 'Loading…' };
+    if (!a.running) return { error: 'Moonbot, the meme coin paper bot, has not started on this server yet. It starts once its remaining risk values are approved (configs/meme/moonbot.yaml) and its service is running.' };
+    const equity = num(a.equity_usd), start = num(a.start_equity_usd);
+    const positions = (a.positions || []).map((p) => {
+      const entry = num(p.entry_price), now = num(p.price_now), stop = num(p.stop_price);
+      return { coin: memeName(p), token: p.token, pool: p.pool, side: 'long', lev: null, meme: true, d: 8, entry, now, stop,
+        cost: num(p.cost_usd), size: num(p.worth_usd), pnl: num(p.pnl_usd), ret: entry && now ? (now / entry - 1) * 100 : null,
+        room: now && stop ? (now - stop) / now * 100 : null, tps: p.tps_hit ?? 0, opened: p.opened_at, wallets: p.wallets };
     });
-    const trades = [...s.trades].reverse().map((t) => ({ coin: String(t.instrument).split(/[-/]/)[0], side: 'long', lev: null, entry: t.entry, exit: t.exit,
-      opened: t.opened_at, closed: t.closed_at, pnl: t.pnl_usd, liquidated: false, reason: null }));
-    const health = [['Checks run', String(s.cycles)], ['Last check', s.last_cycle_utc ? `${span(Date.now() - Date.parse(s.last_cycle_utc))} ago` : '—'],
-      ['Last candle', when(s.last_bar)], ['Loss breaker', s.breaker_open ? 'OPEN: paused' : 'closed (normal)'], ['Missed data cycles', String(s.stale_cycles)]];
-    if (!live && gate?.min_paper_cycles) health.push(['Road to live', `${Math.min(s.cycles, gate.min_paper_cycles)} of ${gate.min_paper_cycles} paper cycles`]);
-    const today = s.day_start_usd == null ? null : s.equity_usd - s.day_start_usd;
+    const trades = (a.trades || []).map((t) => ({ coin: memeName(t), side: 'long', lev: null, d: 8, entry: null, exit: null,
+      opened: t.opened_at, closed: t.closed_at, pnl: num(t.pnl_usd), liquidated: false, rug: t.reason === 'rug', reason: REASONS[t.reason] || t.reason }));
+    const points = (a.equity || []).map((e) => ({ t: Date.parse(e.at_utc), v: num(e.equity_usd) })).filter((p) => p.v != null && !Number.isNaN(p.t));
+    if (equity != null && points.length) points.push({ t: Date.parse(a.updated_utc) || Date.now(), v: equity });
+    const dayAgo = Date.now() - 86400000, today = trades.filter((t) => Date.parse(t.closed) >= dayAgo).reduce((x, t) => x + (t.pnl || 0), 0);
     return {
-      kind: 'spot', key: 'spot', color: '--s4', equity: s.equity_usd, start: null, points: [], positions, trades, cash: s.cash_usd,
-      watch: Object.entries(s.watch || {}).map(([k, v]) => [String(k).split(/[-/]/)[0], v]), strategy: s.strategy,
-      title: `Account value · ${live ? 'live' : 'paper money'}`, today, inUse: s.equity_usd - s.cash_usd, barNote: '',
-      tiles: [['Today', signed(today), tone(today), 'since the day started'], ['Cash', usd(s.cash_usd), '', 'not in a position'], ['Highest value', usd(s.high_water_usd), '', 'so far'],
-        ...winTiles(trades), ['Fees paid', usd(s.fees_usd), '', 'so far']],
-      health,
-      note: 'Account value is cash plus open positions at the price of the last completed 4-hour candle. Gain or loss per position uses the latest Kraken price and is before selling fees. Results are not a forecast; profit is not guaranteed.',
+      kind: 'meme', key: 'moon', color: '--s4', equity, start, points, positions, trades, cash: num(a.cash_usd), since: a.started_at,
+      title: 'Account value · paper money', today, inUse: positions.reduce((x, p) => x + (p.cost || 0), 0),
+      barNote: 'One point per closed trade.',
+      tiles: [['Return since start', start ? pct((equity / start - 1) * 100, 2) : '—', tone(equity - start), start ? `${usd(start, 0)} to start` : ''],
+        ['Last 24 hours', signed(today), tone(today), 'closed trades'], ['Cash', usd(num(a.cash_usd)), '', 'not in a coin'],
+        ...winTiles(trades), ['Wallets learned', `${a.smart_wallets ?? 0} · ${a.scam_wallets ?? 0}`, '', 'smart · scam']],
+      health: [['Last update', a.updated_utc ? `${span(Date.now() - Date.parse(a.updated_utc))} ago` : '—'], ['Run started', when(a.started_at)],
+        ['Closed trades', String(a.closed_trades ?? 0)], ['Coins skipped', String(a.skipped ?? 0)]],
+      note: 'Simulated money on Solana meme coins; it holds no wallet and cannot place a real order. Gains on open coins use the recorder’s latest price, before selling costs. A rug writes the rest of a position off at zero. Results are not a forecast; profit is not guaranteed.',
     };
   }
   // Every account in one view (owner, 2026-11-16): positions grouped by account, trades merged.
-  const NAMES = { perps: 'Leverage · paper', degen: 'Degen · paper', spotperps: 'Spot-perps · paper', spot: 'Spot' };
-  const COLORS = { perps: '--s1', degen: '--s2', spotperps: '--s3', spot: '--s4' };
+  const NAMES = { perps: 'Leverage · paper', degen: 'Degen · paper', spotperps: 'Spot-perps · paper', moon: 'Moonbot · meme paper' };
+  const COLORS = { perps: '--s1', degen: '--s2', spotperps: '--s3', moon: '--s4' };
   function allModel() {
-    const parts = Object.keys(NAMES).map((k) => ({ k, name: NAMES[k], color: COLORS[k], m: k in PERPS ? perpsModel(k) : spotModel() }));
+    const parts = Object.keys(NAMES).map((k) => ({ k, name: NAMES[k], color: COLORS[k], m: k in PERPS ? perpsModel(k) : moonModel() }));
     const ok = parts.filter((x) => !x.m.error);
     const tag = (k, rows) => rows.map((r) => ({ ...r, acct: NAMES[k] }));
     const sum = (f) => ok.reduce((a, x) => a + (f(x.m) ?? 0), 0);
@@ -117,23 +123,24 @@
         ['Open positions', String(ok.reduce((a, x) => a + x.m.positions.length, 0)), '', 'across accounts'], ...winTiles(trades),
         ['Fills banked', signed(ok.reduce((a, x) => a + (x.m.fills || []).reduce((b, f) => b + (num(f.net_usd) || 0), 0), 0)), '', 'partial take-profits']],
       health: parts.map((x) => [NAMES[x.k], x.m.error ? 'not running' : `${x.m.positions.length} open · ${x.m.trades.length} closed`]),
-      note: 'Every account added together: the three leverage accounts are simulated money; Spot is the spot session (paper until live is approved). Each account keeps its own limits. Results are not a forecast; profit is not guaranteed.',
+      note: 'Every account added together, all simulated money: the three leverage accounts and Moonbot, the meme coin bot. Each account keeps its own limits. Results are not a forecast; profit is not guaranteed.',
     };
   }
   const newest = (rows) => rows.sort((a, b) => (Date.parse(b.at_utc) || 0) - (Date.parse(a.at_utc) || 0));
-  const model = () => (account === 'all' ? allModel() : account in PERPS ? perpsModel(account) : spotModel());
+  const model = () => (account === 'all' ? allModel() : account in PERPS ? perpsModel(account) : moonModel());
 
   // ---- Positions ----
   function positionSheet(p) {
     const head = el('div', 'row'), left = el('div', 'row');
     left.append(el('span', 'coin', p.coin), el('span', `tag ${p.side}`, `${p.side === 'short' ? '▼ short' : '▲ long'}${p.lev ? ` · ${p.lev.toFixed(1)}x` : ''}`));
     head.append(left, el('span', `num ${tone(p.pnl)}`, signed(p.pnl)));
-    const d = digits(p.coin), kv = el('div', 'kv');
+    const d = p.d ?? digits(p.coin), kv = el('div', 'kv');
     const rows = p.lev != null
       ? [['Position size', usd(p.size)], ['Your money in it', usd(p.coll)], ['Entry price', usd(p.entry, d)], ['Price now', usd(p.now, d)],
         ['Move since entry', pct(p.ret, 2)], ['Stop', stopText(p, d)], ['Take-profits hit', p.tps == null ? '—' : String(p.tps)], ['Liquidation price', usd(p.liq, d)], ['Distance to liquidation', p.dist == null ? '—' : `${p.dist.toFixed(1)}%`], ['Opened', `${when(p.opened)}${p.opened ? ` · ${span(Date.now() - Date.parse(p.opened))} ago` : ''}`]]
-      : [['Amount', String(p.qty)], ['Worth now', usd(p.size)], ['Bought at', usd(p.entry, d)], ['Price now', usd(p.now, d)],
-        ['Stop price', usd(p.stop, d)], ['Distance to stop', p.room == null ? '—' : `${p.room.toFixed(1)}%`]];
+      : [['Money in', usd(p.cost)], ['Worth now', usd(p.size)], ['Bought at', usd(p.entry, d)], ['Price now', usd(p.now, d)],
+        ['Stop price', usd(p.stop, d)], ['Distance to stop', p.room == null ? '—' : `${p.room.toFixed(1)}%`], ['Take-profits hit', String(p.tps ?? 0)],
+        ['Smart wallets that bought', String(p.wallets ?? '—')], ['Opened', `${when(p.opened)}${p.opened ? ` · ${span(Date.now() - Date.parse(p.opened))} ago` : ''}`]];
     rows.forEach(([k, v]) => kv.append(stat(k, v)));
     const nodes = [head, kv];
     if (p.acct) nodes.splice(1, 0, el('span', 'muted', p.acct));
@@ -169,7 +176,7 @@
         box.append(positionCards(list));
       });
     }
-    box.append(el('p', 'note', 'Tap a position for all its details. The bar fills as the price gets closer to liquidation, and turns amber inside 15%.'));
+    box.append(el('p', 'note', `Tap a position for all its details. The bar fills as the price gets closer to ${m.kind === 'meme' ? 'its stop' : 'liquidation'}, and turns amber inside 15%.`));
   }
   // Reason: spot-perps computes its stop every candle (ADR-044), so it stores none to show.
   const stopText = (p, d) => (p.stop != null ? `${usd(p.stop, d)}${p.stopDist == null ? '' : ` · ${p.stopDist.toFixed(1)}% away`}` : p.perBar ? 'set each candle' : '—');
@@ -177,7 +184,7 @@
     const t = el('table', 't'), head = el('tr'), body = el('tbody');
     [['Coin', ''], ['Side', ''], ['Size', 'n'], ['Entry', 'n'], ['Now', 'n'], ['Stop', 'n'], ['Move', 'n'], ['Gain / loss', 'n'], ['To liquidation', 'n']].forEach(([h, c]) => head.append(el('th', c, h)));
     rows.forEach((p) => {
-      const tr = el('tr'), d = digits(p.coin), room = p.lev != null ? p.dist : p.room;
+      const tr = el('tr'), d = p.d ?? digits(p.coin), room = p.lev != null ? p.dist : p.room;
       [[p.coin + (p.acct ? ` · ${p.acct}` : ''), ''], [`${p.side}${p.lev ? ` ${p.lev.toFixed(1)}x` : ''}`, p.side === 'short' ? 'bad' : 'ok'], [usd(p.size, 0), 'n'], [usd(p.entry, d), 'n'],
         [usd(p.now, d), 'n'], [p.lev != null ? stopText(p, d) : usd(p.stop, d), 'n'], [pct(p.ret, 2), `n ${tone(p.ret)}`], [signed(p.pnl), `n ${tone(p.pnl)}`], [room == null ? '—' : `${room.toFixed(1)}%`, `n ${p.lev != null && room < NEAR ? 'warn' : ''}`]]
         .forEach(([v, c]) => tr.append(el('td', c, v)));
@@ -197,17 +204,17 @@
   function positionCards(list) {
     const cards = el('div', 'cards');
     list.forEach((p) => {
-      const b = el('button', 'card'), head = el('span', 'row'), left = el('span', 'row'), d = digits(p.coin);
+      const b = el('button', 'card'), head = el('span', 'row'), left = el('span', 'row'), d = p.d ?? digits(p.coin);
       left.append(el('span', 'coin', p.coin), el('span', `tag ${p.side}`, `${p.side === 'short' ? '▼ short' : '▲ long'}${p.lev ? ` · ${p.lev.toFixed(1)}x` : ''}`));
       const right = el('span'); right.style.textAlign = 'right';
       right.append(el('div', `num ${tone(p.pnl)}`, signed(p.pnl)), el('div', `num ${tone(p.ret)}`, pct(p.ret, 2)));
       right.lastChild.style.fontSize = '12px';
       head.append(left, right);
-      b.append(head, el('span', 'muted', p.lev != null ? `${usd(p.size, 0)} position on ${usd(p.coll)} of your money` : `${p.qty} bought at ${usd(p.entry, d)} · worth ${usd(p.size)}`));
+      b.append(head, el('span', 'muted', p.lev != null ? `${usd(p.size, 0)} position on ${usd(p.coll)} of your money` : `${usd(p.cost)} in · worth ${usd(p.size)} now`));
       // Reason: the owner wants the details on the card itself, not only behind a tap.
       const detail = p.lev != null
         ? [`Entry ${usd(p.entry, d)} → now ${usd(p.now, d)}`, `Stop ${stopText(p, d)}${p.tps ? ` · ${p.tps} take-profit${p.tps === 1 ? '' : 's'} hit` : ''}`, `Liquidation ${usd(p.liq, d)}${p.opened ? ` · opened ${when(p.opened)}` : ''}`]
-        : [`Now ${usd(p.now, d)} · stop ${usd(p.stop, d)}`];
+        : [`Bought ${usd(p.entry, d)} → now ${usd(p.now, d)}`, `Stop ${usd(p.stop, d)}${p.tps ? ` · ${p.tps} take-profit${p.tps === 1 ? '' : 's'} hit` : ''}${p.opened ? ` · opened ${when(p.opened)}` : ''}`];
       detail.forEach((line) => b.append(el('span', 'muted', line)));
       const room = p.lev != null ? p.dist : p.room, word = p.lev != null ? 'to liquidation' : 'above its stop';
       if (room != null) {
@@ -244,7 +251,7 @@
     const tiles = el('div', 'tiles');
     [['Win rate', known.length ? `${Math.round(wins.length / known.length * 100)}%` : '—', '', `${wins.length} won · ${losses.length} lost`], ['Net result', signed(net), tone(net), 'after fees'],
       ['Average win', signed(avg(wins)), 'ok', ''], ['Average loss', signed(avg(losses)), 'bad', ''],
-      ['Best', best ? signed(best.pnl) : '—', 'ok', best ? `${best.coin} ${best.side}` : ''], ['Liquidated', String(rows.filter((t) => t.liquidated).length), rows.some((t) => t.liquidated) ? 'warn' : '', worst ? `worst ${signed(worst.pnl)} ${worst.coin}` : '']]
+      ['Best', best ? signed(best.pnl) : '—', 'ok', best ? `${best.coin} ${best.side}` : ''], [m.kind === 'meme' ? 'Rugs' : 'Liquidated', String(rows.filter((t) => t.liquidated || t.rug).length), rows.some((t) => t.liquidated || t.rug) ? 'warn' : '', worst ? `worst ${signed(worst.pnl)} ${worst.coin}` : '']]
       .forEach(([k, v, c, s]) => tiles.append(tile(k, v, c, s)));
     box.append(tiles);
     const chrono = known.filter((t) => t.closed).slice().sort((a, b) => Date.parse(a.closed) - Date.parse(b.closed));
@@ -265,12 +272,12 @@
       const r = el('div', 'item'), left = el('span'), top = el('span');
       top.append(el('b', null, `${t.coin} `), el('span', `tag ${t.side}`, `${t.side}${t.lev ? ` · ${t.lev.toFixed(1)}x` : ''}`));
       const held = t.opened && t.closed ? ` after ${span(Date.parse(t.closed) - Date.parse(t.opened))}` : '';
-      const d = digits(t.coin), path = t.entry != null && t.exit != null ? ` · ${usd(t.entry, d)} → ${usd(t.exit, d)}` : '';
-      left.append(top, el('span', `sub${t.liquidated ? ' warn' : ''}`, `${t.acct ? `${t.acct} · ` : ''}${new Date(t.closed).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${t.liquidated ? 'liquidated' : (t.reason || 'closed').toLowerCase().replace(/_/g, ' ')}${held}${path}`));
+      const d = t.d ?? digits(t.coin), path = t.entry != null && t.exit != null ? ` · ${usd(t.entry, d)} → ${usd(t.exit, d)}` : '';
+      left.append(top, el('span', `sub${t.liquidated || t.rug ? ' warn' : ''}`, `${t.acct ? `${t.acct} · ` : ''}${new Date(t.closed).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${t.liquidated ? 'liquidated' : (t.reason || 'closed').toLowerCase().replace(/_/g, ' ')}${held}${path}`));
       r.append(left, el('span', `num ${tone(t.pnl)}`, signed(t.pnl)));
       list.append(r);
     });
-    box.append(card(rows.length ? list : el('p', 'empty', 'No trades match these filters.')), el('p', 'note', `Dollars won or lost are after fees${m.kind === 'spot' ? '' : ' and borrow; a liquidation loses the whole collateral'}. Past results are not a forecast.`));
+    box.append(card(rows.length ? list : el('p', 'empty', 'No trades match these filters.')), el('p', 'note', `Dollars won or lost are after fees${m.kind === 'meme' ? '; a rug loses what was left in the coin' : m.kind === 'all' ? '' : ' and borrow; a liquidation loses the whole collateral'}. Past results are not a forecast.`));
   }
 
   // ---- AI (ADR-059 calls, ADR-060 grades, ADR-061 panel) ----
@@ -296,7 +303,7 @@
   function drawAi(m) {
     const box = $('ai'); box.replaceChildren();
     if (m.error) { box.append(card(el('p', 'empty', m.error))); return; }
-    if (m.kind === 'spot') { box.append(card(el('p', 'empty', 'The AI step runs on the leverage paper accounts. Pick one of them, or All.'))); return; }
+    if (m.kind === 'meme') { box.append(card(el('p', 'empty', 'Moonbot follows smart wallets and safety checks, not the AI step. The AI step runs on the leverage paper accounts: pick one of them, or All.'))); return; }
     const s = m.aiSummary || {}, graded = (s.right || 0) + (s.wrong || 0), banked = m.fills.reduce((a, f) => a + (num(f.net_usd) || 0), 0);
     box.append(heading(`${s.asked || 0} AI call${s.asked === 1 ? '' : 's'}`, m.fills.length ? el('span', `num ${tone(banked)}`, `${arrow(banked)}${signed(banked)} banked in partial take-profits`) : null));
     const tiles = el('div', 'tiles');
@@ -351,9 +358,9 @@
   async function refresh() {
     document.body.classList.add('fetching');
     // Reason: /api/top10-prices still quotes the coins beyond BTC/ETH/SOL (XRP, DOGE, ...).
-    const [status, watch, paper, degen, spotperps, quotes] = await Promise.allSettled([get('/api/status'), get('/api/watch'), get('/api/perps-paper'), get('/api/perps-degen'), get('/api/perps-spot-perps'), get('/api/top10-prices')]);
+    const [status, watch, paper, degen, spotperps, quotes, moon] = await Promise.allSettled([get('/api/status'), get('/api/watch'), get('/api/perps-paper'), get('/api/perps-degen'), get('/api/perps-spot-perps'), get('/api/top10-prices'), get('/api/moonbot')]);
     const keep = (r, k, label) => { D[k] = r.status === 'fulfilled' ? r.value : null; D.errors[k] = r.status === 'rejected' ? `${label} unavailable: ${r.reason.message}` : null; };
-    keep(spotperps, 'spotperps', 'Spot-perps paper account'); keep(paper, 'paper', 'Leverage paper account'); keep(degen, 'degen', 'Degen paper account');
+    keep(spotperps, 'spotperps', 'Spot-perps paper account'); keep(moon, 'moon', 'Moonbot'); keep(paper, 'paper', 'Leverage paper account'); keep(degen, 'degen', 'Degen paper account');
     // Reason: keep the last prices if this refresh failed, so positions keep a gain/loss.
     if (quotes.status === 'fulfilled') D.quotes = { ...D.quotes, ...quotes.value };
     D.status = status.status === 'fulfilled' ? status.value : null;
@@ -361,7 +368,7 @@
     if (watch.status === 'fulfilled') D.watch = watch.value;
     D.errors.watch = watch.status === 'rejected' ? `Prices unavailable: ${watch.reason.message}` : null;
     document.body.classList.remove('fetching', 'loading');
-    if ([paper, degen, spotperps, status].some((r) => r.status === 'fulfilled')) lastOk = Date.now();
+    if ([paper, degen, spotperps, moon, status].some((r) => r.status === 'fulfilled')) lastOk = Date.now();
     const all = render();
     window.Markets?.update(D.watch, D.errors.watch);
     // A toast for each trade that closed since the last refresh (none on the first load).

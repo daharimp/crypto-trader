@@ -1,4 +1,4 @@
-# ADR-067: Dashboard redesign: sidebar, interactive charts, meme radar
+# ADR-068: Dashboard redesign: sidebar, interactive charts, meme radar
 
 - Status: accepted (display only; paper)
 - Date: 2026-12-15
@@ -52,3 +52,22 @@ Server additions are read-only and change no trading or risk logic:
   the ADR-030 safety test now checks them too.
 - The dashboard container already mounts `data/` read-only, so no deploy change is needed.
 - Nothing on the page can trade, change a setting or reach another host.
+
+## Addendum (2026-12-15): spot leaves the page, Moonbot joins
+
+The owner asked to "get rid of spot" (the purple account) and to see the meme trader. So:
+
+- The spot account is no longer listed or added into "All". The spot session's files and
+  `/api/status` are untouched; only the page stops showing it.
+- `GET /api/moonbot` (`trader.ui.moonbot.moonbot_payload`) reads Moonbot's
+  `state/moonbot-summary.json` and `logs/moonbot-events.jsonl` (ADR-067), read-only, and
+  shapes them like the other accounts: value, the approved starting balance from
+  `configs/meme/moonbot.yaml` (None while TBD), a value line with one point per closed
+  trade of this run, open coins with stop, take-profits hit and an estimated gain at the
+  meme recorder's latest price (`MemeFeed.lookup`), and closed trades. A rug is shown as
+  "rug: written off". Before Moonbot's first run the route answers `{"running": false}`
+  and the page says it has not started and why.
+- Moonbot takes series slot 4, now gold (#f2a600 light, #d28e05 dark); slots 1 to 4 passed
+  the dataviz palette validator in both modes (light contrast WARN: every series is also
+  named in text).
+- Renumbered from ADR-067, which Moonbot's own ADR took first.

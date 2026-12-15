@@ -55,13 +55,14 @@ STATIC = {
 
 CACHE_SECONDS = 60
 # Paper perps account routes -> the Sources reader for each (ADR-038, ADR-051), plus the meme
-# recorder summary (ADR-067); each answers {"running": false} until its source has run.
+# recorder summary (ADR-068); each answers {"running": false} until its source has run.
 ACCOUNT_ROUTES = {
     "/api/perps-paper": "perps_paper",
     "/api/perps-degen": "perps_degen",
     "/api/perps-top10": "perps_top10",
     "/api/perps-spot-perps": "perps_spot_perps",
     "/api/meme-recorder": "meme",
+    "/api/moonbot": "moonbot",
 }
 # Reason: a client (or the Tailscale proxy) that opens a connection and never finishes its
 # request would otherwise hold a server thread forever; enough of those and the page hangs.
@@ -83,6 +84,7 @@ class Sources:
         top10_markets: Callable[[], list[str]] = list,
         perps_spot_perps: Callable[[], dict[str, Any] | None] = lambda: None,
         meme: Callable[[], dict[str, Any] | None] = lambda: None,
+        moonbot: Callable[[], dict[str, Any] | None] = lambda: None,
     ) -> None:
         """
         Store the readers.
@@ -98,7 +100,8 @@ class Sources:
             perps_top10 (Callable): The same for the ten-coin hourly account (ADR-051).
             top10_markets (Callable): The ten-coin account's markets, for its prices.
             perps_spot_perps (Callable): The same for the spot-perps account (ADR-044).
-            meme (Callable): The meme recorder summary (ADR-067), or None when it never ran.
+            meme (Callable): The meme recorder summary (ADR-068), or None when it never ran.
+            moonbot (Callable): The Moonbot paper account (ADR-067, ADR-068), or None.
         """
         self.status, self.fetch, self.perps_params, self.prices = (
             status,
@@ -112,6 +115,7 @@ class Sources:
         self.top10_markets = top10_markets
         self.perps_spot_perps = perps_spot_perps
         self.meme = meme
+        self.moonbot = moonbot
         self._cache: dict[tuple[str, str], tuple[float, list[list[float]]]] = {}
         self._locks: dict[tuple[str, str], threading.Lock] = {}
         self._locks_guard = threading.Lock()

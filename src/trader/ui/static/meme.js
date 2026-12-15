@@ -1,4 +1,4 @@
-/* Trader Desk meme radar (ADR-068): what the meme coin recorder (ADR-066) is collecting on
+/* Trader Desk meme radar (ADR-067): what the meme coin recorder (ADR-066) is collecting on
    Solana. The recorder only records; nothing here or there trades. Read-only: GET /api. */
 (() => {
   'use strict';

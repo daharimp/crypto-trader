@@ -66,7 +66,7 @@ def _paper_account(account: str) -> dict[str, Any] | None:
     out = with_history(read_status(state), events)
     if out is None:
         return None
-    # Reason: the per-bar equity log (ADR-041) draws the value chart bar by bar (ADR-068).
+    # Reason: the per-bar equity log (ADR-041) draws the value chart bar by bar (ADR-067).
     stops = position_stops(state)
     out = {
         **out,
@@ -104,7 +104,7 @@ def serve_cmd(
     feed = MemeFeed(data_root() / "state" / "meme-recorder.json", data_root() / "meme" / "recorder")
 
     def _moonbot() -> dict[str, Any] | None:
-        # Reason: Moonbot's own files (ADR-067); coin names and prices from the recorder's.
+        # Reason: Moonbot's own files (ADR-069); coin names and prices from the recorder's.
         names, prices = feed.lookup()
         return moonbot_payload(
             data_root() / "state" / "moonbot-summary.json",
@@ -126,7 +126,7 @@ def serve_cmd(
         lambda: _paper_account("top10"),
         _top10_markets,
         perps_spot_perps=lambda: _paper_account("spot-perps"),
-        # Reason: the recorder's own files (ADR-066), read only (ADR-068).
+        # Reason: the recorder's own files (ADR-066), read only (ADR-067).
         meme=feed.payload,
         moonbot=_moonbot,
     )

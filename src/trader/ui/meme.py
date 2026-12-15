@@ -1,4 +1,4 @@
-"""Meme recorder panel for the dashboard (ADR-068): reads what the recorder saved, never more.
+"""Meme recorder panel for the dashboard (ADR-067): reads what the recorder saved, never more.
 
 The recorder (ADR-066) keeps its working state in ``data/state/meme-recorder.json`` and its
 events in ``data/meme/recorder/<YYYY-MM-DD>.jsonl``. This module reads both, read-only, and

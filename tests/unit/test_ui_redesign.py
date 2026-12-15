@@ -1,4 +1,4 @@
-"""Redesigned dashboard (ADR-068): meme recorder panel, bar-by-bar equity, position stops."""
+"""Redesigned dashboard (ADR-067): meme recorder panel, bar-by-bar equity, position stops."""
 
 from __future__ import annotations
 
@@ -203,7 +203,7 @@ def test_meme_route_and_new_scripts_served(served: Any) -> None:
             assert r.headers["Content-Type"].startswith("text/javascript") and r.read()
     page = (STATIC / "index.html").read_text()
     assert 'data-page="meme"' in page and 'id="meme"' in page and "/meme.js" in page
-    # The leverage accounts, Moonbot and All; spot left at the owner's request (ADR-068).
+    # The leverage accounts, Moonbot and All; spot left at the owner's request (ADR-067).
     for v in ("perps", "degen", "spotperps", "moon", "all"):
         assert f'data-v="{v}"' in page
     assert 'data-v="spot"' not in page

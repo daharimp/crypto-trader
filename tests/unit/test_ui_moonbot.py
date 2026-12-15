@@ -1,4 +1,4 @@
-"""Moonbot account on the dashboard (ADR-068): read-only view of the meme paper bot's files."""
+"""Moonbot account on the dashboard (ADR-067): read-only view of the meme paper bot's files."""
 
 from __future__ import annotations
 

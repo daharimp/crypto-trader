@@ -55,7 +55,7 @@ STATIC = {
 
 CACHE_SECONDS = 60
 # Paper perps account routes -> the Sources reader for each (ADR-038, ADR-051), plus the meme
-# recorder summary (ADR-068); each answers {"running": false} until its source has run.
+# recorder summary (ADR-067); each answers {"running": false} until its source has run.
 ACCOUNT_ROUTES = {
     "/api/perps-paper": "perps_paper",
     "/api/perps-degen": "perps_degen",
@@ -100,8 +100,8 @@ class Sources:
             perps_top10 (Callable): The same for the ten-coin hourly account (ADR-051).
             top10_markets (Callable): The ten-coin account's markets, for its prices.
             perps_spot_perps (Callable): The same for the spot-perps account (ADR-044).
-            meme (Callable): The meme recorder summary (ADR-068), or None when it never ran.
-            moonbot (Callable): The Moonbot paper account (ADR-067, ADR-068), or None.
+            meme (Callable): The meme recorder summary (ADR-067), or None when it never ran.
+            moonbot (Callable): The Moonbot paper account (ADR-069, ADR-067), or None.
         """
         self.status, self.fetch, self.perps_params, self.prices = (
             status,

@@ -1,4 +1,4 @@
-/* Trader Desk (ADR-037, redesigned in ADR-068). Colours, type and radii build on the
+/* Trader Desk (ADR-037, redesigned in ADR-067). Colours, type and radii build on the
    crypto-trader design system (docs/profile-builder/template.html). Fonts are bundled:
    nothing loads from another host. */
 @font-face { font-family: "Bricolage Grotesque"; src: url("/fonts/bricolage-grotesque-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
@@ -13,7 +13,7 @@
      this one is at least 3:1 on both --bg and --surface. */
   --edge: #7d8a85;
   /* Account identity colours: the dataviz reference categorical slots 1, 2, 3 and 4, checked
-     with its validator on these surfaces (ADR-068). Text never wears them. */
+     with its validator on these surfaces (ADR-067). Text never wears them. */
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
   --shadow: 0 1px 2px rgb(16 24 22 / 0.06), 0 8px 24px -12px rgb(16 24 22 / 0.18);
   --shadow-lift: 0 2px 4px rgb(16 24 22 / 0.08), 0 16px 36px -14px rgb(16 24 22 / 0.28);

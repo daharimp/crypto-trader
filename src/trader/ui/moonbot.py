@@ -1,6 +1,6 @@
-"""Moonbot account for the dashboard (ADR-068): reads what the meme paper bot saved, never more.
+"""Moonbot account for the dashboard (ADR-067): reads what the meme paper bot saved, never more.
 
-Moonbot (ADR-067) writes its totals to ``state/moonbot-summary.json`` and its journal to
+Moonbot (ADR-069) writes its totals to ``state/moonbot-summary.json`` and its journal to
 ``logs/moonbot-events.jsonl``. This module reads both, read-only, and shapes them like the
 other paper accounts: value, starting amount, a value line from closed trades, open positions
 with their stop and an estimated gain at the recorder's latest price, and closed trades.

@@ -1,4 +1,4 @@
-/* Trader Desk overview (ADR-068): the account value chart, headline tiles, exposure, the
+/* Trader Desk overview (ADR-067): the account value chart, headline tiles, exposure, the
    activity feed, the every-account comparison, and the account list in the sidebar. Drawn
    from the models views.js builds; this file makes no request of its own. */
 (() => {

@@ -1,8 +1,8 @@
-/* Trader Desk account views (ADR-037, ADR-068): the data model of every account, and the
+/* Trader Desk account views (ADR-037, ADR-067): the data model of every account, and the
    Positions, Trades and AI sections, for the leverage paper accounts (main and degen,
-   ADR-038; spot-perps, ADR-044) and Moonbot, the meme coin paper bot (ADR-067). The top-10
+   ADR-038; spot-perps, ADR-044) and Moonbot, the meme coin paper bot (ADR-069). The top-10
    account was retired (ADR-063); the spot account left the page at the owner's request
-   (ADR-068). Read-only: every request is a GET to /api. */
+   (ADR-067). Read-only: every request is a GET to /api. */
 (() => {
   'use strict';
   const { $, el, css, usd, signed, pct, arrow, tone, digits, span, when, stat, tile, meter, get, openSheet, timeChart, dropChart } = Desk;
@@ -71,7 +71,7 @@
       note: 'Simulated money; it cannot place a real order. Account value is marked at the last completed candle; gain or loss per position uses the latest Kraken price, before closing fees and borrow. The liquidation price is the one recorded when the position opened. Results are not a forecast; profit is not guaranteed.',
     };
   }
-  // Moonbot, the meme coin paper bot (ADR-067): read from its own files (ADR-068).
+  // Moonbot, the meme coin paper bot (ADR-069): read from its own files (ADR-067).
   const REASONS = { stop: 'stop', rug: 'rug: written off', time_stop: 'time stop', ladder_done: 'all take-profits done', smart_sold: 'smart wallets sold' };
   const shortAddr = (a) => (a ? `${String(a).slice(0, 4)}…${String(a).slice(-4)}` : '?');
   const memeName = (r) => (r.name ? r.name.replace(/\s*\/\s*SOL$/i, '') : shortAddr(r.token));

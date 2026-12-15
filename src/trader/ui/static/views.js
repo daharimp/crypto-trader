@@ -1,37 +1,36 @@
-/* Trader Desk account views (ADR-037): Overview, Positions, Trades and AI for the leverage
-   paper accounts (main and degen, ADR-038; spot-perps, ADR-044) and the spot account. The
-   top-10 account was retired (ADR-063). Read-only: every request is a GET to /api. */
+/* Trader Desk account views (ADR-037, ADR-067): the data model of every account, and the
+   Positions, Trades and AI sections, for the leverage paper accounts (main and degen,
+   ADR-038; spot-perps, ADR-044) and the spot account. The top-10 account was retired
+   (ADR-063). Read-only: every request is a GET to /api. */
 (() => {
   'use strict';
-  const { $, el, svg, usd, signed, pct, arrow, tone, digits, span, when, stat, meter, get, openSheet } = Desk;
+  const { $, el, css, usd, signed, pct, arrow, tone, digits, span, when, stat, tile, meter, get, openSheet, timeChart, dropChart } = Desk;
   const D = { status: null, watch: [], quotes: {}, paper: null, degen: null, spotperps: null, errors: {} };
-  const SIGNALS = { tsmom_30d: '1-month trend', sma_stance_20_50: 'moving-average trend', consensus_sma_tsmom: 'both trend rules agree' };
+  const SIGNALS = { tsmom_30d: '1-month trend', sma_stance_20_50: 'moving-average trend', consensus_sma_tsmom: 'both trend rules agree', trend_50_200_range_10_30: '50/200 trend, 10/30 range' };
   const NEAR = 15; // Reason: display only; a position inside 15% of liquidation is drawn amber.
-  let account = 'perps';
+  let account = 'perps', lastAccount = null;
+  const ui = { posSort: 'pnl', posSide: 'all', posView: 'cards', trWho: 'all', trCoin: 'all', aiAction: 'all' };
   const num = (x) => (x == null || x === '' || Number.isNaN(Number(x)) ? null : Number(x));
-  // Reason: the watchlist covers the chart coins; the ten-coin account's other coins come from
-  // /api/top10-prices (ADR-055).
+  // Reason: the watchlist covers the chart coins; the other coins come from /api/top10-prices.
   const priceOf = (instrument) => { const c = String(instrument).split(/[-/]/)[0]; return D.watch.find((w) => w.market === c)?.price ?? D.quotes[c] ?? null; };
   const card = (...kids) => { const c = el('section', 'card'); c.append(...kids); return c; };
   const heading = (text, right) => { const r = el('div', 'row'); r.append(el('h2', 'label', text)); if (right) r.append(right); return r; };
-
-  // ---- one shape for both accounts ----
-  // Reason: the degen account (ADR-038) has the same shape as the main leverage account.
-  const PERPS = {
-    perps: { key: 'paper', name: 'leverage paper account', service: 'perps' },
-    degen: { key: 'degen', name: 'degen paper account', service: 'perps-degen' },
-    spotperps: { key: 'spotperps', name: 'spot-perps paper account', service: 'perps-spot-perps' },
+  const chipGroup = (label, opts, value, onPick) => {
+    const g = el('div', 'chips'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', label);
+    opts.forEach(([v, name]) => { const b = el('button', null, name); b.setAttribute('aria-pressed', String(v === value)); b.addEventListener('click', () => { onPick(v); render(); }); g.append(b); });
+    return g;
   };
-  function settingsRows(st) {
-    if (!st) return [];
-    const off = (v, f) => (v == null ? 'off' : f(v));
-    // Reason: with a size range (ADR-054) collateral_pct is the largest size, so show both ends.
-    const coll = st.min_collateral_pct == null ? `${st.collateral_pct}%` : `${st.min_collateral_pct}–${st.collateral_pct}%`;
-    return [['Collateral per trade', `${coll} of the account`],
-      ['Liquidation buffer', off(st.buffer_daily_moves, (v) => `${v} typical daily moves`)],
-      ['Stop', off(st.stop_pct_of_collateral, (v) => `at ${v}% of collateral lost`)],
-      ['Bad-day stop', `after a ${st.daily_loss_limit_pct}% loss`], ['Leverage cap', `${st.max_leverage}x`], ['Settings version', `v${st.config_version}`]];
-  }
+
+  // ---- one shape for every account ----
+  const PERPS = {
+    perps: { key: 'paper', name: 'leverage paper account', service: 'perps', color: '--s1' },
+    degen: { key: 'degen', name: 'degen paper account', service: 'perps-degen', color: '--s2' },
+    spotperps: { key: 'spotperps', name: 'spot-perps paper account', service: 'perps-spot-perps', color: '--s3' },
+  };
+  const winTiles = (trades) => {
+    const k = trades.filter((t) => t.pnl != null), won = k.filter((t) => t.pnl > 0).length, net = k.reduce((a, t) => a + t.pnl, 0);
+    return [['Win rate', k.length ? `${Math.round(won / k.length * 100)}%` : '—', '', `${won} of ${k.length} closed trades`], ['Closed-trade result', signed(net), tone(net), 'after fees']];
+  };
   function perpsModel(which) {
     const cfg = PERPS[which], a = D[cfg.key];
     if (!a) return { error: D.errors[cfg.key] || 'Loading…' };
@@ -43,23 +42,31 @@
       // account itself marks at completed candles.
       const move = now == null || !entry ? null : (p.side === 'long' ? now / entry - 1 : 1 - now / entry);
       const dist = now == null || liq == null || liq <= 0 ? null : (p.side === 'long' ? (now - liq) / now : (liq - now) / now) * 100;
-      return { coin: p.market, side: p.side, lev: num(p.leverage) ?? (coll ? size / coll : null), size, coll, entry, now, liq, dist,
-        pnl: move == null ? null : move * size, opened: p.opened_at };
+      const stop = num(p.stop_price), stopDist = now == null || stop == null ? null : (p.side === 'long' ? (now - stop) / now : (stop - now) / now) * 100;
+      return { coin: p.market, side: p.side, lev: num(p.leverage) ?? (coll ? size / coll : null), size, coll, entry, now, liq, dist, stop, stopDist,
+        tps: p.tps_hit ?? null, perBar: which === 'spotperps',
+        pnl: move == null ? null : move * size, ret: move == null ? null : move * 100, opened: p.opened_at };
     });
-    const trades = (a.trades || []).map((t) => ({ coin: t.market, side: t.side, lev: num(t.leverage), entry: num(t.entry), exit: num(t.exit),
+    const trades = (a.trades || []).map((t) => ({ coin: t.market, side: t.side, lev: num(t.leverage), entry: num(t.entry), exit: num(t.exit), size: num(t.size_usd),
       opened: t.opened_at, closed: t.closed_at, pnl: num(t.pnl_usd), liquidated: !!t.liquidated, reason: t.reason }));
-    const points = (a.equity || []).map((e) => ({ t: Date.parse(e.at_utc), v: num(e.equity_usd) })).filter((p) => p.v != null && !Number.isNaN(p.t));
-    const dayStart = points.length ? points[points.length - 1].v : null;
+    const daily = (a.equity || []).map((e) => ({ t: Date.parse(e.at_utc), v: num(e.equity_usd) })).filter((p) => p.v != null && !Number.isNaN(p.t));
+    const bars = (a.equity_bars || []).map((e) => ({ t: Date.parse(e.at_utc), v: num(e.equity_usd) })).filter((p) => p.v != null && !Number.isNaN(p.t));
+    const dayStart = daily.length ? daily[daily.length - 1].v : null;
+    const points = (bars.length > 1 ? bars : daily).slice();
+    if (start != null && points.length && Date.parse(a.started_at) < points[0].t) points.unshift({ t: Date.parse(a.started_at), v: start });
     if (equity != null) points.push({ t: Date.parse(a.last_cycle_utc) || Date.now(), v: equity });
+    const today = dayStart == null || equity == null ? null : equity - dayStart;
     return {
-      kind: 'perps', equity, start, points, positions, trades,
+      kind: 'perps', key: which, color: cfg.color, equity, start, points, positions, trades, settings: a.settings || null,
       ai: a.ai || [], aiSummary: a.ai_summary || null, fills: a.take_profit_fills || [],
-      title: 'Account value · paper money', since: a.started_at,
-      today: dayStart == null || equity == null ? null : equity - dayStart,
-      stats: [['Largest drop so far', `${num(a.max_drawdown_pct)?.toFixed(2) ?? '—'}%`], ['Fees and borrow paid', usd(num(a.fees_paid_usd))]],
-      health: [['Rule', SIGNALS[a.signal] || a.signal], ['Candles', a.timeframe], ['Candles processed', String(a.cycles)],
-        ['Last check', a.last_cycle_utc ? `${span(Date.now() - Date.parse(a.last_cycle_utc))} ago` : '—'], ['Started', when(a.started_at)],
-        ...(which !== 'perps' ? settingsRows(a.settings) : [])],
+      title: 'Account value · paper money', since: a.started_at, today,
+      inUse: positions.reduce((s, p) => s + (p.coll || 0), 0),
+      barNote: bars.length > 1 ? `One point per ${a.timeframe} candle.` : 'One point per day so far.',
+      tiles: [['Return since start', start ? pct((equity / start - 1) * 100, 2) : '—', tone(equity - start), usd(start, 0) + ' to start'],
+        ['Today', signed(today), tone(today), 'since 00:00 UTC'], ['Largest drop', `${num(a.max_drawdown_pct)?.toFixed(2) ?? '—'}%`, '', 'peak to low, this run'],
+        ...winTiles(trades), ['Fees and borrow', usd(num(a.fees_paid_usd)), '', 'paid so far']],
+      health: [['Rule', SIGNALS[a.signal] || a.signal], ['Candles', a.trend_timeframe ? `${a.timeframe} (trend ${a.trend_timeframe})` : a.timeframe], ['Candles processed', String(a.cycles)],
+        ['Last check', a.last_cycle_utc ? `${span(Date.now() - Date.parse(a.last_cycle_utc))} ago` : '—'], ['Started', when(a.started_at)]],
       note: 'Simulated money; it cannot place a real order. Account value is marked at the last completed candle; gain or loss per position uses the latest Kraken price, before closing fees and borrow. The liquidation price is the one recorded when the position opened. Results are not a forecast; profit is not guaranteed.',
     };
   }
@@ -71,40 +78,44 @@
     const positions = s.positions.map((p) => {
       const now = priceOf(p.instrument);
       return { coin: String(p.instrument).split(/[-/]/)[0], side: 'long', lev: null, qty: p.quantity, entry: p.entry, now, stop: p.stop,
-        size: now == null ? null : now * p.quantity, pnl: now == null ? null : (now - p.entry) * p.quantity,
-        room: now && p.stop ? (now - p.stop) / now * 100 : null };
+        size: now == null ? null : now * p.quantity, pnl: now == null ? null : (now - p.entry) * p.quantity, ret: now == null ? null : (now / p.entry - 1) * 100,
+        room: now && p.stop ? (now - p.stop) / now * 100 : null, opened: p.opened_at };
     });
     const trades = [...s.trades].reverse().map((t) => ({ coin: String(t.instrument).split(/[-/]/)[0], side: 'long', lev: null, entry: t.entry, exit: t.exit,
       opened: t.opened_at, closed: t.closed_at, pnl: t.pnl_usd, liquidated: false, reason: null }));
     const health = [['Checks run', String(s.cycles)], ['Last check', s.last_cycle_utc ? `${span(Date.now() - Date.parse(s.last_cycle_utc))} ago` : '—'],
       ['Last candle', when(s.last_bar)], ['Loss breaker', s.breaker_open ? 'OPEN: paused' : 'closed (normal)'], ['Missed data cycles', String(s.stale_cycles)]];
     if (!live && gate?.min_paper_cycles) health.push(['Road to live', `${Math.min(s.cycles, gate.min_paper_cycles)} of ${gate.min_paper_cycles} paper cycles`]);
+    const today = s.day_start_usd == null ? null : s.equity_usd - s.day_start_usd;
     return {
-      kind: 'spot', equity: s.equity_usd, start: null, points: [], positions, trades, cash: s.cash_usd,
+      kind: 'spot', key: 'spot', color: '--s4', equity: s.equity_usd, start: null, points: [], positions, trades, cash: s.cash_usd,
       watch: Object.entries(s.watch || {}).map(([k, v]) => [String(k).split(/[-/]/)[0], v]), strategy: s.strategy,
-      title: `Account value · ${live ? 'live' : 'paper money'}`,
-      today: s.day_start_usd == null ? null : s.equity_usd - s.day_start_usd,
-      stats: [['Cash', usd(s.cash_usd)], ['Highest value', usd(s.high_water_usd)], ['Fees paid', usd(s.fees_usd)]],
+      title: `Account value · ${live ? 'live' : 'paper money'}`, today, inUse: s.equity_usd - s.cash_usd, barNote: '',
+      tiles: [['Today', signed(today), tone(today), 'since the day started'], ['Cash', usd(s.cash_usd), '', 'not in a position'], ['Highest value', usd(s.high_water_usd), '', 'so far'],
+        ...winTiles(trades), ['Fees paid', usd(s.fees_usd), '', 'so far']],
       health,
       note: 'Account value is cash plus open positions at the price of the last completed 4-hour candle. Gain or loss per position uses the latest Kraken price and is before selling fees. Results are not a forecast; profit is not guaranteed.',
     };
   }
   // Every account in one view (owner, 2026-11-16): positions grouped by account, trades merged.
   const NAMES = { perps: 'Leverage · paper', degen: 'Degen · paper', spotperps: 'Spot-perps · paper', spot: 'Spot' };
+  const COLORS = { perps: '--s1', degen: '--s2', spotperps: '--s3', spot: '--s4' };
   function allModel() {
-    const parts = Object.keys(NAMES).map((k) => ({ k, m: k in PERPS ? perpsModel(k) : spotModel() }));
+    const parts = Object.keys(NAMES).map((k) => ({ k, name: NAMES[k], color: COLORS[k], m: k in PERPS ? perpsModel(k) : spotModel() }));
     const ok = parts.filter((x) => !x.m.error);
     const tag = (k, rows) => rows.map((r) => ({ ...r, acct: NAMES[k] }));
     const sum = (f) => ok.reduce((a, x) => a + (f(x.m) ?? 0), 0);
-    const inUse = (x) => (x.kind === 'perps' ? x.positions.reduce((a, p) => a + (p.coll || 0), 0) : (x.equity ?? 0) - (x.cash ?? 0));
+    const trades = ok.flatMap((x) => tag(x.k, x.m.trades)).sort((a, b) => (Date.parse(b.closed) || 0) - (Date.parse(a.closed) || 0));
+    const equity = sum((x) => x.equity), today = ok.some((x) => x.m.today != null) ? sum((x) => x.today) : null;
     return {
-      kind: 'all', positions: ok.flatMap((x) => tag(x.k, x.m.positions)), points: [], start: null,
-      trades: ok.flatMap((x) => tag(x.k, x.m.trades)).sort((a, b) => (Date.parse(b.closed) || 0) - (Date.parse(a.closed) || 0)),
+      kind: 'all', key: 'all', parts, positions: ok.flatMap((x) => tag(x.k, x.m.positions)), points: [], start: null, trades,
       ai: newest(ok.flatMap((x) => tag(x.k, x.m.ai || []))), fills: newest(ok.flatMap((x) => tag(x.k, x.m.fills || []))),
       aiSummary: ok.reduce((acc, x) => { Object.entries(x.m.aiSummary || {}).forEach(([k, v]) => { acc[k] = (acc[k] || 0) + v; }); return acc; }, {}),
-      equity: sum((x) => x.equity), today: ok.some((x) => x.m.today != null) ? sum((x) => x.today) : null, inUse: sum(inUse),
+      equity, today, inUse: sum((x) => x.inUse),
       title: 'All accounts · combined value',
-      stats: ok.map((x) => [NAMES[x.k], usd(x.m.equity)]),
+      tiles: [['Combined value', usd(equity), '', `${ok.length} accounts running`], ['Today', signed(today), tone(today), 'all accounts'],
+        ['Open positions', String(ok.reduce((a, x) => a + x.m.positions.length, 0)), '', 'across accounts'], ...winTiles(trades),
+        ['Fills banked', signed(ok.reduce((a, x) => a + (x.m.fills || []).reduce((b, f) => b + (num(f.net_usd) || 0), 0), 0)), '', 'partial take-profits']],
       health: parts.map((x) => [NAMES[x.k], x.m.error ? 'not running' : `${x.m.positions.length} open · ${x.m.trades.length} closed`]),
       note: 'Every account added together: the three leverage accounts are simulated money; Spot is the spot session (paper until live is approved). Each account keeps its own limits. Results are not a forecast; profit is not guaranteed.',
     };
@@ -112,71 +123,20 @@
   const newest = (rows) => rows.sort((a, b) => (Date.parse(b.at_utc) || 0) - (Date.parse(a.at_utc) || 0));
   const model = () => (account === 'all' ? allModel() : account in PERPS ? perpsModel(account) : spotModel());
 
-  // ---- account value over time ----
-  function valueChart(points, start) {
-    const W = 800, H = 200, vs = points.map((p) => p.v).concat(start == null ? [] : [start]);
-    const lo = Math.min(...vs), hi = Math.max(...vs), pad = (hi - lo || 1) * 0.12;
-    const t0 = points[0].t, t1 = points[points.length - 1].t;
-    const x = (t) => ((t - t0) / (t1 - t0 || 1)) * W, y = (v) => H - ((v - (lo - pad)) / (hi - lo + 2 * pad)) * H;
-    const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)} ${y(p.v).toFixed(1)}`).join(' ');
-    const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', class: 'spark-big', role: 'img',
-      'aria-label': `Account value from ${when(new Date(t0).toISOString())} to now, ${usd(points[0].v)} to ${usd(points[points.length - 1].v)}` });
-    if (start != null) s.append(svg('line', { x1: 0, x2: W, y1: y(start), y2: y(start), stroke: 'currentColor', 'stroke-opacity': 0.45, 'stroke-dasharray': '4 5', 'vector-effect': 'non-scaling-stroke' }));
-    s.append(svg('path', { d: `${path} L${W} ${H} L0 ${H} Z`, fill: 'currentColor', 'fill-opacity': 0.12 }),
-      svg('path', { d: path, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' }));
-    return s;
-  }
-
-  // ---- Overview ----
-  function drawOverview(m) {
-    const box = $('overview'); box.replaceChildren();
-    if (m.error) { box.append(card(el('p', 'empty', m.error))); return; }
-    const hero = card(el('div', 'label', m.title), el('div', 'hero', usd(m.equity)));
-    if (m.start != null) {
-      const d = m.equity - m.start, line = el('div', `delta ${tone(d)}`, `${arrow(d)}${signed(d)} (${pct(m.start ? d / m.start * 100 : null, 2)}) `);
-      line.append(el('span', null, `since ${when(m.since)} with ${usd(m.start)}`)); hero.append(line);
-    } else if (m.today != null) {
-      const line = el('div', `delta ${tone(m.today)}`, `${arrow(m.today)}${signed(m.today)} `); line.append(el('span', null, 'today')); hero.append(line);
-    }
-    if (m.points.length > 1) hero.append(valueChart(m.points, m.start), el('p', 'note', 'One point per day so far. The dashed line is the starting amount.'));
-    const stats = el('div', 'stats');
-    if (m.start != null && m.today != null) stats.append(stat('Today', signed(m.today), tone(m.today)));
-    m.stats.forEach(([k, v]) => stats.append(stat(k, v)));
-    hero.append(stats);
-
-    const side = el('div', 'stack');
-    const closest = m.positions.filter((p) => p.dist != null).sort((a, b) => a.dist - b.dist)[0];
-    if (closest) {
-      const r = el('div', 'risk');
-      r.append(el('div', null, 'Closest to being liquidated'), el('div', 'big', `${closest.coin} ${closest.side} · ${closest.dist.toFixed(1)}% away`),
-        el('div', null, `It is closed, and its ${usd(closest.coll)} lost, if ${closest.coin} ${closest.side === 'long' ? 'falls' : 'rises'} from ${usd(closest.now, digits(closest.coin))} to ${usd(closest.liq, digits(closest.coin))}.`));
-      side.append(r);
-    }
-    const inUse = m.inUse ?? (m.kind === 'perps' ? m.positions.reduce((a, p) => a + (p.coll || 0), 0) : m.equity - m.cash);
-    const share = m.equity > 0 ? Math.max(0, inUse / m.equity) : 0, use = card();
-    const top = el('div', 'row'); top.append(el('span', 'muted', 'Your money in open positions'), el('span', 'num', `${Math.round(share * 100)}%`));
-    use.append(top, meter(share, `${Math.round(share * 100)} percent of the account is in open positions`), el('div', 'num muted', `${usd(inUse)} of ${usd(m.equity)}`));
-    const health = card(el('h2', 'label', 'Bot health')), grid = el('div', 'stats');
-    m.health.forEach(([k, v]) => grid.append(stat(k, v)));
-    health.append(grid);
-    side.append(use, health);
-    const grid2 = el('div', 'grid2'); grid2.append(hero, side);
-    box.append(grid2, el('p', 'note', m.note));
-  }
-
   // ---- Positions ----
   function positionSheet(p) {
     const head = el('div', 'row'), left = el('div', 'row');
-    left.append(el('span', 'coin', p.coin), el('span', 'tag', `${p.side === 'short' ? '▼ short' : '▲ long'}${p.lev ? ` · ${p.lev.toFixed(1)}x` : ''}`));
+    left.append(el('span', 'coin', p.coin), el('span', `tag ${p.side}`, `${p.side === 'short' ? '▼ short' : '▲ long'}${p.lev ? ` · ${p.lev.toFixed(1)}x` : ''}`));
     head.append(left, el('span', `num ${tone(p.pnl)}`, signed(p.pnl)));
     const d = digits(p.coin), kv = el('div', 'kv');
     const rows = p.lev != null
       ? [['Position size', usd(p.size)], ['Your money in it', usd(p.coll)], ['Entry price', usd(p.entry, d)], ['Price now', usd(p.now, d)],
-        ['Liquidation price', usd(p.liq, d)], ['Distance to liquidation', p.dist == null ? '—' : `${p.dist.toFixed(1)}%`], ['Opened', when(p.opened)]]
+        ['Move since entry', pct(p.ret, 2)], ['Stop', stopText(p, d)], ['Take-profits hit', p.tps == null ? '—' : String(p.tps)], ['Liquidation price', usd(p.liq, d)], ['Distance to liquidation', p.dist == null ? '—' : `${p.dist.toFixed(1)}%`], ['Opened', `${when(p.opened)}${p.opened ? ` · ${span(Date.now() - Date.parse(p.opened))} ago` : ''}`]]
       : [['Amount', String(p.qty)], ['Worth now', usd(p.size)], ['Bought at', usd(p.entry, d)], ['Price now', usd(p.now, d)],
         ['Stop price', usd(p.stop, d)], ['Distance to stop', p.room == null ? '—' : `${p.room.toFixed(1)}%`]];
     rows.forEach(([k, v]) => kv.append(stat(k, v)));
     const nodes = [head, kv];
+    if (p.acct) nodes.splice(1, 0, el('span', 'muted', p.acct));
     if (p.dist != null) {
       const r = el('div', 'risk');
       r.append(el('div', null, `${p.coin} would have to ${p.side === 'long' ? 'fall' : 'rise'} ${p.dist.toFixed(1)}% from here before this position is closed and its ${usd(p.coll)} is lost.`));
@@ -184,44 +144,69 @@
     }
     openSheet(`${p.coin} position${p.acct ? ` · ${p.acct}` : ''}`, ...nodes);
   }
+  const SORTS = { pnl: (a, b) => (b.pnl ?? -Infinity) - (a.pnl ?? -Infinity), size: (a, b) => (b.size || 0) - (a.size || 0),
+    risk: (a, b) => (a.dist ?? a.room ?? Infinity) - (b.dist ?? b.room ?? Infinity), newest: (a, b) => (Date.parse(b.opened) || 0) - (Date.parse(a.opened) || 0) };
   function drawPositions(m) {
     const box = $('positions'); box.replaceChildren();
     if (m.error) { box.append(card(el('p', 'empty', m.error))); return; }
     const total = m.positions.reduce((a, p) => a + (p.pnl || 0), 0);
     box.append(heading(`${m.positions.length} open position${m.positions.length === 1 ? '' : 's'}`,
-      m.positions.length ? el('span', `num ${tone(total)}`, `${arrow(total)}${signed(total)}`) : null));
+      m.positions.length ? el('span', `num ${tone(total)}`, `${arrow(total)}${signed(total)} open`) : null));
     if (m.watch?.length) drawWatch(box, m);
     if (!m.positions.length) { if (!m.watch?.length) box.append(card(el('p', 'empty', 'No open positions right now.'))); return; }
-    const groups = m.kind === 'all' ? [...new Set(m.positions.map((p) => p.acct))] : [null];
-    groups.forEach((g) => {
-      const rows = m.positions.filter((p) => g == null || p.acct === g);
-      if (g != null) {
-        const sub = rows.reduce((a, p) => a + (p.pnl || 0), 0);
-        box.append(heading(`${g} · ${rows.length}`, el('span', `num ${tone(sub)}`, `${arrow(sub)}${signed(sub)}`)));
-      }
-      box.append(positionCards(rows));
-    });
+    const bar = el('div', 'toolbar'), sort = el('select', 'select'); sort.setAttribute('aria-label', 'Sort positions');
+    [['pnl', 'Sort: gain or loss'], ['risk', 'Sort: closest to liquidation'], ['size', 'Sort: largest'], ['newest', 'Sort: newest']].forEach(([v, n]) => { const o = el('option', null, n); o.value = v; o.selected = v === ui.posSort; sort.append(o); });
+    sort.addEventListener('change', () => { ui.posSort = sort.value; render(); });
+    bar.append(chipGroup('Side', [['all', 'All'], ['long', '▲ Long'], ['short', '▼ Short']], ui.posSide, (v) => { ui.posSide = v; }), el('span', 'grow'), sort,
+      chipGroup('View', [['cards', 'Cards'], ['table', 'Table']], ui.posView, (v) => { ui.posView = v; }));
+    box.append(bar);
+    const rows = m.positions.filter((p) => ui.posSide === 'all' || p.side === ui.posSide).sort(SORTS[ui.posSort]);
+    if (ui.posView === 'table') { box.append(card(positionTable(rows))); } else {
+      const groups = m.kind === 'all' ? [...new Set(rows.map((p) => p.acct))] : [null];
+      groups.forEach((g) => {
+        const list = rows.filter((p) => g == null || p.acct === g);
+        if (g != null) { const sub = list.reduce((a, p) => a + (p.pnl || 0), 0); box.append(heading(`${g} · ${list.length}`, el('span', `num ${tone(sub)}`, `${arrow(sub)}${signed(sub)}`))); }
+        box.append(positionCards(list));
+      });
+    }
     box.append(el('p', 'note', 'Tap a position for all its details. The bar fills as the price gets closer to liquidation, and turns amber inside 15%.'));
+  }
+  // Reason: spot-perps computes its stop every candle (ADR-044), so it stores none to show.
+  const stopText = (p, d) => (p.stop != null ? `${usd(p.stop, d)}${p.stopDist == null ? '' : ` · ${p.stopDist.toFixed(1)}% away`}` : p.perBar ? 'set each candle' : '—');
+  function positionTable(rows) {
+    const t = el('table', 't'), head = el('tr'), body = el('tbody');
+    [['Coin', ''], ['Side', ''], ['Size', 'n'], ['Entry', 'n'], ['Now', 'n'], ['Stop', 'n'], ['Move', 'n'], ['Gain / loss', 'n'], ['To liquidation', 'n']].forEach(([h, c]) => head.append(el('th', c, h)));
+    rows.forEach((p) => {
+      const tr = el('tr'), d = digits(p.coin), room = p.lev != null ? p.dist : p.room;
+      [[p.coin + (p.acct ? ` · ${p.acct}` : ''), ''], [`${p.side}${p.lev ? ` ${p.lev.toFixed(1)}x` : ''}`, p.side === 'short' ? 'bad' : 'ok'], [usd(p.size, 0), 'n'], [usd(p.entry, d), 'n'],
+        [usd(p.now, d), 'n'], [p.lev != null ? stopText(p, d) : usd(p.stop, d), 'n'], [pct(p.ret, 2), `n ${tone(p.ret)}`], [signed(p.pnl), `n ${tone(p.pnl)}`], [room == null ? '—' : `${room.toFixed(1)}%`, `n ${p.lev != null && room < NEAR ? 'warn' : ''}`]]
+        .forEach(([v, c]) => tr.append(el('td', c, v)));
+      tr.tabIndex = 0; tr.addEventListener('click', () => positionSheet(p)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') positionSheet(p); });
+      body.append(tr);
+    });
+    const th = el('thead'); th.append(head); t.append(th, body);
+    const w = el('div', 'tablewrap'); w.append(t); return w;
   }
   // What each coin is waiting for (ADR-043): the session writes one line per coin every check.
   function drawWatch(box, m) {
     const c = el('div', 'card');
-    c.append(el('div', 'muted', `What it's waiting for${m.strategy ? ` · ${m.strategy}` : ''}`));
-    m.watch.forEach(([coin, text]) => {
-      const r = el('div', 'row'); r.append(el('span', 'coin', coin), el('span', null, text)); c.append(r);
-    });
+    c.append(el('div', 'label', `What it's waiting for${m.strategy ? ` · ${m.strategy}` : ''}`));
+    m.watch.forEach(([coin, text]) => { const r = el('div', 'row start'); r.append(el('span', 'coin', coin), el('span', null, text)); c.append(r); });
     box.append(c);
   }
   function positionCards(list) {
     const cards = el('div', 'cards');
     list.forEach((p) => {
       const b = el('button', 'card'), head = el('span', 'row'), left = el('span', 'row'), d = digits(p.coin);
-      left.append(el('span', 'coin', p.coin), el('span', 'tag', `${p.side === 'short' ? '▼ short' : '▲ long'}${p.lev ? ` · ${p.lev.toFixed(1)}x` : ''}`));
-      head.append(left, el('span', `num ${tone(p.pnl)}`, signed(p.pnl)));
+      left.append(el('span', 'coin', p.coin), el('span', `tag ${p.side}`, `${p.side === 'short' ? '▼ short' : '▲ long'}${p.lev ? ` · ${p.lev.toFixed(1)}x` : ''}`));
+      const right = el('span'); right.style.textAlign = 'right';
+      right.append(el('div', `num ${tone(p.pnl)}`, signed(p.pnl)), el('div', `num ${tone(p.ret)}`, pct(p.ret, 2)));
+      right.lastChild.style.fontSize = '12px';
+      head.append(left, right);
       b.append(head, el('span', 'muted', p.lev != null ? `${usd(p.size, 0)} position on ${usd(p.coll)} of your money` : `${p.qty} bought at ${usd(p.entry, d)} · worth ${usd(p.size)}`));
       // Reason: the owner wants the details on the card itself, not only behind a tap.
       const detail = p.lev != null
-        ? [`Entry ${usd(p.entry, d)} → now ${usd(p.now, d)}`, `Liquidation ${usd(p.liq, d)}${p.opened ? ` · opened ${when(p.opened)}` : ''}`]
+        ? [`Entry ${usd(p.entry, d)} → now ${usd(p.now, d)}`, `Stop ${stopText(p, d)}${p.tps ? ` · ${p.tps} take-profit${p.tps === 1 ? '' : 's'} hit` : ''}`, `Liquidation ${usd(p.liq, d)}${p.opened ? ` · opened ${when(p.opened)}` : ''}`]
         : [`Now ${usd(p.now, d)} · stop ${usd(p.stop, d)}`];
       detail.forEach((line) => b.append(el('span', 'muted', line)));
       const room = p.lev != null ? p.dist : p.room, word = p.lev != null ? 'to liquidation' : 'above its stop';
@@ -237,98 +222,176 @@
     return cards;
   }
 
-  // ---- Trades ----
+  // ---- Trades: filters, a running total, and the list by day ----
+  let tradeChart = null, tradeSig = null, tradeBox = null;
   function drawTrades(m) {
     const box = $('trades'); box.replaceChildren();
     if (m.error) { box.append(card(el('p', 'empty', m.error))); return; }
-    const known = m.trades.filter((t) => t.pnl != null), net = known.reduce((a, t) => a + t.pnl, 0);
-    box.append(heading(`${m.trades.length} closed trade${m.trades.length === 1 ? '' : 's'}`,
-      known.length ? el('span', `num ${tone(net)}`, `${arrow(net)}${signed(net)}`) : null));
-    if (!m.trades.length) { box.append(card(el('p', 'empty', 'No closed trades yet. A trade appears here once a position is closed.'))); return; }
-    const sum = el('div', 'stats'); sum.style.borderTop = '0';
-    sum.append(stat('Won', String(known.filter((t) => t.pnl > 0).length)), stat('Lost', String(known.filter((t) => t.pnl <= 0).length)),
-      stat('Liquidated', String(m.trades.filter((t) => t.liquidated).length), m.trades.some((t) => t.liquidated) ? 'warn' : ''));
-    const list = el('div', 'list');
-    m.trades.slice(0, 100).forEach((t) => {
+    if (!m.trades.length) { box.append(heading('0 closed trades'), card(el('p', 'empty', 'No closed trades yet. A trade appears here once a position is closed.'))); return; }
+    const coins = [...new Set(m.trades.map((t) => t.coin))].sort();
+    if (ui.trCoin !== 'all' && !coins.includes(ui.trCoin)) ui.trCoin = 'all';
+    const rows = m.trades.filter((t) => (ui.trWho === 'all' || (ui.trWho === 'won' ? t.pnl > 0 : t.pnl <= 0)) && (ui.trCoin === 'all' || t.coin === ui.trCoin));
+    const known = rows.filter((t) => t.pnl != null), net = known.reduce((a, t) => a + t.pnl, 0);
+    const wins = known.filter((t) => t.pnl > 0), losses = known.filter((t) => t.pnl <= 0);
+    box.append(heading(`${rows.length} closed trade${rows.length === 1 ? '' : 's'}`, known.length ? el('span', `num ${tone(net)}`, `${arrow(net)}${signed(net)}`) : null));
+    const bar = el('div', 'toolbar'), coin = el('select', 'select'); coin.setAttribute('aria-label', 'Coin');
+    [['all', 'All coins'], ...coins.map((c) => [c, c])].forEach(([v, n]) => { const o = el('option', null, n); o.value = v; o.selected = v === ui.trCoin; coin.append(o); });
+    coin.addEventListener('change', () => { ui.trCoin = coin.value; render(); });
+    bar.append(chipGroup('Result', [['all', 'All'], ['won', 'Won'], ['lost', 'Lost']], ui.trWho, (v) => { ui.trWho = v; }), coin);
+    box.append(bar);
+    const avg = (l) => (l.length ? l.reduce((a, t) => a + t.pnl, 0) / l.length : null);
+    const best = known.reduce((a, t) => (a == null || t.pnl > a.pnl ? t : a), null), worst = known.reduce((a, t) => (a == null || t.pnl < a.pnl ? t : a), null);
+    const tiles = el('div', 'tiles');
+    [['Win rate', known.length ? `${Math.round(wins.length / known.length * 100)}%` : '—', '', `${wins.length} won · ${losses.length} lost`], ['Net result', signed(net), tone(net), 'after fees'],
+      ['Average win', signed(avg(wins)), 'ok', ''], ['Average loss', signed(avg(losses)), 'bad', ''],
+      ['Best', best ? signed(best.pnl) : '—', 'ok', best ? `${best.coin} ${best.side}` : ''], ['Liquidated', String(rows.filter((t) => t.liquidated).length), rows.some((t) => t.liquidated) ? 'warn' : '', worst ? `worst ${signed(worst.pnl)} ${worst.coin}` : '']]
+      .forEach(([k, v, c, s]) => tiles.append(tile(k, v, c, s)));
+    box.append(tiles);
+    const chrono = known.filter((t) => t.closed).slice().sort((a, b) => Date.parse(a.closed) - Date.parse(b.closed));
+    if (chrono.length > 1) {
+      let run = 0; const pts = chrono.map((t) => ({ t: Date.parse(t.closed), v: (run += t.pnl) }));
+      const sig = `${account}|${ui.trWho}|${ui.trCoin}|${pts.length}|${run}|${document.documentElement.dataset.theme}`;
+      if (sig !== tradeSig) {
+        dropChart(tradeChart); tradeSig = sig; tradeBox = el('div', 'chart small');
+        tradeBox.setAttribute('role', 'img'); tradeBox.setAttribute('aria-label', `Running total of closed trades, ending at ${signed(run)}`);
+        requestAnimationFrame(() => { tradeChart = timeChart(tradeBox, [{ name: 'Running total', points: pts, base: 0 }], (v) => signed(v), { axis: (v) => signed(v, 0) }); });
+      }
+      box.append(card(heading('Running total of closed trades'), tradeBox));
+    }
+    const list = el('div', 'list'); let day = null;
+    rows.slice(0, 150).forEach((t) => {
+      const d0 = t.closed ? new Date(t.closed).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) : '—';
+      if (d0 !== day) { day = d0; list.append(el('div', 'day', d0)); }
       const r = el('div', 'item'), left = el('span'), top = el('span');
-      top.append(el('b', null, `${t.coin} `), el('span', 'num muted', `${t.side}${t.lev ? ` · ${t.lev.toFixed(1)}x` : ''}`));
+      top.append(el('b', null, `${t.coin} `), el('span', `tag ${t.side}`, `${t.side}${t.lev ? ` · ${t.lev.toFixed(1)}x` : ''}`));
       const held = t.opened && t.closed ? ` after ${span(Date.parse(t.closed) - Date.parse(t.opened))}` : '';
       const d = digits(t.coin), path = t.entry != null && t.exit != null ? ` · ${usd(t.entry, d)} → ${usd(t.exit, d)}` : '';
-      left.append(top, el('span', `sub${t.liquidated ? ' warn' : ''}`, `${t.acct ? `${t.acct} · ` : ''}${when(t.closed)} · ${t.liquidated ? 'liquidated' : (t.reason || 'closed')}${held}${path}`));
+      left.append(top, el('span', `sub${t.liquidated ? ' warn' : ''}`, `${t.acct ? `${t.acct} · ` : ''}${new Date(t.closed).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${t.liquidated ? 'liquidated' : (t.reason || 'closed').toLowerCase().replace(/_/g, ' ')}${held}${path}`));
       r.append(left, el('span', `num ${tone(t.pnl)}`, signed(t.pnl)));
       list.append(r);
     });
-    box.append(card(sum), card(list), el('p', 'note', `Dollars won or lost are after fees${m.kind === 'spot' ? '' : ' and borrow; a liquidation loses the whole collateral'}. Past results are not a forecast.`));
+    box.append(card(rows.length ? list : el('p', 'empty', 'No trades match these filters.')), el('p', 'note', `Dollars won or lost are after fees${m.kind === 'spot' ? '' : ' and borrow; a liquidation loses the whole collateral'}. Past results are not a forecast.`));
   }
 
   // ---- AI (ADR-059 calls, ADR-060 grades, ADR-061 panel) ----
   const VERBS = { hold: 'hold', take_profit: 'bank part', tighten_stop: 'tighten stop', close: 'close', enter: 're-enter', skip: 'skip entry' };
   const GRADE = { right: 'ok', wrong: 'bad', neutral: 'muted' };
+  function gradeBars(calls) {
+    const by = {}; calls.forEach((c) => { const a = (by[c.action] ||= { right: 0, wrong: 0, neutral: 0, n: 0 }); a.n += 1; if (c.verdict in GRADE) a[c.verdict] += 1; });
+    const box = el('div', 'bars');
+    Object.entries(by).sort((a, b) => b[1].n - a[1].n).forEach(([act, g]) => {
+      const r = el('div', 'bar-row'), bar = el('div', 'split'), graded = g.right + g.wrong;
+      bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', `${VERBS[act] || act}: ${g.right} right, ${g.wrong} wrong, ${g.neutral} neutral, ${g.n - g.right - g.wrong - g.neutral} not graded yet`);
+      [[g.right, '--accent'], [g.wrong, '--bad'], [g.neutral, '--edge'], [g.n - g.right - g.wrong - g.neutral, '--line']].forEach(([v, c]) => {
+        if (v > 0) { const i = el('i'); i.style.flexGrow = String(v); i.style.background = `var(${c})`; i.title = String(v); bar.append(i); }
+      });
+      r.append(el('span', null, `${VERBS[act] || act} · ${g.n}`), bar, el('span', 'num muted', graded ? `${Math.round(g.right / graded * 100)}% hit` : '—'));
+      box.append(r);
+    });
+    const leg = el('div', 'legend');
+    [['right', '--accent'], ['wrong', '--bad'], ['neutral', '--edge'], ['not graded yet', '--line']].forEach(([n, c]) => { const s = el('span'), i = el('i'); i.style.background = `var(${c})`; i.style.height = '8px'; s.append(i, n); leg.append(s); });
+    box.append(leg);
+    return box;
+  }
   function drawAi(m) {
     const box = $('ai'); box.replaceChildren();
     if (m.error) { box.append(card(el('p', 'empty', m.error))); return; }
     if (m.kind === 'spot') { box.append(card(el('p', 'empty', 'The AI step runs on the leverage paper accounts. Pick one of them, or All.'))); return; }
     const s = m.aiSummary || {}, graded = (s.right || 0) + (s.wrong || 0), banked = m.fills.reduce((a, f) => a + (num(f.net_usd) || 0), 0);
     box.append(heading(`${s.asked || 0} AI call${s.asked === 1 ? '' : 's'}`, m.fills.length ? el('span', `num ${tone(banked)}`, `${arrow(banked)}${signed(banked)} banked in partial take-profits`) : null));
-    const sum = el('div', 'stats'); sum.style.borderTop = '0';
-    sum.append(stat('Acted on', String(s.applied || 0)), stat('Refused by the rules', String(s.refused || 0)), stat('Not asked (budget or error)', String(s.skipped || 0), s.skipped ? 'warn' : ''),
-      stat('Right · wrong · neutral', `${s.right || 0} · ${s.wrong || 0} · ${s.neutral || 0}`),
-      stat('Hit rate (right of right + wrong)', graded ? `${Math.round((s.right || 0) / graded * 100)}%` : '—'));
-    box.append(card(sum));
+    const tiles = el('div', 'tiles');
+    [['Acted on', String(s.applied || 0), '', 'calls the bot carried out'], ['Refused by the rules', String(s.refused || 0), '', 'the risk code said no'],
+      ['Not asked', String(s.skipped || 0), s.skipped ? 'warn' : '', 'budget or provider error'], ['Hit rate', graded ? `${Math.round((s.right || 0) / graded * 100)}%` : '—', '', 'right of right + wrong'],
+      ['Right · wrong', `${s.right || 0} · ${s.wrong || 0}`, '', `${s.neutral || 0} neutral`], ['Banked by take-profits', signed(banked), tone(banked), `${m.fills.length} fills`]]
+      .forEach(([k, v, c, sub]) => tiles.append(tile(k, v, c, sub)));
+    box.append(tiles);
+    const g = el('div', 'grid2 even');
+    g.append(card(heading('Grades by action'), m.ai.length ? gradeBars(m.ai) : el('p', 'empty', 'No calls to grade yet.')), fillsCard(m));
+    box.append(g);
+    const actions = [...new Set(m.ai.map((c) => c.action))];
+    if (ui.aiAction !== 'all' && !actions.includes(ui.aiAction)) ui.aiAction = 'all';
     const calls = el('div', 'list');
-    m.ai.slice(0, 60).forEach((c) => {
+    m.ai.filter((c) => ui.aiAction === 'all' || c.action === ui.aiAction).slice(0, 80).forEach((c) => {
       const r = el('div', 'item'), left = el('span'), top = el('span');
-      top.append(el('b', null, `${c.market} `), el('span', 'num muted', `${VERBS[c.action] || c.action}${c.close_pct ? ` ${num(c.close_pct)}%` : ''}`));
+      top.append(el('b', null, `${c.market} `), el('span', 'tag', `${VERBS[c.action] || c.action}${c.close_pct ? ` ${num(c.close_pct)}%` : ''}`));
       const what = c.refused ? `refused: ${c.refused}` : c.applied ? 'done' : 'no change';
       left.append(top, el('span', 'sub', `${c.acct ? `${c.acct} · ` : ''}${when(c.at_utc)} · ${what}`), el('span', 'sub muted', c.reason || ''));
       r.append(left, el('span', `num ${GRADE[c.verdict] || 'muted'}`, c.verdict ? `${c.verdict} ${c.move_after || ''}` : 'grading…'));
       calls.append(r);
     });
-    box.append(heading('Latest calls'), card(m.ai.length ? calls : el('p', 'empty', 'No AI calls yet. It is asked once a position is 1R in profit, or an entry or re-entry is due.')));
+    box.append(heading('Latest calls', chipGroup('Action', [['all', 'All'], ...actions.map((a) => [a, VERBS[a] || a])], ui.aiAction, (v) => { ui.aiAction = v; })),
+      card(m.ai.length ? calls : el('p', 'empty', 'No AI calls yet. It is asked once a position is 1R in profit, or an entry or re-entry is due.')));
+  }
+  function fillsCard(m) {
     const fills = el('div', 'list');
-    m.fills.slice(0, 60).forEach((f) => {
+    m.fills.slice(0, 40).forEach((f) => {
       const r = el('div', 'item'), left = el('span'), top = el('span');
-      top.append(el('b', null, `${f.market} `), el('span', 'num muted', f.by === 'AI' ? 'AI took part' : `take-profit ${f.step}`));
+      top.append(el('b', null, `${f.market} `), el('span', 'tag', f.by === 'AI' ? 'AI banked part' : `take-profit ${f.step}`));
       left.append(top, el('span', 'sub', `${f.acct ? `${f.acct} · ` : ''}${when(f.at_utc)} · at ${usd(num(f.exit), digits(f.market))}`));
       r.append(left, el('span', `num ${tone(num(f.net_usd))}`, signed(num(f.net_usd))));
       fills.append(r);
     });
-    box.append(heading('Profit banked along the way'), card(m.fills.length ? fills : el('p', 'empty', 'No partial take-profits yet.')),
-      el('p', 'note', 'Each call is graded 6 candles later: right or wrong when the price moved at least 0.25R, else neutral. Code applies only calls that lower risk; it never removes a stop or adds size. Banked amounts are after fees. Past results are not a forecast.'));
+    return card(heading('Partial take-profits'), m.fills.length ? fills : el('p', 'empty', 'No partial take-profits yet.'));
   }
 
   // ---- refresh ----
+  const seen = { trades: null };
   function render() {
     const m = model(), ks = D.status?.kill_switch, on = ks?.state === 'engaged', pill = $('ks');
     pill.textContent = D.status ? `kill switch ${on ? 'ON' : 'off'}` : 'status unavailable';
     pill.className = `pill ${D.status ? (on ? 'bad' : 'ok') : 'warn'}`;
-    $('sub').textContent = `Read-only · updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-    drawOverview(m); drawPositions(m); drawTrades(m); drawAi(m);
+    const swapped = lastAccount !== account; lastAccount = account;
+    Overview.draw(m, account, swapped); drawPositions(m); drawTrades(m); drawAi(m);
+    ['positions', 'trades', 'ai'].forEach((id) => $(id).classList.toggle('swap', swapped));
+    const all = allModel();
+    Overview.sidebar([...all.parts, { k: 'all', color: '--accent', m: { equity: all.equity, today: all.today, start: null, points: [] } }]);
+    return all;
   }
+  let lastOk = 0, next = 0;
   async function refresh() {
+    document.body.classList.add('fetching');
     // Reason: /api/top10-prices still quotes the coins beyond BTC/ETH/SOL (XRP, DOGE, ...).
     const [status, watch, paper, degen, spotperps, quotes] = await Promise.allSettled([get('/api/status'), get('/api/watch'), get('/api/perps-paper'), get('/api/perps-degen'), get('/api/perps-spot-perps'), get('/api/top10-prices')]);
-    D.spotperps = spotperps.status === 'fulfilled' ? spotperps.value : null;
-    D.errors.spotperps = spotperps.status === 'rejected' ? `Spot-perps paper account unavailable: ${spotperps.reason.message}` : null;
+    const keep = (r, k, label) => { D[k] = r.status === 'fulfilled' ? r.value : null; D.errors[k] = r.status === 'rejected' ? `${label} unavailable: ${r.reason.message}` : null; };
+    keep(spotperps, 'spotperps', 'Spot-perps paper account'); keep(paper, 'paper', 'Leverage paper account'); keep(degen, 'degen', 'Degen paper account');
     // Reason: keep the last prices if this refresh failed, so positions keep a gain/loss.
     if (quotes.status === 'fulfilled') D.quotes = { ...D.quotes, ...quotes.value };
-    D.paper = paper.status === 'fulfilled' ? paper.value : null;
-    D.errors.paper = paper.status === 'rejected' ? `Leverage paper account unavailable: ${paper.reason.message}` : null;
-    D.degen = degen.status === 'fulfilled' ? degen.value : null;
-    D.errors.degen = degen.status === 'rejected' ? `Degen paper account unavailable: ${degen.reason.message}` : null;
     D.status = status.status === 'fulfilled' ? status.value : null;
     D.errors.status = status.status === 'rejected' ? `Status unavailable: ${status.reason.message}` : null;
     if (watch.status === 'fulfilled') D.watch = watch.value;
     D.errors.watch = watch.status === 'rejected' ? `Prices unavailable: ${watch.reason.message}` : null;
-    render();
+    document.body.classList.remove('fetching', 'loading');
+    if ([paper, degen, spotperps, status].some((r) => r.status === 'fulfilled')) lastOk = Date.now();
+    const all = render();
     window.Markets?.update(D.watch, D.errors.watch);
+    // A toast for each trade that closed since the last refresh (none on the first load).
+    const keys = new Set(all.trades.map((t) => `${t.acct}|${t.coin}|${t.closed}`));
+    if (seen.trades) all.trades.filter((t) => !seen.trades.has(`${t.acct}|${t.coin}|${t.closed}`)).slice(0, 3)
+      .forEach((t) => Desk.toast(`${t.acct}: ${t.coin} ${t.side} closed ${signed(t.pnl)}`, t.pnl > 0 ? '' : 'bad'));
+    seen.trades = keys;
+    next = Date.now() + 60000;
   }
-  $('acct').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
-    account = b.dataset.v;
-    $('acct').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  // Header line and the refresh ring: how fresh the numbers are, and when the next refresh is.
+  setInterval(() => {
+    const ago = lastOk ? Math.round((Date.now() - lastOk) / 1000) : null;
+    $('subText').textContent = ago == null ? 'Loading…' : `Updated ${ago < 60 ? `${ago}s` : span(ago * 1000)} ago`;
+    document.body.classList.toggle('stale', ago != null && ago > 180);
+    $('refreshBtn').style.setProperty('--left', String(Math.max(0, Math.min(100, ((next - Date.now()) / 60000) * 100))));
+    if (Date.now() >= next && next) { next = Infinity; refresh(); }
+  }, 1000);
+  Desk.onRefresh(() => { next = Infinity; refresh(); });
+  function pick(v) {
+    account = v;
+    $('acct').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === v)));
     render();
-  }));
+  }
+  $('acct').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => pick(b.dataset.v)));
+  Desk.addCommands([...Object.entries(NAMES), ['all', 'All accounts']].map(([v, n]) => ({ name: n, group: 'Account', run: () => pick(v) })));
+  Desk.addCommands([{ name: 'Refresh now', group: 'Action', run: () => { next = Infinity; refresh(); } }]);
+  // First paint: placeholder shapes, so the layout does not jump when the numbers arrive.
+  ['overview', 'positions', 'trades', 'ai'].forEach((id) => {
+    const s1 = el('div', 'skel'), s2 = el('div', 'skel'); s1.style.height = '320px'; s2.style.height = '90px'; $(id).replaceChildren(s1, s2);
+  });
   Desk.start();
   refresh();
-  setInterval(refresh, 60000);
 })();

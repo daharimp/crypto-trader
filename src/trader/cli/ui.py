@@ -19,7 +19,13 @@ from trader.perps.prices import fetch_prices
 from trader.perps.session import read_status
 from trader.profiles.loader import ConfigLoadError, load_yaml
 from trader.risk.controls import PersistedKillSwitch
-from trader.ui.data import kraken_public_ohlc, status_snapshot
+from trader.ui.data import (
+    kraken_public_ohlc,
+    position_stops,
+    read_equity_bars,
+    status_snapshot,
+)
+from trader.ui.meme import MemeFeed
 from trader.ui.server import Sources, serve
 
 app = typer.Typer(help="Read-only dashboard (ADR-026).", no_args_is_help=True)
@@ -53,12 +59,19 @@ def _live_gate() -> dict[str, Any] | None:
 
 def _paper_account(account: str) -> dict[str, Any] | None:
     """One paper perps account's summary with its trade history and settings (ADR-038)."""
-    from trader.cli.perps import ACCOUNTS, account_paths
+    from trader.cli.perps import ACCOUNTS, account_equity_path, account_paths
 
     state, events = account_paths(data_root(), account)
     out = with_history(read_status(state), events)
     if out is None:
         return None
+    # Reason: the per-bar equity log (ADR-041) draws the value chart bar by bar (ADR-067).
+    stops = position_stops(state)
+    out = {
+        **out,
+        "equity_bars": read_equity_bars(account_equity_path(data_root(), account)),
+        "positions": [{**p, **stops.get(p.get("market"), {})} for p in out.get("positions", [])],
+    }
     try:
         p = load_perps_params(file_name=ACCOUNTS[account][0])
     except (ValueError, PerpsConfigUnresolvedError) as exc:
@@ -99,6 +112,10 @@ def serve_cmd(
         lambda: _paper_account("top10"),
         _top10_markets,
         perps_spot_perps=lambda: _paper_account("spot-perps"),
+        # Reason: the recorder's own files (ADR-066), read only (ADR-067).
+        meme=MemeFeed(
+            data_root() / "state" / "meme-recorder.json", data_root() / "meme" / "recorder"
+        ).payload,
     )
     # Reason: in Docker the server binds 0.0.0.0 inside the container, while compose
     # publishes it on the host's 127.0.0.1 only (docker-compose.yml, ADR-026).

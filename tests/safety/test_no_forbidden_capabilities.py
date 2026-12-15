@@ -181,7 +181,10 @@ def test_adr030_dashboard_scripts_only_read_from_this_server() -> None:
     import re
 
     static = SRC / "trader" / "ui" / "static"
-    scripts = [static / n for n in ("theme.js", "desk.js", "views.js", "markets.js")]
+    scripts = [
+        static / n
+        for n in ("theme.js", "desk.js", "overview.js", "views.js", "markets.js", "meme.js")
+    ]
     page = (static / "index.html").read_text()
     for f in scripts:
         text = f.read_text()

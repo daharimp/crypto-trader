@@ -1,4 +1,4 @@
-"""Moonbot: the meme coin paper bot (ADR-067). PAPER ONLY: simulated money, no wallet, no orders.
+"""Moonbot: the meme coin paper bot (ADR-069). PAPER ONLY: simulated money, no wallet, no orders.
 
 The engine reads the recorder's events (ADR-066) in time order and nothing else, so a replay of
 recorded days and the live bot run the same code and reach the same state. Restarting the live

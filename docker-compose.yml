@@ -64,6 +64,12 @@ services:
     <<: *trader
     command: ["meme", "record"]
 
+  # Moonbot (ADR-069): paper meme coin bot on the recorder's files. Simulated money only;
+  # no wallet, no keys, no signing. Refuses to start (exit 3) if a risk value is TBD.
+  moonbot:
+    <<: *trader
+    command: ["meme", "moonbot", "run"]
+
   live:
     <<: *trader
     profiles: ["live"]  # never starts unless explicitly requested with --profile live

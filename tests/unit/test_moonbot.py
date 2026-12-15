@@ -1,9 +1,10 @@
-"""ADR-067: Moonbot, the meme coin paper bot, on synthetic recorder events."""
+"""ADR-069: Moonbot, the meme coin paper bot, on synthetic recorder events."""
 
 from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -149,18 +150,34 @@ def _run(bot: Moonbot, events: list[dict]) -> list[dict]:
 # -- settings --------------------------------------------------------------------------------
 
 
-def test_shipped_settings_hold_the_owner_values_and_stay_closed_until_approved() -> None:
+def test_shipped_settings_are_the_owner_approved_values() -> None:
     cfg = load_moonbot_file(SHIPPED)
-    assert cfg.mode == "paper"
-    assert cfg.risk["starting_balance_usd"].value == 10000
-    assert cfg.risk["position_pct_of_equity"].value == 10
-    assert "stop_loss_pct" in unresolved(cfg)
+    assert cfg.mode == "paper" and unresolved(cfg) == []
+    p = load_moonbot_params(SHIPPED)
+    assert p.starting_balance_usd == 10000 and p.position_pct_of_equity == 10
+    assert p.stop_loss_pct == 35 and p.max_open_positions == 5
+    assert (p.take_profit_1_x, p.take_profit_1_close_pct) == (2, 50)
+    assert (p.take_profit_2_x, p.take_profit_2_close_pct) == (4, 25)
+    assert p.trail_pct_after_tp2 == 35 and p.time_stop_hours == 6
+    assert p.time_stop_min_gain_pct == 20
+    assert p.swap_fee_pct == 1 and p.network_fee_usd == Decimal("0.05")
+
+
+def _with_tbd(tmp_path: Path) -> Path:
+    raw = yaml.safe_load(SHIPPED.read_text())
+    raw["risk"]["stop_loss_pct"] = {"value": "TBD", "status": "unresolved", "ref": "TEST"}
+    path = tmp_path / "tbd.yaml"
+    path.write_text(yaml.safe_dump(raw))
+    return path
+
+
+def test_a_tbd_value_still_fails_closed(tmp_path: Path) -> None:
     with pytest.raises(MoonbotConfigUnresolvedError):
-        load_moonbot_params(SHIPPED)
+        load_moonbot_params(_with_tbd(tmp_path))
 
 
-def test_cli_run_refuses_while_values_are_tbd(_isolated_data: Path) -> None:
-    r = CliRunner().invoke(app, ["meme", "moonbot", "run", "--config", str(SHIPPED)])
+def test_cli_run_refuses_while_a_value_is_tbd(_isolated_data: Path, tmp_path: Path) -> None:
+    r = CliRunner().invoke(app, ["meme", "moonbot", "run", "--config", str(_with_tbd(tmp_path))])
     assert r.exit_code == 3 and "owner approval needed" in r.output
 
 

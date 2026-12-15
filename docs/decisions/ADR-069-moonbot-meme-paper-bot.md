@@ -1,4 +1,4 @@
-# ADR-067: Moonbot, a paper meme coin bot on the recorder's data
+# ADR-069: Moonbot, a paper meme coin bot on the recorder's data
 
 - Status: accepted (code); risk values pending owner approval
 - Date: 2026-12-15

@@ -112,6 +112,7 @@ def serve_cmd(
             starting_balance(configs_root() / "meme" / "moonbot.yaml"),
             names=lambda pool: names.get(pool, ""),
             price=lambda pool: prices.get(pool),
+            state_path=data_root() / "state" / "moonbot.json",
         )
 
     src = Sources(

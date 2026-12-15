@@ -187,3 +187,17 @@ def test_moonbot_route_running_not_running_and_error(served: Any) -> None:
 
     code, body = _get(served(_src(moonbot=broken)) + "/api/moonbot")
     assert code == 502 and "bad summary" in body["error"]
+
+
+def test_moonbot_payload_starting_while_a_new_run_replays(tmp_path: Path) -> None:
+    state = tmp_path / "state" / "moonbot.json"
+    state.parent.mkdir(parents=True)
+    missing = tmp_path / "state" / "moonbot-summary.json"
+    # No state file either: Moonbot never ran here.
+    assert moonbot_payload(missing, tmp_path / "none.jsonl", 10_000.0, state_path=state) is None
+    state.write_text(json.dumps({"run_start": RUN, "version": 4}))
+    out = moonbot_payload(missing, tmp_path / "none.jsonl", 10_000.0, state_path=state)
+    assert out == {"starting": True, "started_at": RUN, "start_equity_usd": 10_000.0}
+    state.write_text("{half")  # a torn write still reads as starting, without a time
+    out = moonbot_payload(missing, tmp_path / "none.jsonl", 10_000.0, state_path=state)
+    assert out is not None and out["starting"] is True and out["started_at"] is None

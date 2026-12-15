@@ -58,6 +58,7 @@ def moonbot_payload(
     start_usd: float | None,
     names: Callable[[str], str] = lambda pool: "",
     price: Callable[[str], float | None] = lambda pool: None,
+    state_path: Path | None = None,
 ) -> dict[str, Any] | None:
     """
     Moonbot's account for the page, or None before its first run.
@@ -68,12 +69,24 @@ def moonbot_payload(
         start_usd (float | None): Approved starting balance.
         names (Callable): Pool address to coin name (from the recorder's log), or "".
         price (Callable): Pool address to the recorder's latest price, or None.
+        state_path (Path | None): ``state/moonbot.json``; when it exists without a summary,
+            a new run is still replaying the recorder's history.
 
     Returns:
-        dict[str, Any] | None: Totals, ``equity`` points, ``positions`` and ``trades``.
+        dict[str, Any] | None: Totals, ``equity`` points, ``positions`` and ``trades``;
+        ``{"starting": True, ...}`` while a new run has no summary yet; None before any run.
     """
     if not summary_path.is_file():
-        return None
+        if state_path is None or not state_path.is_file():
+            return None
+        # Reason: a new run (e.g. after a settings version change archived the old one)
+        # writes its summary only once it has replayed the recorder's history.
+        try:
+            run = json.loads(state_path.read_text(encoding="utf-8"))
+        except ValueError:
+            run = {}
+        started = run.get("run_start") if isinstance(run, dict) else None
+        return {"starting": True, "started_at": started, "start_equity_usd": start_usd}
     s = json.loads(summary_path.read_text(encoding="utf-8"))
     rows = _tail(journal_path, JOURNAL_LINES)
     run_start = str(s.get("run_start") or "")

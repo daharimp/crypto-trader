@@ -139,7 +139,7 @@
       const b = el('button', 'card'), top = el('span', 'row'), name = el('span', 'row start'), sw = el('i');
       sw.style.cssText = `width:8px;height:22px;border-radius:99px;background:var(${x.color})`;
       name.append(sw, el('b', null, x.name));
-      if (x.m.error) { top.append(name, el('span', 'tag', 'not running')); b.append(top, el('span', 'muted', x.m.error)); } else {
+      if (x.m.error) { top.append(name, el('span', 'tag', x.m.status || 'not running')); b.append(top, el('span', 'muted', x.m.error)); } else {
         const ret = x.m.start ? (x.m.equity / x.m.start - 1) * 100 : null;
         top.append(name, el('span', `badge ${tone(ret ?? x.m.today)}`, ret != null ? pct(ret, 2) : `${signed(x.m.today)} today`));
         const pts = x.m.points.map((p) => p.v), sp = spark(pts, css(x.color), x.m.start);
@@ -178,7 +178,7 @@
   function sidebar(parts) {
     parts.forEach((x) => {
       const slot = document.querySelector(`.av[data-slot="${x.k}"]`); if (!slot) return;
-      if (x.m.error) { slot.replaceChildren(document.createTextNode('not running')); return; }
+      if (x.m.error) { slot.replaceChildren(document.createTextNode(x.m.status || 'not running')); return; }
       const ret = x.m.start ? (x.m.equity / x.m.start - 1) * 100 : null;
       const v = el('b', null, usd(x.m.equity)), ch = el('span', tone(ret ?? x.m.today), ret != null ? pct(ret, 2) : x.m.today != null ? signed(x.m.today) : '');
       slot.replaceChildren(v, ch);

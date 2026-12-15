@@ -174,3 +174,69 @@ def test_moonbot_refuses_a_misspelled_risk_key(tmp_path: object) -> None:
     path.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match="unknown Moonbot risk settings"):
         load_moonbot_params(path)
+
+
+@pytest.mark.parametrize("twin", TWINS)
+def test_twin_settings_record_is_json_ready(twin: str) -> None:
+    # Reason: contract sizes are a mapping of Decimals; the session saves this record in its
+    # state, and main-500/degen-500 failed every cycle on it (2026-12-15 04:16 UTC).
+    import json
+
+    from trader.perps.account_state import settings_change, settings_record
+
+    p = load_perps_params(SHIPPED_CONFIGS, f"{twin}.yaml")
+    record = settings_record(p)
+    json.dumps(record)
+    if p.contract_sizes:
+        assert record["contract_sizes"]["BTC"] == "0.01"
+    meta: dict[str, object] = {}
+    settings_change(meta, p)
+    assert settings_change(meta, p) is None  # an unchanged mapping is not a change
+    json.dumps(meta)
+
+
+def test_a_twin_session_runs_a_cycle_saves_its_state_and_opens_whole_contracts(
+    tmp_path: object,
+) -> None:
+    import json
+    from datetime import timedelta
+    from pathlib import Path
+
+    from tests.perps_support import T0
+    from trader.perps.session import PerpsSession
+
+    prices = {"BTC": 45000, "ETH": 1400, "SOL": 55, "XRP": 0.75, "DOGE": 0.056, "LINK": 9}
+    h4 = timedelta(hours=4)
+
+    def feed(symbol: str, timeframe: str) -> list[list[float]]:
+        step = timedelta(days=1) if timeframe == "1d" else h4
+        prev, rows = float(prices[symbol.split("/")[0]]), []
+        for i in range(250 if timeframe == "4h" else 45):
+            c = prev * (1.004 if i % 3 else 0.995)
+            rows.append(
+                [int((T0 + i * step).timestamp() * 1000), prev, c * 1.003, c * 0.997, c, 1.0]
+            )
+            prev = c
+        return rows
+
+    tmp = Path(str(tmp_path))
+    params = replace(load_perps_params(SHIPPED_CONFIGS, "main-500.yaml"), ai_decisions=None)
+    s = PerpsSession(
+        params,
+        feed,
+        tmp / "state.json",
+        tmp / "events.jsonl",
+        signal=lambda closes: PerpSide.LONG,
+        signal_name="scripted",
+    )
+    s.cycle(T0 + 250 * h4 + timedelta(minutes=2))
+    json.loads((tmp / "state.json").read_text())  # the state was saved
+    assert s.acct is not None
+    assert s.acct.positions  # at least one opened
+    contracts = params.contract_sizes or {}
+    for market, pos in s.acct.positions.items():
+        units = pos.size_usd / pos.entry_price / contracts[market]
+        # Reason: the size is kept to the cent, so a whole number of contracts is within a cent.
+        whole = units.to_integral_value()
+        assert whole >= 1 and abs(units - whole) * pos.entry_price * contracts[market] < D("0.01")
+        assert pos.size_usd / pos.collateral_usd <= params.max_leverage

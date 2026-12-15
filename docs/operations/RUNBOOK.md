@@ -688,6 +688,27 @@ commit. Pause it before merging something that needs a reset first:
 state. While held it alerts once per waiting commit. To remove all of
 it: delete the `crypto-trader-ops` block in `crontab -e`.
 
+### 8c. Watchdog over the watchers (ADR-072)
+
+The same 15-minute watchdog also checks that each bot runs the run the repo describes and that
+every scheduled job reported. Alerts it can send, and what to do:
+
+- `perps main runs settings v13 but the repo has v14`: the bot is on old code. Check
+  `git log -1` and `docker compose ps`; `docker compose build && docker compose up -d perps`
+  (with the service named in the alert) restarts it on the current code.
+- `perps main started this run with $2,500 but its config says $10,000`: the run was started
+  with the wrong balance. Fixing it means archiving and resetting the run, which is the
+  owner's decision (pull and build the new code first, with `hold.sh on`).
+- `moonbot is flat and has not traded for ...`: a warning only; look at
+  `docker compose logs --tail 50 moonbot`.
+- `paper is running but is not a current service`: a retired bot's leftover container; the
+  alert prints the `docker compose stop ... && docker compose rm -f ...` command.
+- `daily Claude review is silent` (or another feed): the scheduled job did not run or could
+  not push. Feeds and their limits are in `configs/ops/watchers.yaml`; add an entry there for
+  every new scheduled job. `cat data/ops/health.json` shows the `watchers` block.
+- `cannot read the crypto-trader-ops clone`: the status push's clone in `~/crypto-trader-ops`
+  is missing or broken; `bash scripts/ops/push_status.sh` recreates it.
+
 ## 9. Emergency without the server
 
 Log in to Kraken, cancel the open orders, and sell manually. The bot will detect the balance

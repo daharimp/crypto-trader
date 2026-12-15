@@ -53,6 +53,11 @@ class RecorderSettings(BaseModel):
     max_jobs_per_cycle: int = Field(gt=0)
     cycle_s: float = Field(gt=0)
     rate_gaps_s: dict[str, float]
+    # Rug scout (ADR-071): a pool whose liquidity falls below this share of its peak, or that
+    # vanishes from DexScreener this many snapshots in a row, has rugged.
+    rug_liquidity_fraction: float = Field(gt=0, lt=1)
+    rug_missing_snapshots: int = Field(ge=1)
+    rug_read_attempts: int = Field(ge=1)
 
 
 def load_settings(path: Path) -> RecorderSettings:
@@ -199,6 +204,7 @@ class Recorder:
         events += self._snapshots(now)
         events += self._checks(now, "safety", self.s.safety_at_min)
         events += self._checks(now, "trades", self.s.trades_at_min)
+        events += self._rug_reads(now)
         self.log.write(now, events)
         self.state["last_cycle_utc"] = now.isoformat()
         self._save()
@@ -288,12 +294,16 @@ class Recorder:
                     events.append(
                         {"type": "SNAPSHOT", "pool": addr, "token": pool["token"], "missing": True}
                     )
+                    pool["missing"] = pool.get("missing", 0) + 1
+                    events += self._rug_check(addr, pool, None, now)
                     continue
+                pool["missing"] = 0
                 liq = snap.get("liquidity_usd")
                 if liq is not None and liq > (pool.get("peak_liquidity_usd") or 0.0):
                     pool["peak_liquidity_usd"] = liq
                 pool["last_price_usd"] = snap.get("price_usd")
                 events.append({"type": "SNAPSHOT", "pool": addr, "token": pool["token"], **snap})
+                events += self._rug_check(addr, pool, liq, now)
             self._count("snapshots", len(batch))
         return events
 
@@ -330,6 +340,64 @@ class Recorder:
                 pool["tx"] = (pool["tx"] + [t["tx"] for t in fresh])[-TX_KEEP:]
                 events.append({"type": "TRADES", **base, "trades": fresh})
             self._count(kind)
+        return events
+
+    def _rug_check(
+        self, addr: str, pool: dict[str, Any], liq: float | None, now: datetime
+    ) -> list[dict[str, Any]]:
+        """Flag a rug once, as it happens, and queue the post-rug reads (ADR-071)."""
+        if pool.get("rug_utc"):
+            return []
+        peak = pool.get("peak_liquidity_usd") or 0.0
+        if pool.get("missing", 0) >= self.s.rug_missing_snapshots:
+            reason = "vanished"
+        elif liq is not None and peak > 0 and liq < peak * self.s.rug_liquidity_fraction:
+            reason = "liquidity_pulled"
+        else:
+            return []
+        pool["rug_utc"], pool["rug_reads_left"] = now.isoformat(), self.s.rug_read_attempts
+        self._count("rugs")
+        return [
+            {
+                "type": "RUG_DETECTED",
+                "pool": addr,
+                "token": pool["token"],
+                "reason": reason,
+                "peak_liquidity_usd": peak,
+                "liquidity_usd": liq,
+                "age_min": round(self._age_min(pool, now), 1),
+            }
+        ]
+
+    def _rug_reads(self, now: datetime) -> list[dict[str, Any]]:
+        """
+        Right after a rug, read RugCheck and the pool's last trades once more.
+
+        Reason: the holders and the sellers at the moment of the rug are the wallets most
+        likely to be behind it; the age-based reads can be hours old by then.
+        """
+        due = [(a, p) for a, p in self.state["pools"].items() if p.get("rug_reads_left")]
+        events: list[dict[str, Any]] = []
+        for addr, pool in due[: self.s.max_jobs_per_cycle]:
+            pool["rug_reads_left"] -= 1
+            safety = self._call("safety", partial(self.src.safety, pool["token"]))
+            trades = self._call("trades", partial(self.src.trades, addr))
+            base = {
+                "pool": addr,
+                "token": pool["token"],
+                "check": "rug",
+                "age_min": round(self._age_min(pool, now), 1),
+            }
+            if safety is not None:
+                events.append({"type": "SAFETY", **base, **safety})
+            if trades is not None:
+                known = set(pool["tx"])
+                fresh = [t for t in trades if t["tx"] not in known]
+                pool["tx"] = (pool["tx"] + [t["tx"] for t in fresh])[-TX_KEEP:]
+                events.append({"type": "TRADES", **base, "trades": fresh})
+            if safety is not None and trades is not None:
+                pool["rug_reads_left"] = 0
+                self.state["last_ok_utc"] = now.isoformat()
         return events
 
     def _save(self) -> None:

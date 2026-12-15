@@ -288,6 +288,11 @@ docker compose logs --tail 20 meme-recorder     # an hourly summary line, and fe
 
 Settings are in `configs/meme/recorder.yaml` (collection only, no risk values).
 
+The recorder is also the rug scout (ADR-071): when a pool's liquidity drops below 10% of its
+peak or it vanishes twice, it writes `RUG_DETECTED` and reads RugCheck and the last trades
+again, so Moonbot's rug-wallet list gets the creator, insiders and early dumpers. The dashboard
+and `meme moonbot status` count flagged wallets by reason.
+
 ### Moonbot: paper meme coin bot (ADR-069)
 
 Moonbot trades simulated money on the recorder's files. It buys on a market-first score

@@ -86,7 +86,7 @@ class Moonbot:
             f.wallet_win_multiple,
             f.wallet_max_tokens_per_day,
         )
-        self.scams = ScamBook()
+        self.scams = ScamBook(f.scam_early_min, f.scam_min_dump_usd)
         self.pools: dict[str, _Pool] = {}
         self.positions: dict[str, Position] = {}
         self.cash = float(params.starting_balance_usd)
@@ -139,11 +139,16 @@ class Moonbot:
             # Reason: a run that starts mid-day meets pools seen before its first file; the
             # recorder repeats the token on every event, so the pool is rebuilt from here on.
             pool = self.pools[pool_addr] = _Pool(e["token"], None, e.get("price_usd"))
-        if kind == "SAFETY":
+        if kind == "RUG_DETECTED":
+            # Reason: the recorder's rug scout (ADR-071) saw it first; the engine's own check
+            # on the next snapshot closes any position.
+            self.scams.mark_rugged(pool.token)
+        elif kind == "SAFETY":
             pool.safety = e
             self.scams.note_safety(pool.token, e)
         elif kind == "TRADES":
             self.wallets.add_trades(pool.token, e.get("trades") or [])
+            self.scams.note_trades(pool.token, pool.created, e.get("trades") or [])
             out += self._on_trades(pool_addr, pool, e, now)
         elif kind == "SNAPSHOT":
             out += self._on_snapshot(pool_addr, pool, e, now)
@@ -422,4 +427,6 @@ class Moonbot:
             "net_pnl_usd": round(sum(c["pnl_usd"] for c in self.closed), 2),
             "smart_wallets": len(self.wallets.smart_wallets()),
             "scam_wallets": len(self.scams.wallets),
+            "scam_wallet_reasons": self.scams.counts(),
+            "rugged_coins": len(self.scams.rugged_tokens),
         }

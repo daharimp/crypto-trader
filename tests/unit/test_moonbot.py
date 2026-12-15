@@ -471,3 +471,51 @@ def test_a_settings_version_change_archives_the_run(_isolated_data: Path, tmp_pa
     new = json.loads(state.read_text())
     assert new["version"] == 4 and new["run_start"] > "2026-12-15T01:19:12"
     assert not journal.exists() and "archived" in r.output
+
+
+def test_early_buyers_who_dump_into_a_rug_are_flagged() -> None:
+    book = ScamBook(early_min=15, min_dump_usd=500)
+    created = "2026-12-15T00:00:00+00:00"
+    book.note_trades(
+        "T",
+        created,
+        [
+            {"wallet": "EARLY", "kind": "buy", "usd": 100, "ts": "2026-12-15T00:05:00+00:00"},
+            {"wallet": "LATE", "kind": "buy", "usd": 100, "ts": "2026-12-15T01:00:00+00:00"},
+            {"wallet": "SMALL", "kind": "buy", "usd": 50, "ts": "2026-12-15T00:02:00+00:00"},
+        ],
+    )
+    book.note_trades(
+        "T",
+        created,
+        [
+            {"wallet": "EARLY", "kind": "sell", "usd": 900, "ts": "2026-12-15T02:00:00+00:00"},
+            {"wallet": "LATE", "kind": "sell", "usd": 900, "ts": "2026-12-15T02:00:00+00:00"},
+            {"wallet": "SMALL", "kind": "sell", "usd": 60, "ts": "2026-12-15T02:00:00+00:00"},
+        ],
+    )
+    assert book.wallets == set()  # nothing rugged yet
+    book.mark_rugged("T")
+    assert book.wallets == {"EARLY"} and book.counts() == {"early_dumper": 1}
+    # A rug read that arrives after the rug flags its creator too.
+    book.note_safety("T", {"creator": "C", "top_holders": []})
+    assert book.reasons["C"] == {"creator"}
+
+
+def test_the_recorder_rug_alert_taints_the_creator(tmp_path: Path) -> None:
+    bot = _bot(tmp_path)
+    _run(bot, _launch(hot=False))
+    _run(
+        bot,
+        [
+            {
+                "type": "RUG_DETECTED",
+                "ts": _t(30),
+                "pool": "P1",
+                "token": "T1",
+                "reason": "liquidity_pulled",
+            }
+        ],
+    )
+    assert "C1" in bot.scams.wallets and bot.summary()["rugged_coins"] == 1
+    assert bot.summary()["scam_wallet_reasons"] == {"creator": 1}

@@ -53,6 +53,8 @@ class Filters(BaseModel):
     min_lp_locked_pct: float = Field(ge=0, le=100)
     max_insider_networks: int = Field(ge=0)
     rug_liquidity_fraction: float = Field(gt=0, lt=1)
+    scam_early_min: float = Field(gt=0)
+    scam_min_dump_usd: float = Field(ge=0)
     wallet_min_tokens: int = Field(ge=1)
     wallet_min_win_rate: float = Field(ge=0, le=1)
     wallet_win_multiple: float = Field(gt=1)

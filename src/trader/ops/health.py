@@ -23,6 +23,7 @@ EXPECTED_SERVICES = (
     "perps-degen",
     "perps-spot-perps",
     "meme-recorder",
+    "moonbot",
     "review",
     "dashboard",
 )

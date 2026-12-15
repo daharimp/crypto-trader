@@ -103,9 +103,9 @@ def status() -> None:
         typer.echo(f"failing in a row: {failing}")
 
 
-# -- Moonbot, the meme coin paper bot (ADR-067) ----------------------------------------------
+# -- Moonbot, the meme coin paper bot (ADR-069) ----------------------------------------------
 
-moonbot_app = typer.Typer(help="Moonbot: meme coin paper bot, PAPER ONLY (ADR-067).")
+moonbot_app = typer.Typer(help="Moonbot: meme coin paper bot, PAPER ONLY (ADR-069).")
 app.add_typer(moonbot_app, name="moonbot")
 
 MOONBOT_STATE = ("state", "moonbot.json")
@@ -120,7 +120,7 @@ def _moonbot_params(config: Path | None) -> Any:
     try:
         return load_moonbot_params(path)
     except MoonbotConfigUnresolvedError as exc:
-        typer.echo(f"[moonbot] not started: {exc} (owner approval needed, ADR-067)")
+        typer.echo(f"[moonbot] not started: {exc} (owner approval needed, ADR-069)")
         raise typer.Exit(EXIT_BLOCKED) from exc
     except (OSError, ValidationError, TypeError) as exc:
         typer.echo(f"[moonbot] settings unusable ({path}): {exc}")

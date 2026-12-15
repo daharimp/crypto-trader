@@ -34,6 +34,7 @@ ALL = (
     "perps-spot-perps",
     "perps-top10",
     "meme-recorder",
+    "moonbot",
     "review",
     "dashboard",
 )

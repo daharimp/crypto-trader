@@ -1,4 +1,4 @@
-"""Smart-wallet scores and the scam-wallet set, built only from recorded events (ADR-067).
+"""Smart-wallet scores and the scam-wallet set, built only from recorded events (ADR-069).
 
 Both books learn in event-time order, so a replay never uses a trade or a rug before it
 happened (no lookahead).

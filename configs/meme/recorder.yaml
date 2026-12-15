@@ -38,3 +38,5 @@ rate_gaps_s: {gecko: 6.0, dex: 0.3, rug: 1.5}
 rug_liquidity_fraction: 0.1
 rug_missing_snapshots: 2
 rug_read_attempts: 3
+# Stop tracking a rugged pool 30 minutes after the rug, once its post-rug reads are done.
+rug_keep_min: 30

@@ -411,3 +411,18 @@ def test_rug_scout_flags_a_vanished_pool_and_retries_failed_reads(tmp_path: Path
     feeds.down = set()
     rec.run_once(NOW + timedelta(minutes=6))
     assert rec.state["pools"][POOL]["rug_reads_left"] == 0
+
+
+def test_a_rugged_pool_frees_its_tracking_slot_after_the_grace_period(tmp_path: Path) -> None:
+    feeds = FakeFeeds()
+    feeds.pools = [_gecko_pool(POOL, TOKEN, NOW, "30000")]
+    feeds.pairs = [_dex_pair(TOKEN, POOL, 30000.0)]
+    rec = _recorder(tmp_path, feeds)
+    rec.run_once(NOW)
+    feeds.pairs = [_dex_pair(TOKEN, POOL, 900.0)]
+    rec.run_once(NOW + timedelta(minutes=2))  # rug seen, post-rug reads done
+    rec.run_once(NOW + timedelta(minutes=20))
+    assert POOL in rec.state["pools"]  # still inside the 30-minute grace period
+    done = rec.run_once(NOW + timedelta(minutes=33))
+    gone = next(e for e in done if e["type"] == "POOL_DONE")
+    assert gone["reason"] == "rugged" and rec.state["pools"] == {}

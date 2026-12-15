@@ -53,3 +53,16 @@ feeds:
     path: state/ai-macro.json
     time_field: as_of_utc
     max_age_hours: 4
+  # ADR-073: server market numbers (refreshed with the hourly macro view) and the scheduled
+  # Claude analyst report (every 2 hours, owner's card).
+  market_intel:
+    label: market intel numbers
+    where: data
+    path: state/market-intel.json
+    time_field: as_of_utc
+    max_age_hours: 3
+  claude_intel:
+    label: Claude market intel report
+    where: ops_repo
+    path: intel/latest.json
+    max_age_hours: 3

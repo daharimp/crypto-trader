@@ -21,6 +21,7 @@ from trader.meme.params import (
     load_moonbot_params,
     unresolved,
 )
+from trader.meme.signals import PoolSignals
 from trader.meme.wallets import ScamBook, WalletBook
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,6 +46,9 @@ PROPOSED = {
 def _resolved(tmp_path: Path, **override: Any) -> Path:
     raw = yaml.safe_load(SHIPPED.read_text())
     for key, value in {**PROPOSED, **override}.items():
+        if key in raw["filters"]:
+            raw["filters"][key] = value
+            continue
         section = "costs" if key in raw["costs"] else "risk"
         raw[section][key] = {
             "value": value,
@@ -121,7 +125,36 @@ def _history() -> list[dict]:
     return out
 
 
-def _launch(pool: str = "P1", token: str = "T1", creator: str = "C1") -> list[dict]:
+def _hot(pool: str, token: str, minutes: float, price: float, liq: float = 80000.0) -> dict:
+    """A snapshot that passes every market check (volume, buyers, depth, VWAP, momentum)."""
+    return {
+        **_snap(pool, token, minutes, price, liq),
+        "volume_m5_usd": 5000.0,
+        "volume_h1_usd": 20000.0,
+        "buys_m5": 40,
+        "sells_m5": 20,
+        "change_m5_pct": 3.0,
+        "change_h1_pct": 15.0,
+    }
+
+
+def _quiet(pool: str, token: str, minutes: float, price: float, liq: float = 60000.0) -> dict:
+    """A snapshot with light, even trading: it passes no market check."""
+    return {
+        **_snap(pool, token, minutes, price, liq),
+        "volume_m5_usd": 500.0,
+        "volume_h1_usd": 6000.0,
+        "buys_m5": 5,
+        "sells_m5": 5,
+        "change_m5_pct": 0.0,
+        "change_h1_pct": 0.0,
+    }
+
+
+def _launch(
+    pool: str = "P1", token: str = "T1", creator: str = "C1", hot: bool = True
+) -> list[dict]:
+    """A coin's first 25 minutes; with ``hot`` its market heats up at minute 25."""
     return [
         {
             "type": "POOL_SEEN",
@@ -132,10 +165,11 @@ def _launch(pool: str = "P1", token: str = "T1", creator: str = "C1") -> list[di
             "price_usd": 1.0,
             "liquidity_usd": 60000.0,
         },
-        _snap(pool, token, 1, 1.0),
+        _quiet(pool, token, 1, 1.0),
         _safety(pool, token, 2, creator=creator),
-        _snap(pool, token, 24, 1.2),
-        _trades(pool, token, 25, [("A", "buy", 300), ("B", "buy", 200), ("Z", "buy", 5)]),
+        *[_quiet(pool, token, m, 1.0) for m in (5, 10, 15, 20)],
+        _trades(pool, token, 20, [("A", "buy", 300), ("B", "buy", 200), ("Z", "buy", 5)]),
+        (_hot if hot else _quiet)(pool, token, 25, 1.2),
     ]
 
 
@@ -184,43 +218,80 @@ def test_cli_run_refuses_while_a_value_is_tbd(_isolated_data: Path, tmp_path: Pa
 # -- entries and fills -----------------------------------------------------------------------
 
 
-def test_buys_on_two_smart_wallets_and_fills_at_the_next_snapshot(tmp_path: Path) -> None:
+def test_a_strong_market_buys_without_any_wallet_and_fills_at_the_next_snapshot(
+    tmp_path: Path,
+) -> None:
     bot = _bot(tmp_path)
-    rows = _run(bot, _history() + _launch())
+    rows = _run(bot, _launch())  # no wallet history: no wallet is proven
     assert not [r for r in rows if r["type"] == "OPENED"]  # waits for the next snapshot
     opened = _run(bot, [_snap("P1", "T1", 26, 1.3)])
     assert [r["type"] for r in opened] == ["OPENED"]
     o = opened[0]
     assert o["usd"] == pytest.approx(1000.0)  # 10% of $10,000
-    assert o["price"] == 1.3 and o["wallets"] == ["A", "B"]
+    assert o["price"] == 1.3 and o["wallets"] == []
+    assert o["market_score"] == 8 and o["score"] == 8
+    assert {"volume_turnover", "buy_pressure", "above_vwap"} <= set(o["checks"])
     # Reason: costs make the effective entry worse than the snapshot: 1% fee + 2*1000/80000.
     assert o["entry_price"] == pytest.approx(1.3 * (1 + 0.01 + 0.025))
     assert o["stop_price"] == pytest.approx(o["entry_price"] * 0.65)
     assert bot.cash == pytest.approx(10000 - 1000.05)
 
 
-def test_no_buy_without_smart_wallets_or_on_a_failed_gate(tmp_path: Path) -> None:
+def test_proven_wallets_add_weight_and_are_recorded(tmp_path: Path) -> None:
     bot = _bot(tmp_path)
-    _run(bot, _launch())  # no history: A and B are unknown
-    assert _run(bot, [_snap("P1", "T1", 26, 1.3)]) == []
+    _run(bot, _history() + _launch())
+    o = _run(bot, [_snap("P1", "T1", 26, 1.3)])[0]
+    assert o["wallets"] == ["A", "B"] and "smart_wallet_early" in o["checks"]
+    assert o["score"] > o["market_score"]
 
+
+def test_wallets_and_social_alone_never_buy(tmp_path: Path) -> None:
+    bot = _bot(tmp_path)
+    quiet = _launch(hot=False)
+    quiet[-1] |= {"x_linked": True, "website": True, "boosts": 3}
+    rows = _run(bot, _history() + quiet + [_snap("P1", "T1", 26, 1.3)])
+    assert not [r for r in rows if r["type"] in ("OPENED", "SKIPPED")]
+
+
+def test_a_failed_safety_check_is_skipped_once(tmp_path: Path) -> None:
     bot = _bot(tmp_path)
     launch = _launch()
     launch[2] = _safety("P1", "T1", 2, mint_authority_revoked=False)
-    skipped = _run(bot, _history() + launch)
-    assert skipped[-1]["type"] == "SKIPPED" and skipped[-1]["reason"] == "mint_authority"
+    rows = _run(bot, launch + [_hot("P1", "T1", 26, 1.25), _hot("P1", "T1", 27, 1.25)])
+    skipped = [r for r in rows if r["type"] == "SKIPPED"]
+    assert [r["reason"] for r in skipped] == ["mint_authority"]
+    assert skipped[0]["score"] >= 6
 
 
 def test_too_young_and_ran_up_coins_are_skipped(tmp_path: Path) -> None:
-    bot = _bot(tmp_path)
-    launch = _launch()
-    launch[4] = _trades("P1", "T1", 10, [("A", "buy", 300), ("B", "buy", 200)])
-    assert _run(bot, _history() + launch)[-1]["reason"] == "too_young"
+    bot = _bot(tmp_path, min_age_min=40)
+    assert _run(bot, _launch())[-1]["reason"] == "too_young"
 
     bot = _bot(tmp_path)
     launch = _launch()
-    launch[3] = _snap("P1", "T1", 24, 6.0)
-    assert _run(bot, _history() + launch)[-1]["reason"] == "ran_up"
+    launch[-1] = _hot("P1", "T1", 25, 6.0)
+    assert _run(bot, launch)[-1]["reason"] == "ran_up"
+
+
+def test_vwap_weights_by_volume_and_a_stretched_price_fails(tmp_path: Path) -> None:
+    sig = PoolSignals()
+    sig.add_snapshot(_quiet("P", "T", 0, 1.0) | {"volume_m5_usd": 1000.0})
+    sig.add_snapshot(_quiet("P", "T", 5, 2.0) | {"volume_m5_usd": 3000.0})
+    assert sig.vwap() == pytest.approx(1.75)
+    s = load_moonbot_params(_resolved(tmp_path)).signals
+    sig.add_snapshot(_hot("P", "T", 6, 2.0))
+    assert sig.checks(s)["above_vwap"]
+    sig.add_snapshot(_hot("P", "T", 7, 4.0))  # far above where volume traded
+    assert not sig.checks(s)["above_vwap"]
+
+
+def test_signal_points_must_name_every_check(tmp_path: Path) -> None:
+    raw = yaml.safe_load(_resolved(tmp_path).read_text())
+    del raw["signals"]["points"]["momentum"]
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match="momentum"):
+        load_moonbot_params(bad)
 
 
 def test_events_before_the_run_start_only_teach(tmp_path: Path) -> None:
@@ -369,3 +440,34 @@ def test_shipped_daily_stop_is_off_by_owner_choice() -> None:
     cfg = load_moonbot_file(SHIPPED)
     assert cfg.risk["daily_loss_limit_pct"].value == 0
     assert "daily_loss_limit_pct" not in unresolved(cfg)
+
+
+def test_a_settings_version_change_archives_the_run(_isolated_data: Path, tmp_path: Path) -> None:
+    state = _isolated_data / "state" / "moonbot.json"
+    journal = _isolated_data / "logs" / "moonbot-events.jsonl"
+    state.parent.mkdir(parents=True)
+    journal.parent.mkdir(parents=True)
+    state.write_text(json.dumps({"run_start": "2026-12-15T01:19:12+00:00", "version": 3}))
+    journal.write_text('{"type":"OPENED"}\n')
+    (_isolated_data / "meme" / "recorder").mkdir(parents=True)
+    r = CliRunner().invoke(
+        app,
+        [
+            "meme",
+            "moonbot",
+            "run",
+            "--config",
+            str(_resolved(tmp_path)),
+            "--polls",
+            "1",
+            "--poll-s",
+            "0",
+        ],
+    )
+    assert r.exit_code == 0, r.output
+    old = _isolated_data / "archive" / "moonbot" / "20261215T011912-v3"
+    assert (old / "moonbot-events.jsonl").read_text() == '{"type":"OPENED"}\n'
+    assert json.loads((old / "moonbot.json").read_text())["version"] == 3
+    new = json.loads(state.read_text())
+    assert new["version"] == 4 and new["run_start"] > "2026-12-15T01:19:12"
+    assert not journal.exists() and "archived" in r.output

@@ -144,6 +144,16 @@ def test_parse_pairs_keeps_the_deepest_pair_per_token() -> None:
     assert got[TOKEN]["buys_m5"] == 191 and got[TOKEN]["change_h1_pct"] == 22.18
 
 
+def test_parse_pairs_keeps_free_social_signals() -> None:
+    pair = _dex_pair(TOKEN, "deep", 25000.0)
+    pair["info"] = {"websites": [{"url": "https://x.example"}], "socials": [{"type": "twitter"}]}
+    pair["boosts"] = {"active": 2}
+    got = parse_pairs([pair])[TOKEN]
+    assert got["x_linked"] and got["website"] and got["boosts"] == 2
+    bare = parse_pairs([_dex_pair(TOKEN, "deep", 25000.0)])[TOKEN]
+    assert not bare["x_linked"] and not bare["website"] and bare["boosts"] == 0
+
+
 def test_parse_safety_leaves_pool_accounts_out_of_holder_concentration() -> None:
     got = parse_safety(RUG_REPORT)
     assert got["mint_authority_revoked"] and got["freeze_authority_revoked"]

@@ -290,10 +290,13 @@ Settings are in `configs/meme/recorder.yaml` (collection only, no risk values).
 
 ### Moonbot: paper meme coin bot (ADR-069)
 
-Moonbot trades simulated money on the recorder's files: it buys when wallets with a proven
-record buy a coin that passes the safety gates, and it simulates fills on the bad side.
-Settings are in `configs/meme/moonbot.yaml`. It refuses to run (exit 3) until every risk
-value is approved; there is no service for it until then.
+Moonbot trades simulated money on the recorder's files. It buys on a market-first score
+(volume, liquidity, buy pressure, VWAP, momentum; proven wallets and social links only add
+weight, ADR-070) when the coin passes the safety gates, and it simulates fills on the bad
+side. Settings are in `configs/meme/moonbot.yaml` (risk values owner-approved 2026-12-15). The
+`moonbot` service refuses to run (exit 3) if a risk value is ever `TBD`. Trades, with the
+checks that passed, are in `data/logs/moonbot-events.jsonl`. When the settings `version`
+changes, the next start archives the old run under `data/archive/moonbot/` and begins anew.
 
 ```bash
 docker compose run --rm cli meme moonbot status                 # balance, open positions

@@ -160,12 +160,26 @@ def _ai_for(account: str, params: PerpsParams) -> tuple[object | None, object | 
         return client.ask(system, payload, models, schema)
 
     # Reason: one macro view, refreshed every few hours, serves every account (ADR-061); each
-    # refresh also saves the advisory market intel (ADR-073) that every model then sees.
+    # refresh also saves the advisory market intel (ADR-073) that every model then sees. The
+    # snapshot is shared, so it covers every running account's coins, not just this one's.
     root = data_root()
-    news, intel = market_intel.panel_sources(root, list(params.markets), fetch_news)
+    news, intel = market_intel.panel_sources(root, _traded_coins(params), fetch_news)
     ask = make_ask(raw, cfg.models, cfg.panel, root / "state" / "ai-macro.json", news, intel=intel)
     panel = "4-AI panel" if cfg.panel.enabled else "1 model"
     return ask, cfg, f"AI decisions {params.ai_decisions} ({panel}), up to {budget} requests a day"
+
+
+def _traded_coins(params: PerpsParams) -> list[str]:
+    """Every coin a running paper account trades (this account's first), deduplicated."""
+    coins = list(params.markets)
+    for name, (file_name, _, _) in ACCOUNTS.items():
+        if name in RETIRED:
+            continue
+        try:
+            coins += list(load_perps_params(file_name=file_name).markets)
+        except Exception:  # noqa: BLE001 - an unloadable account just adds no coins
+            continue
+    return list(dict.fromkeys(coins))
 
 
 def _params_or_exit(account: str = "main") -> PerpsParams:

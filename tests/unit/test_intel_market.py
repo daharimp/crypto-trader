@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from trader.intel import market as mi
 from trader.perps.ai_decisions import AiAnswer, PanelSettings
 from trader.perps.ai_panel import make_ask
@@ -154,3 +156,18 @@ def test_a_broken_intel_reader_never_blocks_a_decision(tmp_path: Path) -> None:
     ask = make_ask(raw, ["d"], PanelSettings(), tmp_path / "m.json", dict, lambda: NOW, boom)
     answer, *_ = ask("sys", {})
     assert answer is not None
+
+
+def test_intel_covers_every_running_accounts_coins(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Reason: the snapshot is shared; one account's refresh must not drop another's coins
+    # (Dec 15: the $500 twins' refresh left ZEC and HYPE out for the $10k bots).
+    from trader.cli.perps import ACCOUNTS, RETIRED, _traded_coins
+
+    monkeypatch.setenv("TRADER_CONFIGS_DIR", str(Path(__file__).parents[2] / "configs"))
+    from trader.perps.params import load_perps_params
+
+    coins = _traded_coins(load_perps_params(file_name=ACCOUNTS["spot-perps-500"][0]))
+    for name, (file_name, _, _) in ACCOUNTS.items():
+        if name not in RETIRED:
+            assert set(load_perps_params(file_name=file_name).markets) <= set(coins), name
+    assert {"ZEC", "HYPE", "DOGE", "LINK"} <= set(coins) and len(coins) == len(set(coins))

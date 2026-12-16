@@ -51,4 +51,4 @@ Notes
 - Dec 15 degen SOL/ZEC/ETH: the twins' and main's wider stops on the same coins all survived
   the day, so the original degen stops (57.64 / 681.85 / 1443.05) were not hit either
   (degen-500 SOL 56.98 and ETH 1433.84, spot-perps ZEC 662.60 still open at 00:20 Dec 16).
-- Without Dec 15: 24 calls, about -$96 (wick-corrected).
+- Without Dec 15: 24 calls, about -$85 (wick-corrected).

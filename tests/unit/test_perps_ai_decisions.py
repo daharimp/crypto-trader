@@ -14,6 +14,7 @@ from tests.unit.test_perps_session import DOWN, Feed, _session
 from trader.perps import ai_decisions as ai
 from trader.perps.account_state import dump_account, load_account
 from trader.perps.math import PerpSide
+from trader.perps.review_agents import load_assistant_settings
 from trader.perps.session import describe
 from trader.perps.simulator import PaperPerpsAccount
 
@@ -288,3 +289,53 @@ def test_an_account_without_a_ladder_is_still_asked_about_its_winners() -> None:
     up = {**M, "SOL": p.entry_price + 2 * (p.entry_price - stop)}
     assert ai.r_now(a, "SOL", up["SOL"]) == 2
     assert [(q.market, q.kind) for q in _q(a, up)] == [("SOL", "position")]
+
+
+def _q_act(a: PaperPerpsAccount, fills: dict[str, D]) -> list[ai.Question]:
+    # An entry on ETH makes the model be asked; SOL comes along for context.
+    targets = {"SOL": PerpSide.LONG, "ETH": PerpSide.SHORT}
+    return ai.questions(a, targets, fills, D(1), T0, act_from_r=D(1))
+
+
+def test_a_position_below_act_from_r_is_shown_but_may_only_be_held() -> None:
+    # ADR-076: SOL at 0.2R is asked about only because ETH's entry triggered the request.
+    a = _acct()
+    fills = _up(a, "0.2")
+    qs = _q_act(a, fills)
+    assert [(q.market, q.kind, q.may_act) for q in qs] == [
+        ("SOL", "position", False),
+        ("ETH", "entry", True),
+    ]
+    p = a.positions["SOL"]
+    stop, size = a.stop_price(p), p.size_usd
+    assert stop is not None
+    tighter = stop + (fills["SOL"] - stop) / 2
+    for c in (
+        {"market": "SOL", "action": "tighten_stop", "stop_price": str(tighter)},
+        {"market": "SOL", "action": "take_profit", "close_pct": 50},
+        {"market": "SOL", "action": "close"},
+    ):
+        ai.apply(a, _answer(c), qs, fills, T0, T0, "act", "m")
+        assert not a.events[-1]["applied"]
+        assert "act_from_r" in a.events[-1]["refused"]
+    assert "SOL" in a.positions and a.stop_price(p) == stop and p.size_usd == size
+    ai.apply(a, _answer({"market": "SOL", "action": "hold"}), qs, fills, T0, T0, "act", "m")
+    assert a.events[-1]["refused"] is None
+    body = ai.payload(a, qs, fills, {"SOL": [], "ETH": []}, {}, 24, "1h", T0)
+    assert [q.get("may_act") for q in body["questions"]] == [False, None]
+
+
+def test_a_position_at_act_from_r_or_with_it_off_may_still_be_managed() -> None:
+    a = _acct()
+    fills = _up(a, "1.2")
+    assert [q.may_act for q in _q_act(a, fills)] == [True, True]
+    low = _up(a, "0.2")
+    off = ai.questions(a, {"SOL": PerpSide.LONG, "ETH": PerpSide.SHORT}, low, D(1), T0)
+    assert all(q.may_act for q in off)
+    ai.apply(a, _answer({"market": "SOL", "action": "close"}), off, low, T0, T0, "act", "m")
+    assert "SOL" not in a.positions
+
+
+def test_shipped_settings_hold_positions_below_one_r() -> None:
+    root = Path(__file__).resolve().parents[2] / "configs"
+    assert load_assistant_settings(root).ai_trade_decisions.act_from_r == D(1)

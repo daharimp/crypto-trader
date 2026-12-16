@@ -1,0 +1,54 @@
+EXP-2026-030 (ADR-076): AI calls on positions below 1R vs leaving them to the rules
+Run 2026-12-16 by the daily scheduled review: python3 research/run_exp030.py <event logs>
+Inputs: ops-repo event logs of the Dec 12 runs (ops commit 51f5c61: main, degen, spot-perps,
+top10) and the Dec 15 $10k runs plus $500 twins (ops commit f656dc3, to 00:20 UTC Dec 16).
+Price path: every price the bots journaled, about hourly (wicks between samples are missed).
+Horizon: 24h after each call. Paper money; past data, not a forecast.
+
+degen.jsonl            12-14T00:03 BNB   close        r=-0.10 ai_exit=now  held_exit=24h  AI-minus-held $   -9.49
+degen.jsonl            12-14T00:03 BTC   close        r=-0.10 ai_exit=now  held_exit=24h  AI-minus-held $  -11.31
+degen.jsonl            12-14T00:03 DOGE  close        r=-0.08 ai_exit=now  held_exit=24h  AI-minus-held $  -10.67
+degen.jsonl            12-14T00:03 ETH   close        r=-0.24 ai_exit=now  held_exit=24h  AI-minus-held $  -15.92
+degen.jsonl            12-14T00:03 LINK  take_profit  r=+0.07 ai_exit=now  held_exit=24h  AI-minus-held $   -3.10
+degen.jsonl            12-14T00:03 SOL   take_profit  r=+0.07 ai_exit=now  held_exit=24h  AI-minus-held $   -1.85
+degen.jsonl            12-14T00:03 XRP   close        r=-0.24 ai_exit=now  held_exit=24h  AI-minus-held $  -15.26
+degen.jsonl            12-14T00:03 ZEC   take_profit  r=+0.10 ai_exit=now  held_exit=24h  AI-minus-held $   -3.54
+degen.jsonl            12-14T01:04 LINK  tighten_stop r=-0.04 ai_exit=stop held_exit=24h  AI-minus-held $   -4.33
+degen.jsonl            12-14T01:04 SOL   tighten_stop r=+0.02 ai_exit=24h  held_exit=24h  AI-minus-held $   -0.00
+degen.jsonl            12-14T01:04 ZEC   tighten_stop r=+0.08 ai_exit=24h  held_exit=24h  AI-minus-held $   -0.00
+degen.jsonl            12-14T02:03 LINK  take_profit  r=+0.19 ai_exit=now  held_exit=stop AI-minus-held $   +0.61
+degen.jsonl            12-14T02:03 SOL   take_profit  r=+0.29 ai_exit=now  held_exit=24h  AI-minus-held $   -0.62
+degen.jsonl            12-14T02:03 ZEC   take_profit  r=+0.25 ai_exit=now  held_exit=24h  AI-minus-held $   -2.91
+degen.jsonl            12-14T04:02 SOL   tighten_stop r=-0.03 ai_exit=24h  held_exit=24h  AI-minus-held $   -0.00
+degen.jsonl            12-14T04:02 ZEC   tighten_stop r=+0.28 ai_exit=24h  held_exit=24h  AI-minus-held $   -0.00
+degen.jsonl            12-14T09:02 TRX   close        r=-0.07 ai_exit=now  held_exit=24h  AI-minus-held $   +1.94
+degen.jsonl            12-14T23:03 HYPE  close        r=-0.38 ai_exit=now  held_exit=24h  AI-minus-held $  -14.86
+degen.jsonl            12-15T00:02 SOL   take_profit  r=+0.75 ai_exit=now  held_exit=24h  AI-minus-held $   -0.34
+paper.jsonl            12-14T00:01 XRP   tighten_stop r=-0.16 ai_exit=24h  held_exit=24h  AI-minus-held $   -0.00
+paper.jsonl            12-14T08:02 HYPE  close        r=-0.63 ai_exit=now  held_exit=24h  AI-minus-held $  -11.53
+paper.jsonl            12-15T00:02 ETH   take_profit  r=+0.95 ai_exit=now  held_exit=24h  AI-minus-held $   -0.25
+paper.jsonl            12-15T00:02 TRX   close        r=-0.18 ai_exit=now  held_exit=24h  AI-minus-held $   -0.66
+spot-perps.jsonl       12-15T00:02 TRX   close        r=-0.61 ai_exit=now  held_exit=24h  AI-minus-held $   -0.06
+new-degen.jsonl        12-15T06:03 SOL   tighten_stop r=+0.21 ai_exit=stop held_exit=24h  AI-minus-held $ -212.04
+new-degen.jsonl        12-15T06:03 ZEC   tighten_stop r=+0.05 ai_exit=stop held_exit=24h  AI-minus-held $ -235.53
+new-degen.jsonl        12-15T09:03 XRP   take_profit  r=+0.36 ai_exit=now  held_exit=24h  AI-minus-held $   +1.66
+new-degen.jsonl        12-15T11:03 ETH   tighten_stop r=+0.01 ai_exit=stop held_exit=24h  AI-minus-held $ -254.97
+new-degen.jsonl        12-15T11:03 SOL   close        r=-0.22 ai_exit=now  held_exit=stop AI-minus-held $  +14.02
+new-degen.jsonl        12-16T00:02 BTC   tighten_stop r=+0.73 ai_exit=24h  held_exit=24h  AI-minus-held $   -0.00
+
+degen.jsonl: 19 actions, AI vs rules -91.65 USD
+paper.jsonl: 4 actions, AI vs rules -12.44 USD
+spot-perps.jsonl: 1 actions, AI vs rules -0.06 USD
+new-degen.jsonl: 6 actions, AI vs rules -686.86 USD
+ALL 30 -791.01
+
+Notes
+- 30 applied calls below 1R, all on Dec 14-16 (none earlier in these logs); 28 of them on degen.
+  None of the 37 top10 calls were below 1R.
+- Known miss from sampling: main HYPE close 12-14 08:02 shows -$11.53 here, but HYPE wicked to
+  about 63.44, past the 63.25 stop (review of 2026-12-14), so holding would have stopped out and
+  the close saved about $8. Corrected total: about -$771.
+- Dec 15 degen SOL/ZEC/ETH: the twins' and main's wider stops on the same coins all survived
+  the day, so the original degen stops (57.64 / 681.85 / 1443.05) were not hit either
+  (degen-500 SOL 56.98 and ETH 1433.84, spot-perps ZEC 662.60 still open at 00:20 Dec 16).
+- Without Dec 15: 24 calls, about -$96 (wick-corrected).

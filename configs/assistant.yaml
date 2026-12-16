@@ -94,6 +94,10 @@ ai_trade_decisions:
   max_tokens: 3000
   retries: 1
   ask_from_r: 1
+  # ADR-076: positions below 1R are shown for context but may only be held (stop and ladder
+  # manage them). Dec 14-15: 30 calls on such positions, 0.1R-ish tightens/closes/banks, came
+  # to about -$770 against leaving them to the rules. Delete this line to undo.
+  act_from_r: 1
   candles: 24
   # ADR-070: grade each AI call one day later on every bot (24 bars on 1h, 6 on 4h). Six 1h
   # bars agreed with the later outcome 4 times in 16; 24 bars, 17 in 25 (Dec 12-15 calls).

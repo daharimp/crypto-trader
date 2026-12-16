@@ -69,6 +69,9 @@ class AiTradeDecisions(BaseModel):
     daily_call_budget: dict[str, int] = Field(default_factory=dict)
     # Ask about an open position once it is this many R in profit (R = entry to first stop).
     ask_from_r: Decimal = Field(default=Decimal(1), ge=0, le=20)
+    # ADR-076: a position below this many R is shown for context only and may only be held;
+    # the rules (stop, ladder) manage it. None lets the model act on every position.
+    act_from_r: Decimal | None = Field(default=None, ge=0, le=20)
     candles: int = Field(default=24, ge=6, le=96)
     # ADR-060: each allowed call is graded this many bars later and the model sees its record.
     follow_bars: int = Field(default=6, ge=1, le=48)
@@ -130,7 +133,9 @@ Calls of one bar that one market move decided count once. Learn from it; do not 
 call pattern that keeps being graded wrong.
 `times_you_banked` says how often you already took part of a position. Once you have
 banked part, let the ladder and the stop manage the rest unless the trade has clearly
-turned; many small banks shrink the runner that the trend pays on."""
+turned; many small banks shrink the runner that the trend pays on.
+A position with `may_act: false` is shown so you see the whole account; answer hold for it:
+its stop and ladder manage it, and any other call on it is ignored."""
 
 
 @dataclass
@@ -140,6 +145,8 @@ class Question:
     market: str
     kind: Literal["position", "entry", "reentry"]
     side: PerpSide
+    # ADR-076: False for a position below ``act_from_r``: context only, hold is the only call.
+    may_act: bool = True
 
 
 def r_unit(acct: PaperPerpsAccount, m: str) -> Decimal | None:
@@ -173,12 +180,14 @@ def questions(
     fills: dict[str, Decimal],
     ask_from_r: Decimal,
     clock: datetime,
+    act_from_r: Decimal | None = None,
 ) -> list[Question]:
     """
     The coins worth a question this bar; empty when nothing needs the model.
 
     A position is asked about once it is ``ask_from_r`` R in profit. When anything is
-    asked, every open position is included so the model sees the whole account.
+    asked, every open position is included so the model sees the whole account; with
+    ``act_from_r`` set, one below that many R comes with ``may_act`` False (ADR-076).
     """
     entries: list[Question] = []
     trigger = False
@@ -197,7 +206,13 @@ def questions(
             trigger = True
     if not trigger and not entries:
         return []
-    held_q = [Question(m, "position", p.side) for m, p in acct.positions.items()]
+    held_q = []
+    for m, p in acct.positions.items():
+        r = r_now(acct, m, fills[m])
+        # Reason: Dec 14-15 calls on positions near break-even (asked only because another
+        # coin triggered) tightened stops into noise and cut trades the rules kept (ADR-076).
+        may_act = act_from_r is None or r is None or r >= act_from_r
+        held_q.append(Question(m, "position", p.side, may_act))
     return [*held_q, *entries]
 
 
@@ -237,6 +252,7 @@ def payload(
         }
         p = acct.positions.get(m)
         if q.kind == "position" and p is not None:
+            item["may_act"] = q.may_act
             stop = acct.stop_price(p)
             r = r_now(acct, m, px)
             item.update(
@@ -333,6 +349,8 @@ def _refuse(
     }[q.kind]
     if c.action not in allowed:
         return f"{c.action} is not allowed for a {q.kind} question"
+    if not q.may_act and c.action != "hold":
+        return "position is below act_from_r: its stop and ladder manage it (ADR-076)"
     p = acct.positions.get(c.market)
     if q.kind == "position" and p is None:
         return "position already closed"
@@ -418,7 +436,7 @@ def step(
         return set()
     follow = cfg.bars_to_follow(timeframe)
     ai_lessons.grade_due(acct, meta, bars, follow, now)
-    qs = questions(acct, targets, fills, cfg.ask_from_r, clock)
+    qs = questions(acct, targets, fills, cfg.ask_from_r, clock, cfg.act_from_r)
     if not qs:
         return set()
     day = clock.date().isoformat()

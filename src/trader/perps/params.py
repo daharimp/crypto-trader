@@ -76,6 +76,10 @@ class PerpsConfigFile(BaseModel):
     # ADR-059 (UD-36): the AI step that may bank profit, tighten a stop, exit, skip an entry
     # or allow a re-entry after a win; "shadow" journals its calls only. Absent means off.
     ai_decisions: Literal["shadow", "act"] | None = None
+    # ADR-077: flip small when a coin breaks out against the trend: the close beyond the
+    # extreme of this many trend-timeframe closes (4h). The flip posts the account's smallest
+    # size, so it needs min_collateral_per_position_pct. Absent means off.
+    reversal_breakout_bars: int | None = Field(default=None, ge=30, le=360)
 
     @model_validator(mode="after")
     def _markets_fit_venue(self) -> PerpsConfigFile:
@@ -155,6 +159,9 @@ class PerpsParams:
     ai_decisions: str | None = None
     # Optional (ADR-075): coins per contract for markets that trade in whole contracts.
     contract_sizes: dict[str, Decimal] | None = None
+    # Optional (ADR-077): breakout length, in 4h closes, that flips a coin small against its
+    # trend; None means off.
+    reversal_breakout_bars: int | None = None
 
 
 BUFFER_KEY = "liquidation_buffer_daily_moves"
@@ -281,6 +288,10 @@ def resolve(cfg: PerpsConfigFile) -> PerpsParams:
         raise ValueError("risk.target_leverage must be between 1 and risk.max_leverage")
     if values.get(MIN_SIZE_KEY, Decimal(0)) > values["max_collateral_per_position_pct"]:
         raise ValueError(f"risk.{MIN_SIZE_KEY} must not exceed max_collateral_per_position_pct")
+    if cfg.reversal_breakout_bars is not None and MIN_SIZE_KEY not in values:
+        # Reason: a reversal posts the smallest size of the owner's range (ADR-077); without a
+        # range there is no approved smaller size, so refuse rather than flip at full size.
+        raise ValueError(f"reversal_breakout_bars needs risk.{MIN_SIZE_KEY}")
     return PerpsParams(
         version=cfg.version,
         starting_collateral_usd=Decimal(start.value),
@@ -288,6 +299,7 @@ def resolve(cfg: PerpsConfigFile) -> PerpsParams:
         max_open_positions=int(values.pop("max_open_positions")),
         take_profits=ladder,
         ai_decisions=cfg.ai_decisions,
+        reversal_breakout_bars=cfg.reversal_breakout_bars,
         contract_sizes={m.market: m.contract_size for m in cfg.markets if m.contract_size} or None,
         **values,
     )
@@ -381,6 +393,7 @@ def settings_summary(p: PerpsParams) -> dict[str, Any]:
         "cooldown_after_loss_hours": None if cooldown is None else str(cooldown),
         "min_collateral_pct": None if low is None else str(low),
         "ai_decisions": p.ai_decisions,
+        "reversal_breakout_bars": p.reversal_breakout_bars,
         "contract_sizes": None
         if p.contract_sizes is None
         else {m: str(c) for m, c in p.contract_sizes.items()},

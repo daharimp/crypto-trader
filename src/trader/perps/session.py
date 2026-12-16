@@ -34,6 +34,7 @@ from .backtest import Bar, sma_stance
 from .confidence import confidence_at
 from .math import PerpSide, typical_daily_move
 from .params import PerpsParams
+from .reversal import apply_reversals
 from .simulator import PaperPerpsAccount
 
 STATE_VERSION = 1
@@ -402,6 +403,7 @@ class PerpsSession:
                         acct.daily_moves[m] = move
                     targets[m] = self.signal(closes)
                     views[m] = closes
+                flips = apply_reversals(acct, self.meta, targets, views, at)
                 skipped: set[str] = set()
                 if newest and self.ai_ask and self.ai_cfg and self.params.ai_decisions:
                     done_bars = {m: [b for b in bars[m] if b.open_time_utc <= t] for m in bars}
@@ -419,6 +421,8 @@ class PerpsSession:
                         rest = [s for o, s in targets.items() if o != m]
                         score = confidence_at(closes_at, side, rest, longer[0][m], longer[1][m])
                         acct.confidence[m] = score
+                    if m in flips:  # Reason: a reversal posts the smallest size (ADR-077).
+                        acct.confidence[m] = Decimal(0)
                     if m in skipped:
                         # Reason: the AI skipped this entry (ADR-059); a flip still closes.
                         if held is not None and held.side != side:

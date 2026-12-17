@@ -173,6 +173,8 @@ def parse_pairs(payload: Any) -> dict[str, dict[str, Any]]:
             "x_linked": bool(socials & {"twitter", "x"}),
             "website": bool(info.get("websites")),
             "boosts": (p.get("boosts") or {}).get("active") or 0,
+            # Pair launch time (ms since epoch): how early a copy trade is (ADR-085).
+            "pair_created_ms": p.get("pairCreatedAt"),
         }
     return best
 

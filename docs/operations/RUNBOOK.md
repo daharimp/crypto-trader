@@ -313,6 +313,19 @@ went. The recorder reads held coins' trades every 3 minutes (`watch_trades_every
 `configs/meme/recorder.yaml`, 0 = off); a creator or scam-wallet sell writes `WALLET_ALERT`
 to the Moonbot journal, without closing anything.
 
+**Wallet-follow lane (ADR-085, paper).** `meme-watch` follows the wallets in
+`data/state/meme-follow-wallets.json` (Moonbot rewrites it every 5 minutes) plus
+`extra_wallets` in `configs/meme/watch.yaml`, through the public Solana RPC (no key), and writes
+`data/meme/watch/<day>.jsonl`; its heartbeat is `data/state/meme-watch.json`. `follow` copies
+their early buys on paper (settings `configs/meme/follow.yaml`, owner-approved) and sells when
+they sell; summary `data/state/follow-summary.json`, journal `data/logs/follow-events.jsonl`.
+A settings `version` change makes `follow` refuse to start until the run is archived: move
+`data/state/follow*.json` and `data/logs/follow-events.jsonl` under `data/archive/follow/`.
+
+```bash
+docker compose run --rm cli meme follow status
+```
+
 ```bash
 docker compose run --rm cli meme moonbot status                 # balance, open positions
 docker compose run --rm cli meme moonbot replay --config FILE --trades   # research replay

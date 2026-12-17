@@ -84,6 +84,18 @@ services:
     <<: *trader
     command: ["meme", "moonbot", "run", "--account", "500"]
 
+  # Wallet watch (ADR-085): followed wallets' trades from the public Solana feed and DexScreener
+  # prices. Read-only: no wallet, no keys, cannot trade.
+  meme-watch:
+    <<: *trader
+    command: ["meme", "watch"]
+
+  # Wallet-follow lane (ADR-085): copies proven wallets on paper. Simulated money only; no
+  # wallet, no keys, no signing. Refuses to start (exit 3) if a risk value is not approved.
+  follow:
+    <<: *trader
+    command: ["meme", "follow", "run"]
+
   live:
     <<: *trader
     profiles: ["live"]  # never starts unless explicitly requested with --profile live

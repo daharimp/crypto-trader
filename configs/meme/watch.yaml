@@ -1,0 +1,22 @@
+# Wallet watch (ADR-085): every trade a followed wallet makes, read from the public Solana
+# network feed (free, no key) and priced with DexScreener. Data collection only: it never
+# trades, and nothing here is a risk value.
+schema_version: "1.0.0"
+rpc_http: https://api.mainnet-beta.solana.com
+rpc_ws: wss://api.mainnet-beta.solana.com
+# Reason: one logsSubscribe per wallet; the public endpoint is shared, so stay modest.
+max_wallets: 100
+# getTransaction reads a second (public RPC allows about 4 a second per method).
+tx_reads_per_s: 2
+# DexScreener prices of coins a followed wallet bought within the last hour, every 20 s.
+price_every_s: 20
+price_for_min: 60
+max_priced_coins: 60
+# Re-read Moonbot's follow list this often (seconds).
+follow_list_every_s: 300
+# Ignore dust trades below this many SOL.
+min_sol: 0.05
+reconnect_max_s: 120
+# Wallets you want followed whatever their record (KOLs, players you trust). Public
+# addresses only; they come first and count toward max_wallets.
+extra_wallets: []

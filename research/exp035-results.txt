@@ -1,0 +1,95 @@
+EXP-2026-035 results (Dec 17 2026, ops repo logs at status 2026-12-17T03:20Z). Past data, not a forecast.
+Command: uv run python research/run_exp035.py <mark> logs/perps-{paper,degen,spot-perps,main-500,degen-500,spot-perps-500}-events.jsonl
+
+=== mark 2026-12-16T12:00:00+00:00
+degen-500       SOL   short n= 1 12-15T04:16 actual=+0.12 no_veto=-0.06 cap1=+0.12 cap2=+0.12 breaker=+0.12 breaker+cap2=+0.12 no_event=+0.12 no_direction=+0.12 no_direction+cap3=+0.12
+degen-500       LINK  short n= 7 12-15T07:04 actual=+0.00 no_veto=-1.00 cap1=-1.00 cap2=-0.26 breaker=+0.00 breaker+cap2=-0.26 no_event=-1.00 no_direction=+0.00 no_direction+cap3=-0.05
+degen-500       LINK  short n= 5 12-15T18:04 actual=+0.00 no_veto=+0.13 cap1=+0.43 cap2=+0.64 breaker=+0.00 breaker+cap2=+0.64 no_event=+0.13 no_direction=+0.00 no_direction+cap3=+0.35
+degen-500       LINK  short n= 8 12-16T03:04 actual=+0.00 no_veto=+0.28 cap1=+0.24 cap2=+0.19 breaker=+0.00 breaker+cap2=+0.19 no_event=+0.28 no_direction=+0.00 no_direction+cap3=+0.24
+degen-500       LINK  short n= 3 12-16T16:04 actual=+0.00 no_veto=-0.00 cap1=-0.00 cap2=-0.00 breaker=+0.00 breaker+cap2=-0.00 no_event=-0.00 no_direction=+0.00 no_direction+cap3=+0.00
+degen-500       LINK  short n= 4 12-16T22:04 actual=+0.00 no_veto=-0.00 cap1=-0.00 cap2=-0.00 breaker=-0.00 breaker+cap2=-0.00 no_event=-0.00 no_direction=+0.00 no_direction+cap3=-0.00
+degen           HYPE  long  n=13 12-15T02:16 actual=+0.76 no_veto=+1.14 cap1=+1.12 cap2=+1.29 breaker=+0.76 breaker+cap2=+1.29 no_event=+1.14 no_direction=+1.14 no_direction+cap3=+1.14
+degen           ZEC   short n= 2 12-16T00:02 actual=+0.21 no_veto=-0.01 cap1=+0.04 cap2=+0.21 breaker=+0.21 breaker+cap2=+0.21 no_event=+0.04 no_direction=+0.21 no_direction+cap3=+0.21
+main-500        SOL   short n= 1 12-15T04:16 actual=-0.06 no_veto=-0.04 cap1=-0.06 cap2=-0.06 breaker=-0.06 breaker+cap2=-0.06 no_event=-0.06 no_direction=-0.06 no_direction+cap3=-0.06
+main-500        DOGE  short n= 2 12-15T08:03 actual=+0.00 no_veto=+0.29 cap1=+0.50 cap2=+0.00 breaker=+0.00 breaker+cap2=+0.00 no_event=+0.29 no_direction=+0.00 no_direction+cap3=+0.00
+main-500        DOGE  short n= 1 12-16T00:03 actual=+0.00 no_veto=+0.17 cap1=+0.00 cap2=+0.00 breaker=+0.00 breaker+cap2=+0.00 no_event=+0.17 no_direction=+0.00 no_direction+cap3=+0.00
+main-500        DOGE  short n= 1 12-16T16:03 actual=+0.00 no_veto=-0.00 cap1=+0.00 cap2=+0.00 breaker=+0.00 breaker+cap2=+0.00 no_event=-0.00 no_direction=+0.00 no_direction+cap3=+0.00
+paper           HYPE  long  n= 8 12-15T02:16 actual=+0.03 no_veto=+0.83 cap1=+0.93 cap2=+1.13 breaker=+0.03 breaker+cap2=+1.13 no_event=+0.83 no_direction=+0.83 no_direction+cap3=+0.83
+spot-perps-500  SOL   short n= 3 12-15T04:16 actual=-0.02 no_veto=-0.04 cap1=-0.08 cap2=+0.15 breaker=-0.02 breaker+cap2=+0.15 no_event=-0.08 no_direction=-0.02 no_direction+cap3=-0.02
+spot-perps-500  LINK  short n= 2 12-15T08:04 actual=+0.00 no_veto=-0.42 cap1=-0.09 cap2=+0.00 breaker=+0.00 breaker+cap2=+0.00 no_event=-0.42 no_direction=+0.00 no_direction+cap3=+0.00
+spot-perps-500  LINK  short n= 3 12-16T08:04 actual=+0.00 no_veto=+0.17 cap1=-0.00 cap2=-0.00 breaker=+0.00 breaker+cap2=-0.00 no_event=+0.17 no_direction=+0.00 no_direction+cap3=+0.00
+spot-perps      HYPE  long  n= 4 12-15T02:16 actual=+0.79 no_veto=+0.95 cap1=+1.06 cap2=+1.29 breaker=+0.79 breaker+cap2=+1.29 no_event=+0.95 no_direction=+0.95 no_direction+cap3=+0.95
+spot-perps      ZEC   short n= 1 12-15T02:16 actual=+0.34 no_veto=+0.49 cap1=+0.34 cap2=+0.34 breaker=+0.34 breaker+cap2=+0.34 no_event=+0.34 no_direction=+0.34 no_direction+cap3=+0.34
+
+marked at 2026-12-16T12:00:00+00:00; total R by guard (difference vs actual), and graded skip calls the guard still applies (right/wrong/neutral):
+  actual        $10k  +2.13R (+0.00)  twins  +0.04R (+0.00)  all  +2.17R (-0.00)   calls 10/31/7
+  no_veto       $10k  +3.41R (+1.28)  twins  -0.51R (-0.55)  all  +2.90R (+0.73)   calls 0/0/0
+  cap1          $10k  +3.48R (+1.35)  twins  +0.06R (+0.02)  all  +3.54R (+1.37)   calls 5/5/2
+  cap2          $10k  +4.28R (+2.15)  twins  +0.78R (+0.74)  all  +5.06R (+2.89)   calls 8/10/3
+  breaker       $10k  +2.13R (+0.00)  twins  +0.04R (+0.00)  all  +2.17R (-0.00)   calls 10/31/7
+  breaker+cap2  $10k  +4.28R (+2.15)  twins  +0.78R (+0.74)  all  +5.06R (+2.89)   calls 8/10/3
+  no_event      $10k  +3.30R (+1.17)  twins  -0.39R (-0.43)  all  +2.91R (+0.74)   calls 2/1/0
+  no_direction  $10k  +3.48R (+1.35)  twins  +0.04R (+0.00)  all  +3.52R (+1.35)   calls 9/9/6
+  no_direction+cap3 $10k  +3.48R (+1.35)  twins  +0.58R (+0.54)  all  +4.06R (+1.89)   calls 9/6/3
+
+=== mark 2026-12-16T20:00:00+00:00
+degen-500       SOL   short n= 1 12-15T04:16 actual=+0.74 no_veto=+0.56 cap1=+0.74 cap2=+0.74 breaker=+0.74 breaker+cap2=+0.74 no_event=+0.74 no_direction=+0.74 no_direction+cap3=+0.74
+degen-500       LINK  short n= 7 12-15T07:04 actual=+0.00 no_veto=-1.00 cap1=-1.00 cap2=+0.02 breaker=+0.00 breaker+cap2=+0.02 no_event=-1.00 no_direction=+0.00 no_direction+cap3=+0.23
+degen-500       LINK  short n= 5 12-15T18:04 actual=+0.00 no_veto=+0.41 cap1=+0.70 cap2=+0.92 breaker=+0.00 breaker+cap2=+0.92 no_event=+0.41 no_direction=+0.00 no_direction+cap3=+0.63
+degen-500       LINK  short n= 8 12-16T03:04 actual=+0.00 no_veto=+0.56 cap1=+0.52 cap2=+0.47 breaker=+0.00 breaker+cap2=+0.47 no_event=+0.56 no_direction=+0.00 no_direction+cap3=+0.52
+degen-500       LINK  short n= 3 12-16T16:04 actual=+0.00 no_veto=-0.43 cap1=-0.48 cap2=-0.00 breaker=+0.00 breaker+cap2=-0.00 no_event=-0.43 no_direction=+0.00 no_direction+cap3=+0.00
+degen-500       LINK  short n= 4 12-16T22:04 actual=+0.00 no_veto=-0.00 cap1=-0.00 cap2=-0.00 breaker=-0.00 breaker+cap2=-0.00 no_event=-0.00 no_direction=+0.00 no_direction+cap3=-0.00
+degen           HYPE  long  n=13 12-15T02:16 actual=+0.52 no_veto=+0.90 cap1=+0.88 cap2=+1.05 breaker=+0.52 breaker+cap2=+1.05 no_event=+0.90 no_direction=+0.90 no_direction+cap3=+0.90
+degen           ZEC   short n= 2 12-16T00:02 actual=-0.00 no_veto=-0.22 cap1=-0.18 cap2=-0.00 breaker=-0.00 breaker+cap2=-0.00 no_event=-0.18 no_direction=-0.00 no_direction+cap3=-0.00
+main-500        SOL   short n= 1 12-15T04:16 actual=+0.37 no_veto=+0.39 cap1=+0.37 cap2=+0.37 breaker=+0.37 breaker+cap2=+0.37 no_event=+0.37 no_direction=+0.37 no_direction+cap3=+0.37
+main-500        DOGE  short n= 2 12-15T08:03 actual=+0.00 no_veto=+0.28 cap1=+0.50 cap2=+0.00 breaker=+0.00 breaker+cap2=+0.00 no_event=+0.28 no_direction=+0.00 no_direction+cap3=+0.00
+main-500        DOGE  short n= 1 12-16T00:03 actual=+0.00 no_veto=+0.17 cap1=+0.00 cap2=+0.00 breaker=+0.00 breaker+cap2=+0.00 no_event=+0.17 no_direction=+0.00 no_direction+cap3=+0.00
+main-500        DOGE  short n= 1 12-16T16:03 actual=+0.00 no_veto=-0.31 cap1=+0.00 cap2=+0.00 breaker=+0.00 breaker+cap2=+0.00 no_event=-0.31 no_direction=+0.00 no_direction+cap3=+0.00
+paper           HYPE  long  n= 8 12-15T02:16 actual=-0.14 no_veto=+0.66 cap1=+0.75 cap2=+0.96 breaker=-0.14 breaker+cap2=+0.96 no_event=+0.66 no_direction=+0.66 no_direction+cap3=+0.66
+spot-perps-500  SOL   short n= 3 12-15T04:16 actual=+0.37 no_veto=+0.35 cap1=+0.31 cap2=+0.54 breaker=+0.37 breaker+cap2=+0.54 no_event=+0.31 no_direction=+0.37 no_direction+cap3=+0.37
+spot-perps-500  LINK  short n= 2 12-15T08:04 actual=+0.00 no_veto=-0.21 cap1=+0.11 cap2=+0.00 breaker=+0.00 breaker+cap2=+0.00 no_event=-0.21 no_direction=+0.00 no_direction+cap3=+0.00
+spot-perps-500  LINK  short n= 3 12-16T08:04 actual=+0.00 no_veto=+0.37 cap1=-0.29 cap2=-0.00 breaker=+0.00 breaker+cap2=-0.00 no_event=+0.37 no_direction=+0.00 no_direction+cap3=+0.00
+spot-perps      HYPE  long  n= 4 12-15T02:16 actual=+0.59 no_veto=+0.75 cap1=+0.85 cap2=+1.09 breaker=+0.59 breaker+cap2=+1.09 no_event=+0.75 no_direction=+0.75 no_direction+cap3=+0.75
+spot-perps      ZEC   short n= 1 12-15T02:16 actual=+0.06 no_veto=+0.21 cap1=+0.06 cap2=+0.06 breaker=+0.06 breaker+cap2=+0.06 no_event=+0.06 no_direction=+0.06 no_direction+cap3=+0.06
+
+marked at 2026-12-16T20:00:00+00:00; total R by guard (difference vs actual), and graded skip calls the guard still applies (right/wrong/neutral):
+  actual        $10k  +1.03R (+0.00)  twins  +1.48R (+0.00)  all  +2.51R (+0.00)   calls 10/31/7
+  no_veto       $10k  +2.29R (+1.26)  twins  +1.15R (-0.33)  all  +3.44R (+0.93)   calls 0/0/0
+  cap1          $10k  +2.36R (+1.33)  twins  +1.48R (+0.00)  all  +3.84R (+1.33)   calls 5/5/2
+  cap2          $10k  +3.15R (+2.12)  twins  +3.06R (+1.58)  all  +6.21R (+3.70)   calls 8/10/3
+  breaker       $10k  +1.03R (+0.00)  twins  +1.48R (+0.00)  all  +2.51R (+0.00)   calls 10/31/7
+  breaker+cap2  $10k  +3.15R (+2.12)  twins  +3.06R (+1.58)  all  +6.21R (+3.70)   calls 8/10/3
+  no_event      $10k  +2.18R (+1.15)  twins  +1.27R (-0.22)  all  +3.45R (+0.94)   calls 2/1/0
+  no_direction  $10k  +2.36R (+1.33)  twins  +1.48R (+0.00)  all  +3.84R (+1.33)   calls 9/9/6
+  no_direction+cap3 $10k  +2.36R (+1.33)  twins  +2.87R (+1.38)  all  +5.23R (+2.72)   calls 9/6/3
+
+=== mark 2026-12-17T03:20:00+00:00
+degen-500       SOL   short n= 1 12-15T04:16 actual=+0.17 no_veto=-0.01 cap1=+0.17 cap2=+0.17 breaker=+0.17 breaker+cap2=+0.17 no_event=+0.17 no_direction=+0.17 no_direction+cap3=+0.17
+degen-500       LINK  short n= 7 12-15T07:04 actual=+0.00 no_veto=-1.00 cap1=-1.00 cap2=-0.96 breaker=+0.00 breaker+cap2=-0.96 no_event=-1.00 no_direction=+0.00 no_direction+cap3=-0.74
+degen-500       LINK  short n= 5 12-15T18:04 actual=+0.00 no_veto=-0.56 cap1=-0.25 cap2=-0.03 breaker=+0.00 breaker+cap2=-0.03 no_event=-0.56 no_direction=+0.00 no_direction+cap3=-0.33
+degen-500       LINK  short n= 8 12-16T03:04 actual=+0.00 no_veto=-0.40 cap1=-0.44 cap2=-0.50 breaker=+0.00 breaker+cap2=-0.50 no_event=-0.40 no_direction=+0.00 no_direction+cap3=-0.44
+degen-500       LINK  short n= 3 12-16T16:04 actual=+0.00 no_veto=-1.00 cap1=-1.00 cap2=-0.99 breaker=+0.00 breaker+cap2=-0.99 no_event=-1.00 no_direction=+0.00 no_direction+cap3=+0.00
+degen-500       LINK  short n= 4 12-16T22:04 actual=+0.00 no_veto=-0.91 cap1=-0.67 cap2=-0.53 breaker=-0.91 breaker+cap2=-0.91 no_event=-0.67 no_direction=+0.00 no_direction+cap3=-0.35
+degen           HYPE  long  n=13 12-15T02:16 actual=+1.59 no_veto=+1.99 cap1=+1.96 cap2=+2.14 breaker=+1.59 breaker+cap2=+2.14 no_event=+1.99 no_direction=+1.99 no_direction+cap3=+1.99
+degen           ZEC   short n= 2 12-16T00:02 actual=-0.62 no_veto=-0.85 cap1=-0.81 cap2=-0.62 breaker=-0.62 breaker+cap2=-0.62 no_event=-0.81 no_direction=-0.62 no_direction+cap3=-0.62
+main-500        SOL   short n= 1 12-15T04:16 actual=-0.03 no_veto=-0.01 cap1=-0.03 cap2=-0.03 breaker=-0.03 breaker+cap2=-0.03 no_event=-0.03 no_direction=-0.03 no_direction+cap3=-0.03
+main-500        DOGE  short n= 2 12-15T08:03 actual=+0.00 no_veto=-0.09 cap1=+0.13 cap2=+0.00 breaker=+0.00 breaker+cap2=+0.00 no_event=-0.09 no_direction=+0.00 no_direction+cap3=+0.00
+main-500        DOGE  short n= 1 12-16T00:03 actual=+0.00 no_veto=-0.20 cap1=+0.00 cap2=+0.00 breaker=+0.00 breaker+cap2=+0.00 no_event=-0.20 no_direction=+0.00 no_direction+cap3=+0.00
+main-500        DOGE  short n= 1 12-16T16:03 actual=+0.00 no_veto=-0.69 cap1=+0.00 cap2=+0.00 breaker=+0.00 breaker+cap2=+0.00 no_event=-0.69 no_direction=+0.00 no_direction+cap3=+0.00
+paper           HYPE  long  n= 8 12-15T02:16 actual=+0.61 no_veto=+1.45 cap1=+1.54 cap2=+1.76 breaker=+0.61 breaker+cap2=+1.76 no_event=+1.45 no_direction=+1.45 no_direction+cap3=+1.45
+spot-perps-500  SOL   short n= 3 12-15T04:16 actual=+0.01 no_veto=-0.01 cap1=-0.05 cap2=+0.18 breaker=+0.01 breaker+cap2=+0.18 no_event=-0.05 no_direction=+0.01 no_direction+cap3=+0.01
+spot-perps-500  LINK  short n= 2 12-15T08:04 actual=+0.00 no_veto=-0.92 cap1=-0.58 cap2=+0.00 breaker=+0.00 breaker+cap2=+0.00 no_event=-0.92 no_direction=+0.00 no_direction+cap3=+0.00
+spot-perps-500  LINK  short n= 3 12-16T08:04 actual=+0.00 no_veto=-0.31 cap1=-1.00 cap2=-0.46 breaker=+0.00 breaker+cap2=-0.46 no_event=-0.31 no_direction=+0.00 no_direction+cap3=+0.00
+spot-perps      HYPE  long  n= 4 12-15T02:16 actual=+1.48 no_veto=+1.65 cap1=+1.76 cap2=+2.01 breaker=+1.48 breaker+cap2=+2.01 no_event=+1.65 no_direction=+1.65 no_direction+cap3=+1.65
+spot-perps      ZEC   short n= 1 12-15T02:16 actual=-0.78 no_veto=-0.63 cap1=-0.78 cap2=-0.78 breaker=-0.78 breaker+cap2=-0.78 no_event=-0.78 no_direction=-0.78 no_direction+cap3=-0.78
+
+marked at 2026-12-17T03:20:00+00:00; total R by guard (difference vs actual), and graded skip calls the guard still applies (right/wrong/neutral):
+  actual        $10k  +2.28R (+0.00)  twins  +0.15R (+0.00)  all  +2.43R (-0.00)   calls 10/31/7
+  no_veto       $10k  +3.60R (+1.33)  twins  -6.12R (-6.27)  all  -2.52R (-4.95)   calls 0/0/0
+  cap1          $10k  +3.67R (+1.40)  twins  -4.73R (-4.88)  all  -1.06R (-3.49)   calls 5/5/2
+  cap2          $10k  +4.51R (+2.23)  twins  -3.15R (-3.30)  all  +1.36R (-1.07)   calls 8/10/3
+  breaker       $10k  +2.28R (+0.00)  twins  -0.76R (-0.91)  all  +1.52R (-0.91)   calls 10/31/7
+  breaker+cap2  $10k  +4.51R (+2.23)  twins  -3.53R (-3.68)  all  +0.98R (-1.45)   calls 8/10/3
+  no_event      $10k  +3.49R (+1.21)  twins  -5.76R (-5.92)  all  -2.28R (-4.71)   calls 2/1/0
+  no_direction  $10k  +3.68R (+1.40)  twins  +0.15R (+0.00)  all  +3.83R (+1.40)   calls 9/9/6
+  no_direction+cap3 $10k  +3.68R (+1.40)  twins  -1.71R (-1.87)  all  +1.96R (-0.47)   calls 9/6/3

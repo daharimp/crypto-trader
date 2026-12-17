@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -100,5 +101,42 @@ def test_the_main_loop_refresher_never_raises(
     monkeypatch.setattr(cli, "data_root", lambda: tmp_path)
     monkeypatch.setattr(cli, "_traded_coins", lambda params: ["BTC"])
     run = cli._intel_refresher(object())  # type: ignore[arg-type]
-    run()
-    run()  # warned once, still no exception
+    for _ in range(2):  # warned once, never raises into the loop
+        run()
+        for t in threading.enumerate():
+            if t.name == "market-intel":
+                t.join(5)
+
+
+def test_the_main_loop_refresher_runs_in_the_background(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from trader.cli import perps as cli
+
+    gate = threading.Event()
+    calls: list[int] = []
+
+    def slow(*_: Any, **__: Any) -> bool:
+        calls.append(1)
+        gate.wait(5)
+        return True
+
+    monkeypatch.setattr(refresh, "refresh_if_stale", slow)
+    monkeypatch.setattr(cli, "data_root", lambda: tmp_path)
+    monkeypatch.setattr(cli, "_traded_coins", lambda params: ["BTC"])
+    run = cli._intel_refresher(object())  # type: ignore[arg-type]
+    run()  # returns at once although the refresh is still going
+    run()  # skipped: one refresh at a time
+    gate.set()
+    for t in threading.enumerate():
+        if t.name == "market-intel":
+            t.join(5)
+    assert calls == [1]
+
+
+def test_concurrent_writers_use_their_own_temp_files(tmp_path: Path) -> None:
+    from trader.intel import market
+
+    target = tmp_path / "state" / "market-intel.json"
+    assert market._tmp_for(target) != target.with_suffix(".tmp")
+    assert market._tmp_for(target).parent == target.parent

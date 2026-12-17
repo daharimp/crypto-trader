@@ -23,6 +23,8 @@ that lower or keep risk.
 from __future__ import annotations
 
 import json
+import os
+import threading
 import time
 import urllib.request
 from collections.abc import Callable, Iterable
@@ -379,9 +381,15 @@ def collect(
     return snap
 
 
+def _tmp_for(path: Path) -> Path:
+    # Reason: two services can write at once (hourly refresh, macro refresh); a fixed temp
+    # name would let one replace() the other's file away.
+    return path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+
+
 def _write(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    tmp = _tmp_for(path)
     tmp.write_text(json.dumps(data, sort_keys=True, indent=1), encoding="utf-8")
     tmp.replace(path)
 
@@ -399,7 +407,7 @@ def _append_history(
             continue
     slim = {"as_of_utc": snap["as_of_utc"], "coins": snap["coins"]}
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    tmp = _tmp_for(path)
     tmp.write_text(
         "".join(json.dumps(r, sort_keys=True) + "\n" for r in [*keep, slim]), encoding="utf-8"
     )

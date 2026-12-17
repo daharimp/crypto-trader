@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import signal
 import time
 from datetime import UTC, datetime
@@ -45,6 +46,17 @@ def _write_json(path: Path, data: Any) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
     tmp.replace(path)
+
+
+def _archive_run(root: Path, state: dict[str, Any]) -> Path:
+    """Move a finished run's state, summary, journal and dropped wallets under data/archive."""
+    stamp = str(state["run_start"])[:19].replace(":", "").replace("-", "")
+    dest = root / "archive" / "follow" / f"{stamp}-v{state.get('version')}"
+    dest.mkdir(parents=True, exist_ok=True)
+    for src in (*_files(root), root.joinpath(*BANNED)):
+        if src.exists():
+            shutil.move(str(src), dest / src.name)
+    return dest
 
 
 def export_follow_list(bot: Any, root: Path, last: dict[str, float]) -> None:
@@ -144,11 +156,15 @@ def follow_run(
     state_file, summary_file, log_file = _files(root)
     state = json.loads(state_file.read_text()) if state_file.exists() else {}
     if "run_start" in state and state.get("version") != params.version:
+        # Reason: the run is replayed from its start, so new settings would rewrite its past
+        # trades. A settings version change archives the old run first (owner rule: always
+        # archive a paper run before a reset) and starts a new one, as Moonbot does.
+        where = _archive_run(root, state)
         typer.echo(
-            f"[follow] settings v{state.get('version')} -> v{params.version}: archive the run "
-            "(see RUNBOOK) before starting a new one"
+            f"[follow] settings v{state.get('version')} -> v{params.version}: "
+            f"run since {state['run_start']} archived to {where}; starting a new run"
         )
-        raise typer.Exit(EXIT_BLOCKED)
+        state = {}
     if "run_start" not in state:
         state = {
             "run_start": datetime.now(UTC).isoformat(),

@@ -307,3 +307,22 @@ def test_a_late_signal_is_not_copied() -> None:
     assert lane.summary()["late_signals_skipped"] == 1
     rows = _run(lane, [{**_buy(10, "M2"), "lag_s": 4.0}, _price(13, 1.0, "M2")])
     assert rows[0]["type"] == "OPENED"
+
+
+def test_a_version_change_archives_the_run_and_starts_anew(
+    _isolated_data: Path, tmp_path: Path
+) -> None:
+    state = _isolated_data / "state"
+    state.mkdir(parents=True)
+    (state / "follow.json").write_text(
+        json.dumps({"run_start": "2026-12-17T06:59:34+00:00", "journaled_until": "", "version": 0})
+    )
+    (state / "follow-summary.json").write_text("{}")
+    r = CliRunner().invoke(
+        app, ["meme", "follow", "run", "--config", str(FOLLOW), "--polls", "1", "--poll-s", "0"]
+    )
+    assert r.exit_code == 0, r.output
+    archived = _isolated_data / "archive" / "follow" / "20261217T065934-v0"
+    assert (archived / "follow.json").exists() and (archived / "follow-summary.json").exists()
+    fresh = json.loads((state / "follow.json").read_text())
+    assert fresh["version"] == 1 and fresh["run_start"] > "2026-12-17T06:59:34"

@@ -64,6 +64,16 @@ services:
     <<: *trader
     command: ["perps", "paper", "run", "--account", "spot-perps-500"]
 
+  # Rules-only copies (ADR-086): main and degen's own config with the AI step taken out, so
+  # full AI authority on main and degen is graded against what the rules alone would do.
+  perps-main-rules:
+    <<: *trader
+    command: ["perps", "paper", "run", "--account", "main-rules"]
+
+  perps-degen-rules:
+    <<: *trader
+    command: ["perps", "paper", "run", "--account", "degen-rules", "--timeframe", "1h"]
+
   # perps-top10 (ADR-051) was retired on 2026-12-11 (owner, ADR-063); its archived runs stay
   # under data/archive and `trader perps paper runs --account top10` still lists them.
 

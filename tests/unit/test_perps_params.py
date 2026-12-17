@@ -25,7 +25,7 @@ def test_shipped_config_is_fully_approved() -> None:
     """UD-23 values (v2-v5), UD-26 assessed leverage (v7), UD-27 25x ceiling (v8), stop (v10)."""
     p = load_perps_params(ROOT / "configs")
     # v17: UD-46 BTC/ETH/SOL (ADR-080); v16: UD-45 chart TP1 (ADR-079); v15: UD-44 flip (ADR-077)
-    assert p.version == 17
+    assert p.version == 18
     assert p.ai_decisions == "act"
     assert p.stop_loss_pct_of_collateral == Decimal(30)  # UD-32, ADR-045
     assert (p.open_fee_bps, p.close_fee_bps, p.maintenance_bps) == (

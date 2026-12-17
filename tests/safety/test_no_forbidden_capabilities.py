@@ -183,7 +183,16 @@ def test_adr030_dashboard_scripts_only_read_from_this_server() -> None:
     static = SRC / "trader" / "ui" / "static"
     scripts = [
         static / n
-        for n in ("theme.js", "desk.js", "overview.js", "views.js", "markets.js", "meme.js")
+        for n in (
+            "theme.js",
+            "desk.js",
+            "overview.js",
+            "views.js",
+            "markets.js",
+            "meme.js",
+            "trade.js",
+            "live.js",
+        )
     ]
     page = (static / "index.html").read_text()
     for f in scripts:
@@ -197,6 +206,9 @@ def test_adr030_dashboard_scripts_only_read_from_this_server() -> None:
     assert code.count("fetch(") == 1
     calls = re.findall(r"(?<!function )\bget\((.{6})", code)
     assert len(calls) >= 5 and all(c.startswith(("'/api/", "`/api/")) for c in calls)
+    # ADR-079: the live stream is a GET to this server's /api only.
+    streams = re.findall(r"new EventSource\((.{6})", code)
+    assert streams and all(c.startswith("'/api/") for c in streams)
     assert not re.search(r"(src|href)=\"(https?:)?//", page)
     # The stylesheet loads its fonts from this server, never from another host.
     assert not re.search(r"https?://|url\(\s*[\"']?//", (static / "app.css").read_text())

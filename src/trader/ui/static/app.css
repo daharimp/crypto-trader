@@ -297,3 +297,21 @@ body.palette-open .palette-box { transform: none; opacity: 1; }
 /* Range chips inside a card heading stay small, so they fit beside the label on a phone. */
 .card > .row > .chips button { min-height: 30px; min-width: 38px; padding: 0 9px; font-size: 12px; }
 .card > .row > .chips { flex-wrap: nowrap; }
+
+/* ---- trade chart and live updates (ADR-079) ---- */
+.chart.trade { height: 300px; }
+.tradeskel { height: 300px; }
+.tradebox { display: flex; flex-direction: column; gap: 10px; }
+.tradelegend { flex-wrap: wrap; }
+.timeline .tl { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); color: inherit; font: inherit; cursor: pointer; border-radius: 8px; }
+.timeline .tl.on { background: var(--surface-2); }
+.timeline .tl .more { display: none; margin-top: 4px; color: var(--ink); white-space: normal; }
+.timeline .tl.open .more, .timeline .tl.on .more { display: block; }
+.tlic { flex: none; width: 28px; height: 28px; border-radius: 99px; border: 1.5px solid; display: grid; place-items: center; font: 600 11px/1 var(--mono); }
+.item.tap { cursor: pointer; border-radius: 8px; }
+.item.tap:hover, .item.tap:focus-visible { background: var(--surface-2); }
+body.live .live-dot { background: var(--s1); box-shadow: 0 0 0 0 var(--s1); }
+@media (min-width: 900px) { .sheet.wide { width: min(760px, 92vw); } .chart.trade, .tradeskel { height: 380px; } }
+.timeline .tl.hold { display: none; }
+.timeline.show-holds .tl.hold, .timeline .tl.hold.on { display: flex; }
+.timeline .holds { align-self: flex-start; margin: 4px 0 8px; font-size: 13px; }

@@ -272,7 +272,7 @@ def _open(
     acct.cooldown_until.pop(m, None)
     meta.setdefault("approval_opened", {})[m] = iso(now)  # ADR-088: mark it from its fill on
     if p.source == "ai_open":
-        # Reason: the AI's side holds until its trade ends, as without approval (ADR-086).
+        # Reason: the AI's side holds until its trade ends, as without approval (ADR-087).
         meta.setdefault("ai_steer", {})[m] = {"side": p.side, "opened": True}
     return None
 
@@ -302,7 +302,7 @@ def _end_steer(acct: PaperPerpsAccount, meta: dict[str, Any], p: Proposal, at: d
     state.pop(p.market)
     acct._log(at, "AI_STEER_ENDED", market=p.market, side=p.side, why=f"proposal {p.outcome}")
     # Reason: the AI's open lifted the day's wait for this coin; it did not happen, so the
-    # rule waits for the next UTC day as it would have (as after_orders does, ADR-086).
+    # rule waits for the next UTC day as it would have (as after_orders does, ADR-087).
     acct.stopped_today.add(p.market)
     if not state:
         meta.pop("ai_steer", None)

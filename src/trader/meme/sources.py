@@ -23,6 +23,15 @@ DEXSCREENER = "https://api.dexscreener.com/tokens/v1/solana"
 RUGCHECK = "https://api.rugcheck.xyz/v1/tokens"
 TIMEOUT_S = 20
 DEX_BATCH = 30  # DexScreener's limit of token addresses per call
+# Quote tokens whose USD value DexScreener knows reliably: wrapped SOL, USDC, USDT. A pair
+# quoted in another meme token takes that token's USD price, which can be wildly wrong.
+TRUSTED_QUOTES = frozenset(
+    {
+        "So11111111111111111111111111111111111111112",
+        "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+    }
+)
 # Reason: pool and AMM accounts hold most of the supply after launch; counting them as
 # "holders" would make every coin look concentrated. RugCheck names them in knownAccounts.
 POOL_ACCOUNT_TYPES = frozenset({"AMM", "LOCKER", "POOL"})
@@ -131,12 +140,13 @@ def parse_new_pools(payload: Any) -> list[dict[str, Any]]:
     return out
 
 
-def parse_pairs(payload: Any) -> dict[str, dict[str, Any]]:
+def parse_pairs(payload: Any, quotes: frozenset[str] | None = None) -> dict[str, dict[str, Any]]:
     """
     Parse DexScreener ``/tokens/v1/solana/<addresses>``: the deepest pair per token.
 
     Args:
         payload (Any): Decoded answer (a list of pairs).
+        quotes (frozenset[str] | None): If given, only pairs quoted in one of these tokens.
 
     Returns:
         dict[str, dict[str, Any]]: Token address to its snapshot fields.
@@ -144,7 +154,8 @@ def parse_pairs(payload: Any) -> dict[str, dict[str, Any]]:
     best: dict[str, dict[str, Any]] = {}
     for p in payload if isinstance(payload, list) else []:
         token = (p.get("baseToken") or {}).get("address")
-        if not token:
+        quote = (p.get("quoteToken") or {}).get("address")
+        if not token or (quotes is not None and quote not in quotes):
             continue
         liq = _f((p.get("liquidity") or {}).get("usd"))
         old = best.get(token)
@@ -157,6 +168,7 @@ def parse_pairs(payload: Any) -> dict[str, dict[str, Any]]:
         best[token] = {
             "pair": p.get("pairAddress"),
             "dex": p.get("dexId"),
+            "quote_token": quote,
             "price_usd": _f(p.get("priceUsd")),
             "liquidity_usd": liq,
             "fdv_usd": _f(p.get("fdv")),
@@ -278,10 +290,12 @@ class Sources:
         self.limiter.wait("gecko")
         return parse_new_pools(self.get(f"{GECKO}/new_pools?page=1"))
 
-    def pairs(self, tokens: list[str]) -> dict[str, dict[str, Any]]:
+    def pairs(
+        self, tokens: list[str], quotes: frozenset[str] | None = None
+    ) -> dict[str, dict[str, Any]]:
         """Snapshot fields for up to ``DEX_BATCH`` tokens (DexScreener)."""
         self.limiter.wait("dex")
-        return parse_pairs(self.get(f"{DEXSCREENER}/{','.join(tokens[:DEX_BATCH])}"))
+        return parse_pairs(self.get(f"{DEXSCREENER}/{','.join(tokens[:DEX_BATCH])}"), quotes)
 
     def safety(self, token: str) -> dict[str, Any]:
         """RugCheck safety fields for one token."""

@@ -1,0 +1,2 @@
+### Fixed
+- Follow lane booked fake wins of up to +$2.97M on "rug" closes (equity $805k from $10k): prices came from pairs quoted in junk tokens once a coin's real pool emptied, and the 90%-capped impact model paid out far more than the pool held. The watch now prices only SOL/USDC/USDT pairs and names the pair, fills use constant-product math (a sale never fetches more than the pool's quote side), take-profit steps on one price sell as one swap, empty pools are skipped, and a rug sells at no more than the price before the collapse (ADR-085 amendment).

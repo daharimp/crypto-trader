@@ -239,6 +239,7 @@ class WatchState:
                     "price_usd": p["price_usd"],
                     "liquidity_usd": p.get("liquidity_usd"),
                     "dex": p.get("dex"),
+                    "pair": p.get("pair"),
                     "pair_created_ms": p.get("pair_created_ms"),
                 }
             )

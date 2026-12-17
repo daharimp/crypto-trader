@@ -52,3 +52,24 @@ public Solana RPC websocket is free and keyless, and one ``logsSubscribe`` per w
 - pump.fun's terms exclude US users, so a live version of this lane needs a venue the owner
   can use; live trading is a separate, owner-approved change.
 - Next: group linked wallets (SOL funding transfers, same-block buys) into one player.
+
+## Amendment, 2026-12-17: pricing that a pool can actually pay
+
+The first day booked fake wins of up to +$2.97M on ~$500 trades, all on "rug" closes: when a
+coin's real pool emptied, the deepest pair DexScreener still listed was quoted in some other
+token, whose own USD price was wrong (a 0.000039 coin showed 0.4937). The old impact model,
+capped at 90%, then paid 10% of that paper value on the sale. The fake equity also inflated
+every later position to $10k-$40k, which lost ~95% a trade in small pools.
+
+- The watch prices coins only from pairs quoted in SOL, USDC or USDT, and each ``PRICE`` row
+  names its pair. The recorder keeps its old choice (deepest pair, any quote).
+- Fills use constant-product math: buying ``u`` costs ``price * (1 + 2u/L)``; selling tokens
+  worth ``v`` returns ``v / (1 + 2v/L)``, never more than the pool's quote side (``L/2``).
+  The 1% swap fee comes off each side. Take-profit steps hit on one price sell as one swap.
+  A coin with no liquidity is skipped (``no_liquidity``).
+- A rug exit sells at no more than the last price before the collapse: pulling liquidity never
+  raises what tokens fetch.
+
+No risk value changes (UD-40 is untouched) and the version stays 1, so the running paper run
+is not reset: its next restart replays it from its start with the corrected pricing. Journal
+rows already written stay as they were; the summary reflects the replay.

@@ -26,7 +26,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import ai_lessons, entry_review
 from .backtest import Bar
@@ -102,6 +102,13 @@ class AiCall(BaseModel):
     # ADR-079: why an entry is skipped; ``trend`` is refused (the rule owns the direction).
     skip_basis: entry_review.SkipBasis | None = None
     reason: str = Field(default="", max_length=400)
+
+    @field_validator("skip_basis", mode="before")
+    @classmethod
+    def _known_basis(cls, v: object) -> object:
+        # Reason: one odd word from a free model must not void the whole answer (its exits
+        # too); an unknown basis is treated as none and the reason check still applies.
+        return v if v in entry_review.BASES else None
 
 
 class AiAnswer(BaseModel):

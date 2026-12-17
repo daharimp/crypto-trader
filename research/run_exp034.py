@@ -19,7 +19,8 @@ Guards (a guard "refuses" a skip, so the rule enters at that bar's price):
 * ``no_direction`` an estimate of the new entry prompt's main rule: skips whose stated reason
                 argues with the trend rule's direction (longer trend, SMA200, macro risk-off,
                 downtrend) are refused; skips about entry location (chasing, bounce, thin book,
-                an imminent event) still stand. Keyword-based, so only a rough guide;
+                an imminent event) still stand. Uses ``entry_review.skip_refusal``
+                itself, so it refuses what code now refuses (no ``skip_basis`` then);
 * ``no_event``  a broader estimate of the new entry prompt: skips whose stated reason is a scheduled
                 macro event, the macro regime or the longer trend (things the prompt now says
                 are not reasons) are refused. Keyword-based, so only a rough guide.
@@ -41,25 +42,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from trader.perps import entry_review
+
 BAR_HOURS = {"paper": 4, "spot-perps": 4, "main-500": 4, "spot-perps-500": 4}
 TEN_K = {"paper", "degen", "spot-perps"}
-# Reasons that argue with the rule's direction, per side of the skipped entry.
-DIRECTION = {
-    "long": re.compile(
-        r"SMA ?200|counter[- ]trend|against (the )?(longer |longer-term )?trend|risk[_ -]off|"
-        r"downtrend|down-trending|trending_down|lower highs",
-        re.IGNORECASE,
-    ),
-    "short": re.compile(
-        r"counter[- ]trend|against (the )?(longer |longer-term )?trend|risk[_ -]on|uptrend|"
-        r"trending_up|higher lows|above (the )?SMA ?200",
-        re.IGNORECASE,
-    ),
-}
 
 
 def _against(e: dict[str, Any]) -> bool:
-    return bool(DIRECTION[e["side"]].search(e.get("reason") or ""))
+    """The production check (ADR-079), so the replay measures exactly what code refuses."""
+    return entry_review.skip_refusal(e["side"], None, e.get("reason") or "") is not None
 
 
 NOT_A_REASON = re.compile(

@@ -32,9 +32,15 @@ could enforce; marks Dec 16 12:00, Dec 16 20:00 and Dec 17 03:20 UTC.
 | Breaker after a poor graded record | 0 (grades come 24h late) | 0 to -0.9R |
 | Refuse skips that argue with the direction | **+1.35, +1.33, +1.40R** | **0, 0, 0** |
 
-Only the last is better at every mark on both groups; it removes 22 wrong and 1 right graded
-skip call. About 20 episodes over two days: a direction, not a measurement. The replay cannot
-show how the models answer the new prompt; the forward grades will.
+Only the last is better on the $10k bots at every mark and equal (no change) on the twins; it
+removes 22 wrong and 1 right graded skip call, and the skips it keeps grade 9 right / 9 wrong.
+Limits, from the separate review: the whole $10k gain is one HYPE-long episode on three
+correlated bots (so close to one data point); the twins are unchanged because none of their
+reasons argued direction, which is not proof they are protected; the price path is sampled
+hourly from the journals, so stops hit inside a bar are missed and refused entries score a bit
+high; and the replay cannot show how the models answer the new prompt (including the
+orchestrator and challenger wording). It is a direction, not a measurement; the forward
+grades decide. The replay calls the production check (`entry_review.skip_refusal`).
 
 ## Decision
 
@@ -46,7 +52,9 @@ show how the models answer the new prompt; the forward grades will.
    as a decisive objection.
 2. Code refuses a skip whose basis is `trend`, or whose reason argues with the side by the
    words the replay used (`entry_review.AGAINST_DIRECTION`, side-aware: "downtrend" supports a
-   short). A refused skip is journaled (`AI_DECISION`, `refused`) and the rule enters, exactly
+   short; "a counter-trend bounce" or "below SMA200, chases a drop" on a short are location
+   and stand). An unknown `skip_basis` is read as none, so one odd word never voids the rest
+   of the answer. A refused skip is journaled (`AI_DECISION`, `refused`) and the rule enters, exactly
    as without the AI. `skip_basis` is journaled for the daily review.
 3. No cap on consecutive skips and no breaker: both flipped sign or did nothing.
 4. No model change. The models did what the prompt told them; a stronger model is a separate

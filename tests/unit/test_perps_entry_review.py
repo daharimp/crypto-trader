@@ -54,12 +54,26 @@ def test_skip_refusal_edges() -> None:
     assert entry_review.skip_refusal("long", "trend", "") == entry_review.REFUSED
 
 
-def test_a_skip_basis_outside_the_list_is_a_bad_answer() -> None:
-    try:
-        ai.AiCall.model_validate({"market": "ETH", "action": "skip", "skip_basis": "vibes"})
-    except ValueError:
-        return
-    raise AssertionError("an unknown skip_basis must not validate")
+def test_an_unknown_skip_basis_keeps_the_rest_of_the_answer() -> None:
+    answer = _answer(
+        {"market": "ETH", "action": "skip", "skip_basis": "macro", "reason": "thin book"},
+        {"market": "SOL", "action": "hold"},
+    )
+    assert answer.calls[0].skip_basis is None and len(answer.calls) == 2
+    skipped, e = _skip(PerpSide.LONG, skip_basis="vibes", reason="below SMA200, bearish macro")
+    assert skipped == set() and e["refused"] == entry_review.REFUSED
+
+
+def test_location_reasons_that_mention_the_averages_still_stand() -> None:
+    for side, reason in [
+        ("short", "price 12% below SMA200, entry chases a drop"),
+        ("short", "risk of a counter-trend bounce after a 9% drop"),
+        ("short", "shorting into higher lows bounce"),
+    ]:
+        assert entry_review.skip_refusal(side, "entry_location", reason) is None, reason
+    for reason in ["below the 200-bar average", "200 SMA overhead in extreme fear",
+                   "against the 4h trend"]:  # fmt: skip
+        assert entry_review.skip_refusal("long", "entry_location", reason), reason
 
 
 def test_every_model_on_the_panel_is_told_the_rule_owns_the_direction() -> None:

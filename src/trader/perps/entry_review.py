@@ -21,18 +21,24 @@ import re
 from typing import Literal
 
 SkipBasis = Literal["entry_location", "event", "liquidity", "trend"]
+BASES = ("entry_location", "event", "liquidity", "trend")
 
-# Reason: these are the words EXP-2026-034 validated, per side of the skipped entry. For a
-# short, "risk-off" or "downtrend" support the entry, so they are not refused there.
+# Reason: these are the words EXP-2026-034 validated, per side of the skipped entry, narrowed
+# after review so location reasons survive: a short skipped for "a counter-trend bounce" or
+# "into higher lows" is about where it enters, not which way. For a short, "risk-off" or
+# "downtrend" support the entry, so they are not refused there.
+_COUNTER = r"counter[- ]trend(?! (bounce|rally|squeeze|move|spike|pop))"
+_AGAINST = r"against (the )?(longer|longer-term|higher[- ]timeframe|daily|4h)? ?trend"
 AGAINST_DIRECTION = {
     "long": re.compile(
-        r"SMA ?200|counter[- ]trend|against (the )?(longer |longer-term )?trend|risk[_ -]off|"
+        rf"{_COUNTER}|{_AGAINST}|below (the )?(SMA ?200|200[- ](bar|day|period) (average|SMA|MA)"
+        r"|200 SMA)|(under|beneath) (the )?SMA ?200|risk[_ -]off|bearish macro|extreme fear|"
         r"downtrend|down-trending|trending_down|lower highs",
         re.IGNORECASE,
     ),
     "short": re.compile(
-        r"counter[- ]trend|against (the )?(longer |longer-term )?trend|risk[_ -]on|uptrend|"
-        r"trending_up|higher lows|above (the )?SMA ?200",
+        rf"{_COUNTER}|{_AGAINST}|above (the )?(SMA ?200|200[- ](bar|day|period) (average|SMA|MA)"
+        r"|200 SMA)|risk[_ -]on|bullish macro|extreme greed|uptrend|trending_up",
         re.IGNORECASE,
     ),
 }

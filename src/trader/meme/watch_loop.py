@@ -19,7 +19,7 @@ from typing import Any
 import aiohttp
 
 from trader.meme.recorder import EventLog
-from trader.meme.sources import DEX_BATCH, Sources
+from trader.meme.sources import DEX_BATCH, TRUSTED_QUOTES, Sources
 from trader.meme.walletwatch import WatchSettings, WatchState, looks_like_trade
 
 
@@ -255,7 +255,11 @@ class WatchLoop:
             coins = self.state.coins_to_price(_now())
             for i in range(0, len(coins), DEX_BATCH):
                 try:
-                    pairs = await asyncio.to_thread(self.sources.pairs, coins[i : i + DEX_BATCH])
+                    # Reason: only SOL/USDC/USDT pairs; a pair quoted in a junk token priced a
+                    # 0.000039 coin at 0.49 when its real pool emptied (Dec 17).
+                    pairs = await asyncio.to_thread(
+                        self.sources.pairs, coins[i : i + DEX_BATCH], TRUSTED_QUOTES
+                    )
                 except (OSError, ValueError):
                     continue
                 self._write(self.state.on_prices(pairs, _now()))

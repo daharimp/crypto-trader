@@ -178,6 +178,7 @@ class FollowPosition:
 @dataclass
 class _Coin:
     price: float | None = None
+    prev_price: float | None = None
     liquidity: float = 0.0
     pair_created_ms: float | None = None
     signal: dict[str, Any] | None = None
@@ -209,11 +210,22 @@ class FollowLane:
         )
 
     def _fill(self, price: float, usd: float, liquidity: float, buy: bool) -> float:
-        # Reason: same pool model as Moonbot: a trade of ``usd`` moves the price by about
-        # 2*usd/liquidity, and the swap fee comes on top.
-        impact = min(2 * usd / liquidity, 0.9) if liquidity > 0 else 0.9
+        """
+        Average price per token for a swap of ``usd`` worth in a constant-product pool.
+
+        Half of ``liquidity`` is the pool's quote side. Buying ``usd`` costs on average
+        ``price * (1 + 2*usd/liquidity)``; selling tokens worth ``usd`` returns
+        ``usd / (1 + 2*usd/liquidity)``, which can never exceed the quote side however many
+        tokens are sold. The swap fee comes off each side. An empty pool fills nothing.
+        """
+        # Reason: the old linear model capped impact at 90%, so a sale far larger than the
+        # pool still returned 10% of its paper value: a rug priced from another market booked
+        # +$482k on a $423 position (Dec 17). Constant-product math bounds every sale.
         fee = float(self.p.swap_fee_pct) / 100
-        return price * (1 + impact + fee) if buy else price * max(1 - impact - fee, 0.0)
+        if liquidity <= 0:
+            return float("inf") if buy else 0.0
+        ratio = 2 * usd / liquidity
+        return price * (1 + ratio) * (1 + fee) if buy else price / (1 + ratio) * (1 - fee)
 
     def step(self, e: dict[str, Any]) -> list[dict[str, Any]]:
         """Apply one watch event (``WALLET_TRADE`` or ``PRICE``); returns journal rows."""
@@ -263,6 +275,7 @@ class FollowLane:
     def _on_price(
         self, mint: str, coin: _Coin, e: dict[str, Any], now: str
     ) -> list[dict[str, Any]]:
+        coin.prev_price = coin.price
         coin.price = float(e.get("price_usd") or 0.0) or coin.price
         coin.liquidity = float(e.get("liquidity_usd") or 0.0)
         coin.pair_created_ms = e.get("pair_created_ms") or coin.pair_created_ms
@@ -283,6 +296,8 @@ class FollowLane:
                 return self._skip(mint, coin, now, "not_early")
         if len(self.positions) >= self.p.max_open_positions:
             return self._skip(mint, coin, now, "max_open_positions")
+        if coin.liquidity <= 0:
+            return self._skip(mint, coin, now, "no_liquidity")  # nothing to buy from
         return self._open(mint, coin, now)
 
     def _open(self, mint: str, coin: _Coin, now: str) -> list[dict[str, Any]]:
@@ -336,7 +351,12 @@ class FollowLane:
         pos.peak_liquidity = max(pos.peak_liquidity, coin.liquidity)
         f = self.p.filters
         if pos.peak_liquidity and coin.liquidity < pos.peak_liquidity * f.rug_liquidity_fraction:
-            return [self._close(mint, coin, price, now, "rug")]
+            # Reason: pulling liquidity never raises what the tokens fetch. A price far above
+            # the last one at the moment of a collapse comes from another market (the deepest
+            # pair switched to a pool quoted in some other token), so sell at no more than
+            # the last price before it.
+            rug_price = min(price, coin.prev_price or price)
+            return [self._close(mint, coin, rug_price, now, "rug")]
         if pos.exit_reason and now >= (pos.exit_after or now):
             waited = (_ts(now) - _ts(pos.exit_after or now)).total_seconds()
             if waited >= f.latency_s:
@@ -345,12 +365,17 @@ class FollowLane:
             return [self._close(mint, coin, price, now, "stop")]
         out: list[dict[str, Any]] = []
         xs, pcts = self.p.take_profit_xs, self.p.take_profit_close_pct
+        to_sell = 0.0
         while pos.step < len(xs) and price >= pos.entry_price * float(xs[pos.step]):
-            self._sell(pos, coin, pos.tokens_at_open * float(pcts[pos.step]) / 100, price)
+            to_sell += pos.tokens_at_open * float(pcts[pos.step]) / 100
             pos.step += 1
             out.append(
                 {"type": "TAKE_PROFIT", "ts": now, "mint": mint, "step": pos.step, "price": price}
             )
+        if to_sell:
+            # Reason: steps hit on the same price go out as one swap, so they share the pool
+            # instead of each taking the whole of it.
+            self._sell(pos, coin, to_sell, price)
         if pos.tokens <= 1e-12:
             return out + [self._close(mint, coin, price, now, "ladder_done")]
         if (_ts(now) - _ts(pos.opened)).total_seconds() / 60 >= float(self.p.time_stop_min):

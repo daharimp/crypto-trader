@@ -6,6 +6,7 @@ import dataclasses
 import json
 import signal
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -199,6 +200,32 @@ def _ai_for(
     if params.ai_authority == "full":
         status += ", full authority (ADR-086)"
     return ask, cfg, status, analyst
+
+
+def _intel_refresher(params: PerpsParams) -> Callable[[], None]:
+    """
+    The main loop's hourly market-intel refresh (ADR-073 amendment).
+
+    The snapshot no longer waits for an AI request: each service tries once a minute and the
+    first one in a new UTC hour takes it. A failure is logged and never stops the session.
+    """
+    from trader.intel.refresh import refresh_if_stale
+    from trader.perps.ai_news import fetch_news
+
+    root = data_root()
+    coins = _traded_coins(params)
+    warned = {"flag": False}
+
+    def refresh() -> None:
+        try:
+            refresh_if_stale(root, coins, fetch_news)
+            warned["flag"] = False
+        except Exception as exc:  # noqa: BLE001 - intel is advisory; trading goes on
+            if not warned["flag"]:
+                typer.echo(f"market intel refresh failed: {type(exc).__name__}: {exc}", err=True)
+            warned["flag"] = True
+
+    return refresh
 
 
 def _traded_coins(params: PerpsParams) -> list[str]:
@@ -418,6 +445,7 @@ def paper_run(
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
     alerter.send(f"session {'resumed' if resumed else 'started'} (simulated money); {ai_status}")
+    refresh_intel = _intel_refresher(params)
     failing = False
     while not stop["flag"]:
         now = datetime.now(UTC)
@@ -438,6 +466,7 @@ def paper_run(
                 if not failing:
                     alerter.send(f"cycle failed, will retry: {type(exc).__name__}: {exc}")
                 failing = True
+        refresh_intel()
         time.sleep(60)
     typer.echo("perps paper session stopped")
 

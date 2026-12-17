@@ -71,3 +71,17 @@ changes. A broken or missing intel file never blocks a decision.
   calls cannot be replayed honestly.
 - Moonbot has no model step; its meme section is for the owner and the meme thread until
   Moonbot gains one.
+
+## Amendment (2026-12-17): refresh hourly from the main loop, not from an AI request
+
+The snapshot was only taken inside the macro analyst's refresh, which runs only when a bot asks
+the AI something. On Dec 17 every bot was flat with no signal after 16:07 UTC, so nothing was
+asked and `state/market-intel.json` stayed at 16:07 for hours (the watchdog flagged it). Earlier
+multi-hour gaps (12:07 to 16:05) had the same cause.
+
+Now every perps service's main loop calls `trader.intel.refresh.refresh_if_stale` once a minute
+after its cycle. The first service in a new UTC hour takes the snapshot (with headlines); a
+non-blocking lock (`state/market-intel.lock`) makes the others skip, and a failure is printed
+once and never stops the session. The macro analyst still refreshes its own view as before. The
+snapshot is taken at about :00-:01 each hour, before the status push at :20 and the Claude
+report at :30. Still advisory and paper only: nothing here can touch a trade.

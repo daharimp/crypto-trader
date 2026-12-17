@@ -33,6 +33,23 @@
   case, and a failure case for new features.
 - Record your own implementation decisions as ADRs (`docs/decisions/ADR-0NN-*.md`).
 
+### Pull requests and commits (owner rule, 2026-12-17)
+Every pull request, from any person or agent, follows `.github/PULL_REQUEST_TEMPLATE.md` and
+`CONTRIBUTING.md`. The owner shows these PRs to others, so keep them short and exact:
+- Title: under ~70 characters, says the outcome, names ADR/EXP/UD IDs, and ends in
+  "(research only)" or "(docs only)" when true.
+- **What and why**: the owner's reason first (quote or UD card, with the UTC time), then one
+  bullet per real change. Then **Risk / paper status**: whether any stop, size, leverage,
+  ladder or other risk value changed, whether a run is reset, and that it is paper only.
+- **How it was tested**: the commands run and their results (pytest, ruff, mypy, CI on the
+  head commit), and the new test files. Never claim a check that was not run.
+- **Safety checklist**: every item checked and true; where an item does not apply, say why
+  on that line instead of ticking it silently.
+- No padding: no repeated summaries, no internal process notes, no profit promises. Edit the
+  description when the diff changes so it stays accurate.
+- Commit messages: imperative subject under ~72 characters, blank line, what and why, with
+  decision IDs.
+
 ### Daily review: grade the AI (ADR-059, ADR-060)
 The daily scheduled review also checks the AI step on every perps bot, from the event logs
 (`logs/perps-*-events.jsonl` in the ops repo) since the last review, and on both Moonbots

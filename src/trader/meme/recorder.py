@@ -6,7 +6,9 @@ Every cycle it may:
 2. snapshot price, liquidity, volume and buy/sell counts of tracked coins (``SNAPSHOT``);
 3. read RugCheck safety at set ages (``SAFETY``);
 4. read the pool's recent trades with buyer wallets at set ages (``TRADES``);
-5. stop tracking coins older than the tracking window (``POOL_DONE``).
+5. stop tracking coins older than the tracking window (``POOL_DONE``);
+6. read the trades of coins a Moonbot account holds every couple of minutes (wallet watch,
+   ADR-081), from the open positions in ``data/state/moonbot*-summary.json``.
 
 Events go to ``data/meme/recorder/<YYYY-MM-DD>.jsonl`` (older days gzipped); the working state
 (tracked pools, cursors, heartbeat) goes to ``data/state/meme-recorder.json``. A failing
@@ -61,6 +63,9 @@ class RecorderSettings(BaseModel):
     # A rugged pool stops being tracked this long after the rug (its post-rug reads done), so
     # dead coins do not hold tracking slots that new coins need (ADR-071).
     rug_keep_min: float = Field(ge=0)
+    # Wallet watch (ADR-081): coins a Moonbot account holds get their trades read this often
+    # (seconds), so a creator or scam-wallet sell shows up within minutes. 0 turns it off.
+    watch_trades_every_s: float = Field(default=0, ge=0)
 
 
 def load_settings(path: Path) -> RecorderSettings:
@@ -208,6 +213,7 @@ class Recorder:
         events += self._checks(now, "safety", self.s.safety_at_min)
         events += self._checks(now, "trades", self.s.trades_at_min)
         events += self._rug_reads(now)
+        events += self._watch(now)
         self.log.write(now, events)
         self.state["last_cycle_utc"] = now.isoformat()
         self._save()
@@ -408,6 +414,45 @@ class Recorder:
             if safety is not None and trades is not None:
                 pool["rug_reads_left"] = 0
                 self.state["last_ok_utc"] = now.isoformat()
+        return events
+
+    def _held(self) -> set[str]:
+        """Pools any Moonbot account holds, from the summaries next to the recorder state."""
+        held: set[str] = set()
+        for path in self.state_path.parent.glob("moonbot*-summary.json"):
+            try:
+                summary = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue  # Reason: a summary being rewritten is read again next cycle
+            held |= {p.get("pool") for p in summary.get("open") or [] if p.get("pool")}
+        return held
+
+    def _watch(self, now: datetime) -> list[dict[str, Any]]:
+        every = self.s.watch_trades_every_s
+        if every <= 0:
+            return []
+        due = []
+        for addr in sorted(self._held()):
+            pool = self.state["pools"].get(addr)
+            last = pool and _ts(pool.get("watch_utc"))
+            if pool and (last is None or (now - last).total_seconds() >= every):
+                due.append((addr, pool))
+        events: list[dict[str, Any]] = []
+        for addr, pool in due[: self.s.max_jobs_per_cycle]:
+            got = self._call("trades", partial(self.src.trades, addr))
+            if got is None:
+                break
+            pool["watch_utc"] = self.state["last_ok_utc"] = now.isoformat()
+            known = set(pool["tx"])
+            fresh = [t for t in got if t["tx"] not in known]
+            pool["tx"] = (pool["tx"] + [t["tx"] for t in fresh])[-TX_KEEP:]
+            if fresh:
+                base = {"pool": addr, "token": pool["token"], "check": "watch"}
+                events.append(
+                    {"type": "TRADES", **base, "age_min": round(self._age_min(pool, now), 1)}
+                    | {"trades": fresh}
+                )
+            self._count("watch")
         return events
 
     def _save(self) -> None:

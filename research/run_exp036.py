@@ -11,7 +11,8 @@ the decision bar only. While it points against the trend rule the bot either:
 * ``flat``: closes the trend position and stays out (an adaptive exit / "cut on a turn");
 * ``flip``: closes it and holds the turn side at ``rev_pct`` of equity, own stop and ladder.
 
-Turn detectors (N in bars of the account's timeframe):
+Turn detectors (N in 4h bars: the feed's trend view is 4h closes plus the current bar's close,
+on degen too, so D24 there is 4 days, not 24 hours):
 
 * ``D<N>``: the close breaks the highest (lowest) close of the previous N bars against the
   trend; off when it crosses back through the previous N/2 extreme (EXP-2026-031's rule).

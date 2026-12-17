@@ -9,7 +9,7 @@ import typer
 
 from trader.cli.meme import moonbot_files, moonbot_name
 from trader.common.paths import configs_root, data_root
-from trader.perps.history import with_history
+from trader.perps.history import read_events, with_history
 from trader.perps.params import (
     PerpsConfigUnresolvedError,
     load_perps_file,
@@ -21,6 +21,7 @@ from trader.perps.session import read_status
 from trader.profiles.loader import ConfigLoadError, load_yaml
 from trader.risk.controls import PersistedKillSwitch
 from trader.ui.data import (
+    kraken_has,
     kraken_public_ohlc,
     position_stops,
     read_equity_bars,
@@ -29,6 +30,7 @@ from trader.ui.data import (
 from trader.ui.meme import MemeFeed
 from trader.ui.moonbot import moonbot_payload, starting_balance
 from trader.ui.server import Sources, serve
+from trader.ui.trade_view import trade_payload
 
 app = typer.Typer(help="Read-only dashboard (ADR-026).", no_args_is_help=True)
 
@@ -79,6 +81,35 @@ def _paper_account(account: str) -> dict[str, Any] | None:
     except (ValueError, PerpsConfigUnresolvedError) as exc:
         return {**out, "settings_error": f"{type(exc).__name__}: {exc}"}
     return {**out, "account": account, "settings": settings_summary(p)}
+
+
+def _trade(src: Sources, account: str, coin: str, opened: str) -> dict[str, Any] | None:
+    """One trade with its candles and AI calls, for the trade chart (ADR-079)."""
+    from trader.cli.perps import ACCOUNTS, account_paths
+
+    symbol = f"{coin}/USD"
+    if account not in ACCOUNTS or not kraken_has(symbol):
+        return None
+    state, events = account_paths(data_root(), account)
+    try:
+        ladder = settings_summary(load_perps_params(file_name=ACCOUNTS[account][0]))["take_profits"]
+    except (ValueError, PerpsConfigUnresolvedError):
+        ladder = None
+    return trade_payload(
+        read_events(events),
+        coin,
+        opened,
+        lambda tf: src.rows(symbol, tf),
+        ladder,
+        stop_now=position_stops(state).get(coin, {}).get("stop_price"),
+    )
+
+
+def _live_logs() -> dict[str, Any]:
+    """Event logs the live stream watches (ADR-079), by the account name the page uses."""
+    from trader.cli.perps import ACCOUNTS, RETIRED, account_paths
+
+    return {a: account_paths(data_root(), a)[1] for a in ACCOUNTS if a not in RETIRED}
 
 
 def _top10_markets() -> list[str]:
@@ -140,7 +171,12 @@ def serve_cmd(
         meme=feed.payload,
         moonbot=_moonbot,
         twins=twins,
+        trade_accounts=frozenset(
+            {"main", "degen", "spot-perps", "main-500", "degen-500", "spot-perps-500"}
+        ),
+        live_logs=_live_logs(),
     )
+    src.trade = lambda a, c, o: _trade(src, a, c, o)
     # Reason: in Docker the server binds 0.0.0.0 inside the container, while compose
     # publishes it on the host's 127.0.0.1 only (docker-compose.yml, ADR-026).
     in_container = os.environ.get("TRADER_IN_CONTAINER") == "1"

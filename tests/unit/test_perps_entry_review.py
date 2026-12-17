@@ -1,4 +1,4 @@
-"""AI entry skips may not argue with the trend rule's direction (ADR-079). Values are TEST
+"""AI entry skips may not argue with the trend rule's direction (ADR-082). Values are TEST
 FIXTURES with no market meaning."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# ADR-079: AI entry skips leave the direction to the trend rule
+# ADR-082: AI entry skips leave the direction to the trend rule
 
 - Status: accepted (paper only)
 - Date: 2026-12-17
@@ -20,7 +20,7 @@ six perps accounts, and 3 right / 23 wrong on the $10k bots. Reading every skip 
 - The $500 twins' skips were about entry location: chasing a drop, into a bounce, thin book,
   an event hours away. Most of them (LINK shorts) saved money.
 
-## Experiment (EXP-2026-034, `research/run_exp034.py`, `research/exp034-results.txt`)
+## Experiment (EXP-2026-035, `research/run_exp035.py`, `research/exp035-results.txt`)
 
 Each run of consecutive skips (an episode, as in EXP-2026-032) scored in R under guards code
 could enforce; marks Dec 16 12:00, Dec 16 20:00 and Dec 17 03:20 UTC.

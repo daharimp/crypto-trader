@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
+from .chart_levels import chart_take_profit
 from .math import PerpSide, fee_usd, is_liquidatable, pnl_usd, price_text, remaining_collateral
 from .params import PerpsParams
 from .position import PerpPosition
@@ -50,6 +51,9 @@ class PaperPerpsAccount:
     confidence: dict[str, Decimal] = field(default_factory=dict)
     # ADR-059: markets whose trade closed with a net gain today (the AI may re-enter them).
     won_today: set[str] = field(default_factory=set)
+    # ADR-079: each market's confirmed 4h swing (highs, lows), set by the caller before
+    # signals are applied; read only when TP1 is placed from the chart.
+    chart_levels: dict[str, tuple[list[Decimal], list[Decimal]]] = field(default_factory=dict)
 
     @classmethod
     def start(cls, params: PerpsParams, now: datetime) -> PaperPerpsAccount:
@@ -220,6 +224,8 @@ class PaperPerpsAccount:
         ladder = self.params.take_profits
         if ladder is None or p.initial_stop is None or step >= len(ladder):
             return None
+        if step == 0 and p.chart_tp1 is not None:
+            return p.chart_tp1
         sign = Decimal(1) if p.side == PerpSide.LONG else Decimal(-1)
         r = abs(p.entry_price - p.initial_stop)
         return p.entry_price + sign * ladder[step][0] * r
@@ -242,7 +248,7 @@ class PaperPerpsAccount:
         """
         ladder = self.params.take_profits
         p = self.positions.get(m)
-        if ladder is None or p is None:
+        if p is None or (ladder is None and self.params.breakeven_at_r is None):
             return
         if p.initial_stop is None:
             # Reason: a position opened before the ladder existed gets one from its stop.
@@ -250,7 +256,8 @@ class PaperPerpsAccount:
             if p.initial_stop is None:
                 return
         sign = Decimal(1) if p.side == PerpSide.LONG else Decimal(-1)
-        while p.tps_hit < len(ladder):
+        moved = self._breakeven(p, favorable, now)
+        while ladder is not None and p.tps_hit < len(ladder):
             level = self.tp_price(p, p.tps_hit)
             assert level is not None
             if (favorable - level) * sign < 0:
@@ -271,9 +278,41 @@ class PaperPerpsAccount:
             if old is None or (new - old) * sign > 0:
                 p.moved_stop = new
         stop = self.stop_price(p)
-        if p.tps_hit and close is not None and stop is not None and (close - stop) * sign <= 0:
+        locked = p.tps_hit or moved
+        if locked and close is not None and stop is not None and (close - stop) * sign <= 0:
             self.close(m, {m: close}, now, reason="STOP_LOSS")
             self.stopped_today.add(m)
+
+    def _breakeven(self, p: PerpPosition, favorable: Decimal, now: datetime) -> bool:
+        """
+        Move the stop to entry, fees covered, once the trade is ``breakeven_at_r`` up (ADR-079).
+
+        Args:
+            p (PerpPosition): Open position with its opening stop known.
+            favorable (Decimal): The bar's favorable extreme.
+            now (datetime): Current time (UTC).
+
+        Returns:
+            bool: True if the stop moved on this bar.
+        """
+        at_r = self.params.breakeven_at_r
+        if at_r is None or p.initial_stop is None or p.tps_hit:
+            return False
+        sign = Decimal(1) if p.side == PerpSide.LONG else Decimal(-1)
+        r = abs(p.entry_price - p.initial_stop)
+        if r == 0 or (favorable - p.entry_price) * sign < at_r * r:
+            return False
+        fees = (self.params.open_fee_bps + self.params.close_fee_bps) / Decimal(10_000)
+        new = p.entry_price * (1 + sign * fees)
+        old = self.stop_price(p)
+        # Reason: a stop only ever moves toward profit (the AI may already have tightened it).
+        if old is not None and (new - old) * sign <= 0:
+            return False
+        p.moved_stop = new
+        self._log(
+            now, "STOP_TO_BREAKEVEN", market=p.market, side=p.side.value, stop=price_text(new)
+        )
+        return True
 
     def _close_part(
         self, market: str, fraction: Decimal, price: Decimal, now: datetime, step: int | str
@@ -381,8 +420,13 @@ class PaperPerpsAccount:
             market, side, pr.size_usd, pr.collateral_usd, pr.entry_price, now, last_accrual=now
         )
         pos.realized_usd = -open_fee
-        if self.params.take_profits is not None:
+        if self.params.take_profits is not None or self.params.breakeven_at_r is not None:
             pos.initial_stop = self.stop_price(pos)
+        chart_max = self.params.take_profit_1_chart_max_r
+        if chart_max is not None and pos.initial_stop is not None and market in self.chart_levels:
+            pos.chart_tp1 = chart_take_profit(
+                side, pos.entry_price, pos.initial_stop, self.chart_levels[market], chart_max
+            )
         self.positions[market] = pos
         sized: dict[str, str] = {}
         if score is not None and self.params.min_collateral_per_position_pct is not None:

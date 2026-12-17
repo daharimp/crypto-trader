@@ -1,5 +1,5 @@
-EXP-2026-034 results (Dec 17 2026, ops repo logs at status 2026-12-17T03:20Z). Past data, not a forecast.
-Command: uv run python research/run_exp034.py <mark> logs/perps-{paper,degen,spot-perps,main-500,degen-500,spot-perps-500}-events.jsonl
+EXP-2026-035 results (Dec 17 2026, ops repo logs at status 2026-12-17T03:20Z). Past data, not a forecast.
+Command: uv run python research/run_exp035.py <mark> logs/perps-{paper,degen,spot-perps,main-500,degen-500,spot-perps-500}-events.jsonl
 
 === mark 2026-12-16T12:00:00+00:00
 degen-500       SOL   short n= 1 12-15T04:16 actual=+0.12 no_veto=-0.06 cap1=+0.12 cap2=+0.12 breaker=+0.12 breaker+cap2=+0.12 no_event=+0.12 no_direction=+0.12 no_direction+cap3=+0.12

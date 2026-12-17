@@ -1,10 +1,10 @@
-"""What may justify an AI ``skip`` of an entry the trend rule wants (ADR-079). Paper only.
+"""What may justify an AI ``skip`` of an entry the trend rule wants (ADR-082). Paper only.
 
 From Dec 15 to Dec 17 2026 the $10k bots' entry skips were graded 3 right / 23 wrong. Almost
 all of the wrong ones argued with the rule's direction: a long refused because the price was
 below its 200-bar average, against the longer trend or in a "risk-off" market. The rule takes
 such entries on purpose (10/30 averages while ranging, both directions, a stop on every
-trade). EXP-2026-034 replayed every skip: refusing only the skips that argue with the
+trade). EXP-2026-035 replayed every skip: refusing only the skips that argue with the
 direction gained about +1.4R on the $10k bots at every mark tested (Dec 16 12:00, 20:00,
 Dec 17 03:20 UTC) and changed nothing on the $500 twins, whose skips were about entry location
 (chasing a drop, into a bounce, thin book, an event an hour away) and mostly saved money.
@@ -23,7 +23,7 @@ from typing import Literal
 SkipBasis = Literal["entry_location", "event", "liquidity", "trend"]
 BASES = ("entry_location", "event", "liquidity", "trend")
 
-# Reason: these are the words EXP-2026-034 validated, per side of the skipped entry, narrowed
+# Reason: these are the words EXP-2026-035 validated, per side of the skipped entry, narrowed
 # after review so location reasons survive: a short skipped for "a counter-trend bounce" or
 # "into higher lows" is about where it enters, not which way. For a short, "risk-off" or
 # "downtrend" support the entry, so they are not refused there.
@@ -45,7 +45,7 @@ AGAINST_DIRECTION = {
 
 REFUSED = (
     "skip argues with the trend rule's direction; the rule takes this side on purpose and "
-    "the stop caps the risk (ADR-079)"
+    "the stop caps the risk (ADR-082)"
 )
 
 PROMPT = """ENTRY QUESTIONS (`entry` coins). Your default is hold: the entry opens with its

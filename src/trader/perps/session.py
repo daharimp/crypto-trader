@@ -31,6 +31,7 @@ from .account_state import settings_change, settings_record
 from .ai_decisions import AiTradeDecisions, Ask
 from .ai_decisions import step as ai_step
 from .backtest import Bar, sma_stance
+from .chart_levels import swing_levels
 from .confidence import confidence_at
 from .math import PerpSide, typical_daily_move
 from .params import PerpsParams
@@ -323,7 +324,9 @@ class PerpsSession:
         # ADR-054: an account that sizes inside a range also reads 4h and daily candles.
         ranged = self.params.min_collateral_per_position_pct is not None
         four = bars if self.timeframe == "4h" else trend if self.trend_timeframe == "4h" else None
-        longer = (four or self._bars("4h"), self._bars("1d")) if ranged else None
+        charted = self.params.take_profit_1_chart_max_r is not None  # ADR-079
+        four = four or (self._bars("4h") if ranged or charted else None)
+        longer = (four, self._bars("1d")) if ranged and four else None
         step = TIMEFRAMES[self.timeframe]
         by_time = {m: {b.open_time_utc: b for b in bs} for m, bs in bars.items()}
         # Reason: the last row of each market is the forming candle, so it is not "completed".
@@ -404,6 +407,8 @@ class PerpsSession:
                     targets[m] = self.signal(closes)
                     views[m] = closes
                 flips = apply_reversals(acct, self.meta, targets, views, at)
+                if charted and four:  # Reason: TP1 at a chart level known by this close.
+                    acct.chart_levels = {m: swing_levels(four[m], closes_at) for m in bars}
                 skipped: set[str] = set()
                 if newest and self.ai_ask and self.ai_cfg and self.params.ai_decisions:
                     done_bars = {m: [b for b in bars[m] if b.open_time_utc <= t] for m in bars}

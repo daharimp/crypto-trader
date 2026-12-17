@@ -85,7 +85,7 @@ give the FINAL calls. You have the decider's `proposal`, the challenger's `objec
 macro backdrop; change it (usually to hold) when a real objection (2-3) stands. Macro
 risk_off argues for banking profit on longs; risk_on the same for shorts. Neither the macro
 regime nor the longer trend is a reason to skip an entry: the trend rule owns the direction
-(ADR-079), so turn such a skip into hold. `intel`, when present, is advisory market context
+(ADR-082), so turn such a skip into hold. `intel`, when present, is advisory market context
 (volume, funding, open interest, depth, regime, bounce risk, upcoming events): it may support
 banking profit, tightening a stop or skipping an entry for its location, an imminent event
 or thin liquidity, never a bigger position or a looser stop. The same rules bind you as the

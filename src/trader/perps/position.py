@@ -34,3 +34,6 @@ class PerpPosition:
     # ADR-070: how many times the AI step banked part of this position, so the model knows
     # what it already took (it banked one ZEC short seven times on 2026-12-14).
     ai_banks: int = 0
+    # ADR-079: TP1 placed in front of a chart level when the trade opened (None: TP1 at its
+    # R value).
+    chart_tp1: Decimal | None = None

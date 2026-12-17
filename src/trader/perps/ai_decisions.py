@@ -99,7 +99,7 @@ class AiCall(BaseModel):
     action: Literal["hold", "take_profit", "tighten_stop", "close", "enter", "skip"]
     close_pct: Decimal | None = Field(default=None, ge=10, le=100)
     stop_price: Decimal | None = Field(default=None, gt=0)
-    # ADR-079: why an entry is skipped; ``trend`` is refused (the rule owns the direction).
+    # ADR-082: why an entry is skipped; ``trend`` is refused (the rule owns the direction).
     skip_basis: entry_review.SkipBasis | None = None
     reason: str = Field(default="", max_length=400)
 

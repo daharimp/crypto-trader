@@ -1,0 +1,93 @@
+EXP-2026-034: growing a $1,000 account on a US 10x venue (research, paper only, 2026-12-17)
+Script: research/run_exp034.py (cells), research/exp034_ruin.py (1-year bootstrap ruin odds).
+Base: the $500 twins (main-500 on 4h, degen-500 on 1h) at $1,000, Coinbase US contract sizes
+(BTC 0.01, ETH 0.1, SOL 5, XRP 500, whole contracts), 5 bps a side, 0.0016%/h carry standing in
+for funding (+F0 = no carry), setup score sizing inside the range, ladder 2R/4R/6R, 30% stop of
+collateral, 50% daily loss limit. No AI step, no reversal flip (neither replays).
+dev 2020-10..2024-01, hold 2024-01..2026-11-24. Past data, not a forecast.
+Independent review found: market order (closes now go first), fee minimum (now 5 bps), ruin
+bootstrap sampling locked-out flat days (now cut at the first 30-day flat stretch). All fixed
+before this table.
+
+Columns: %/yr, max drawdown %, worst day %, end $ (dev | hold); hold trades/day, win %, % of
+trades stopped, average leverage; lock = account fell below one contract and stopped trading;
+P<500 / P<100 = % of 10,000 one-year paths that ever fall below $500 / $100; p10/median/p90
+year-end balance from $1,000.
+
+MAIN cell | DEV %/yr dd worst end | HOLD %/yr dd worst end | tr/day win stop% lev | lock P<500 P<100 p10 med p90
+CUR        |   177   95   -29   27292|    69   94   -35    4566|1.36  42  33  7.7 1.00|F   53    9    229   2115  20851
+SIZE36     |    62   99   -40    4837|   -11   99   -33     720|1.29  42  34  7.5 1.00|F   71   26     69   1202  22770
+SIZE48     |     8  100   -43    1273|    14   99   -37    1451|1.13  43  32  7.4 1.00|F   74   33     45   1015  26324
+STOP20     |   128   95   -28   14551|    -2   93   -23     957|1.82  40  55  7.6 1.00|F   58   11    171   1495  13263
+STOP40     |   276   95   -32   73894|   -10   98   -36     731|1.16  42  20  7.6 1.00|F   55   10    198   1888  17595
+FULL10     |   -64   99   -33      35|   -35   99   -32     292|1.02  41  55  9.4 1.00|T   82   40     28    440   7945
+MAX2       |   124   82   -26   13831|   -31   95   -23     339|0.57  38  44  8.2 1.00|F   45    2    297   1231   5413
+COINS2     |   105   76   -19   10236|   176   75   -18   19011|0.63  45  31  8.5 1.00|F   24    0    601   2315   9161
+COINS3     |   220   82   -27   43710|   150   86   -29   14154|0.97  44  33  7.8 1.00|F   37    2    450   2774  17124
+COINS6     |   110   99   -36   11221|   -27  100   -35     401|1.85  43  35  7.1 1.00|F   70   24     76   1244  21776
+HALF       |   141   71   -15   17377|    69   70   -21    4562|1.40  42  34  7.7 1.00|F   19    0    655   2019   6442
+COINS2_HALF|    63   48   -10    4908|    67   52   -11    4390|0.64  44  32  8.3 1.00|F    5    0    796   1628   3380
+COINS2_S36 |   115   88   -28   12092|   191   92   -26   22142|0.64  45  32  8.5 1.00|F   45    5    322   2447  18782
+CONC2      |   -74  100   -47      12|   -69  100   -47      32|0.56  41  51  9.1 1.00|T   92   71      1     79   6454
+ALLIN1     |   -81  100   -61       5|   -77  100   -62      14|0.07  39  67  9.0 1.00|T  100   98      0      0     14
+L10        |   -64   99   -33      35|   -35   99   -32     292|1.02  41  55  9.4 1.00|T   82   40     28    440   7945
+L20        |   -75  100   -27      12|   -70   99   -33      31|0.42  37  82 19.1 1.00|T  100   97      0      1     34
+L50        |   -83  100   -27       3|   -78  100   -28      13|0.37  29  87 47.6 1.00|T  100  100      0      0      0
+L50_S20    |   -85  100   -18       2|   -78   99   -19      13|0.34  23  87 47.4 1.00|T  100  100      0      0      0
+L20_EQ     |   -64   99   -33      35|   -35   99   -32     291|1.25  41  53 19.0 1.00|T   82   40     26    446   8957
+CUR+F0     |   320   92   -29  105962|   129   94   -30   11067|1.37  42  32  7.7 1.00|F   46    6    343   3022  28941
+HALF+F0    |   212   62   -15   40361|   172   69   -17   18197|1.37  42  32  7.7 1.00|F   12    0    896   2866   9473
+COINS2+F0  |   176   72   -20   27200|   195   79   -18   22880|0.63  45  31  8.5 1.00|F   20    0    716   2816  11057
+CONC2+F0   |   -74  100   -57      13|   -69  100   -43      32|0.34  41  51  9.2 1.00|T   95   83      0     14   2501
+DEGEN cell | DEV %/yr dd worst end | HOLD %/yr dd worst end | tr/day win stop% lev | lock P<500 P<100 p10 med p90
+CUR        |    49   98   -35    3639|   -37   99   -29     266|1.26  38  34  8.8 1.00|F   69   20     92    982  11126
+SIZE36     |    -6  100   -38     807|   -67  100   -34      39|0.77  38  36  8.6 1.00|T   81   44     20    536  15670
+SIZE48     |   -74  100   -49      13|   -71  100   -37      28|0.75  38  34  8.4 1.00|T   91   64      4    139   5420
+STOP20     |   -37   99   -28     220|   -42   98   -23     204|1.58  38  56  8.8 1.00|F   75   24     70    570   4889
+STOP40     |   183   97   -35   29414|   -62   99   -41      61|1.50  38  19  8.7 1.00|T   70   24     79   1136  15995
+FULL10     |   -64  100   -32      35|   -57   99   -27      87|0.89  37  42  9.5 1.00|T   87   49     16    252   4038
+MAX2       |    38   98   -27    2833|   -36   96   -28     277|0.86  38  37  8.7 1.00|F   59    8    169    926   5087
+COINS2     |    68   83   -23    5407|    15   87   -22    1489|0.96  39  26  9.3 1.00|F   48    4    266   1413   7227
+COINS3     |   111   95   -26   11276|   -27   98   -29     401|1.33  39  30  8.8 1.00|F   63   15    134   1240  11425
+COINS6     |     7  100   -36    1242|   -62   99   -33      62|0.74  37  37  8.4 1.00|T   81   42     24    556  14232
+HALF       |   113   73   -19   11729|   -23   90   -16     467|1.39  38  36  9.0 1.00|F   37    1    364   1290   4693
+COINS2_HALF|    51   57   -11    3805|    14   58   -11    1443|0.95  38  25  9.1 1.00|F   17    0    560   1326   3122
+COINS2_S36 |    11   97   -28    1411|     3   97   -30    1095|0.95  39  26  9.2 1.00|F   68   21     90   1087  12095
+CONC2      |   -77  100   -56       9|   -70   99   -51      31|0.32  38  37  9.2 1.00|T   99   93      0      3    216
+ALLIN1     |   -82  100   -63       4|   -77  100   -53      15|0.08  32  51  9.3 1.00|T   99   95      0      0    300
+L10        |   -64  100   -32      35|   -57   99   -27      87|0.89  37  42  9.5 1.00|T   87   49     16    252   4038
+L20        |   -76  100   -27       9|   -70   99   -33      31|0.52  38  78 19.1 1.00|T   99   95      0      2    104
+L50        |   -83  100   -27       3|   -79  100   -28      11|0.44  35  87 47.4 1.00|T  100  100      0      0      0
+L50_S20    |   -82  100   -18       4|   -78   99   -19      13|0.56  33  87 47.2 1.00|T  100  100      0      0      1
+L20_EQ     |   -64  100   -32      37|   -37   99   -27     266|0.98  38  43 19.0 1.00|T   86   48     16    256   4350
+CUR+F0     |   172   94   -35   25774|   -29   99   -31     371|1.67  38  32  8.7 1.00|F   66   20    105   1406  19009
+HALF+F0    |   166   70   -19   24117|    16   84   -21    1547|2.07  38  28  8.7 1.00|F   32    1    446   1814   7421
+COINS2+F0  |   125   82   -23   14036|   112   76   -22    8791|0.98  39  27  9.5 1.00|F   38    2    396   2227  11884
+CONC2+F0   |   -78  100   -48       8|   -69   99   -52      32|0.55  37  41  9.1 1.00|T   94   77      1     48   2661
+
+Cells: CUR twin as is (4 coins, 6-24%); SIZE36/48 9-36% / 12-48%; STOP20/40 stop at 20/40% of
+collateral; FULL10 = L10 every trade at exactly 10x; MAX2 two positions at once; COINS2 BTC+ETH;
+COINS3 +SOL; COINS6 +DOGE+LINK (not on Coinbase); HALF 3-12%; COINS2_HALF BTC+ETH at 3-12%;
+CONC2 two positions at 30-48% at full 10x; ALLIN1 one position at 90% at full 10x; L20/L50 fixed
+20x/50x with the same collateral share and 30% stop (stop 1.5% / 0.6% from entry); L50_S20 50x
+with a 20% stop (0.4%); L20_EQ 20x with half the collateral and a 60% stop = the same position
+size and the same ~3% stop as L10.
+
+Findings:
+1. Bigger bets lose. SIZE36/48, CONC2 and ALLIN1 all end near or below one contract; ALLIN1 is
+   locked out in 98% of one-year paths, CONC2 in ~70% (P<100).
+2. 20x/50x with a 20-30% collateral stop: the stop sits 0.4-1.5% away, 78-87% of trades get
+   stopped, win rate falls to 23-35%, every cell ends at $3-31 on both bots and both windows.
+3. L20_EQ (20x, half the cash, same dollars at risk, same stop) = L10 to the dollar (35 vs 35
+   dev, 291 vs 292 hold): leverage changes the cash posted, not the result. 50x cannot hold a
+   3% stop at all (liquidation is ~1.8% away).
+4. Fixed 10x (FULL10) is much worse than the twin's volatility-based leverage (avg 7.7x): a
+   fixed 3% stop sits inside the noise when the market is wild.
+5. What helps is fewer coins and smaller bets: four correlated coins stopping together is the
+   -29% to -35% day. Main BTC+ETH only: +105/+176%/yr, DD 75%, worst day -19%, P<500 24%,
+   P<100 0%, median $2,315 vs CUR P<500 53%, P<100 9%, median $2,115. COINS2_HALF: DD ~50%,
+   P<500 5%, median $1,628. COINS3: median $2,774, P<500 37%.
+6. Degen is weak in hold whatever the size; BTC+ETH at 3-12% is its least bad.
+7. Funding matters: CUR main hold +69%/yr with the carry, +129%/yr without. Real Coinbase funding
+   is hourly and two-sided; the constant charge is the cautious case.
+8. Trade count falls with fewer coins (main CUR 1.36/day -> COINS2 0.63/day).

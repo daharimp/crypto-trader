@@ -11,7 +11,7 @@ open positions and the coins about to open, and may answer for each:
   points that way; without it such a coin waits for the next UTC day, as before),
 * ``hold``.
 
-With ``ai_authority: full`` (ADR-086) it may also cut at any R and ``open`` on a confirmed
+With ``ai_authority: full`` (ADR-087) it may also cut at any R and ``open`` on a confirmed
 setup; see ``ai_authority``.
 
 Deterministic code has the last word (CLAUDE.md): every answer is checked here and only
@@ -102,7 +102,7 @@ class AiCall(BaseModel):
 
     market: str
     action: Literal["hold", "take_profit", "tighten_stop", "close", "enter", "skip", "open"]
-    # ADR-086: the side for ``open`` (full authority only).
+    # ADR-087: the side for ``open`` (full authority only).
     side: Literal["long", "short"] | None = None
     close_pct: Decimal | None = Field(default=None, ge=10, le=100)
     stop_price: Decimal | None = Field(default=None, gt=0)
@@ -214,7 +214,7 @@ def questions(
     A position is asked about once it is ``ask_from_r`` R in profit. When anything is
     asked, every open position is included so the model sees the whole account; with
     ``act_from_r`` set, one below that many R comes with ``may_act`` False (ADR-076).
-    With ``full`` (ADR-086) every bar is asked, every position may be acted on, and each
+    With ``full`` (ADR-087) every bar is asked, every position may be acted on, and each
     coin with no position and no entry due comes as a ``flat`` question.
     """
     entries: list[Question] = []
@@ -239,7 +239,7 @@ def questions(
         r = r_now(acct, m, fills[m])
         # Reason: Dec 14-15 calls on positions near break-even (asked only because another
         # coin triggered) tightened stops into noise and cut trades the rules kept (ADR-076).
-        # Full authority (ADR-086) lifts that limit; the shadow account measures the cost.
+        # Full authority (ADR-087) lifts that limit; the shadow account measures the cost.
         may_act = full or act_from_r is None or r is None or r >= act_from_r
         held_q.append(Question(m, "position", p.side, may_act))
     flat_q = []
@@ -343,7 +343,7 @@ def apply(
     """
     Check every call, apply the allowed ones (``act``), journal each; return skipped entries.
 
-    ``open`` (ADR-086) records the side it wants in ``steer``; the session points the coin's
+    ``open`` (ADR-087) records the side it wants in ``steer``; the session points the coin's
     target there before the rule moves any position. It needs that side "ok" in ``setups``
     and the coin not in ``exited`` (closed this bar).
 
@@ -389,7 +389,7 @@ def apply(
             mode=mode,
             model=model,
             reason=c.reason,
-            # Reason: an open is graded on the side the AI chose, not the question's (ADR-086).
+            # Reason: an open is graded on the side the AI chose, not the question's (ADR-087).
             side=c.side if c.action == "open" and c.side else (None if q is None else q.side.value),
             open_side=c.side,
             price=None if c.market not in fills else str(fills[c.market]),
@@ -550,7 +550,7 @@ def step(
     setups: dict[str, dict[str, str]] = {}
     exited: set[str] = set()
     if full:
-        # ADR-086: what a reposition needs (volume, RSI, momentum) and no quick flips.
+        # ADR-087: what a reposition needs (volume, RSI, momentum) and no quick flips.
         setups = {m: ai_authority.setup_check(bars[m]) for m in fills if bars.get(m)}
         bar_open = min((b[-1].open_time_utc for b in bars.values() if b), default=clock)
         exited = {

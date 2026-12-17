@@ -365,7 +365,7 @@ class PerpsSession:
             if new and (change := settings_change(self.meta, self.params)) is not None:
                 self.acct._log(now, "SETTINGS_CHANGED", **change)
         acct = self.acct
-        # ADR-086: full AI authority is pulled back when it trails its rules-only copy.
+        # ADR-087: full AI authority is pulled back when it trails its rules-only copy.
         authority_guard(acct, self.meta, self.account, self.state_path.parent, now)
         equity_points: list[dict[str, Any]] = []
         for t in new:
@@ -425,7 +425,7 @@ class PerpsSession:
                         targets, fills, done_bars, views, self.timeframe, at, closes_at,
                         self.meta, self.ai_ta,
                     )  # fmt: skip
-                # ADR-086: a side the AI chose (flip/open) holds until its trade ends.
+                # ADR-087: a side the AI chose (flip/open) holds until its trade ends.
                 steered = apply_steer(acct, self.meta, targets, at)
                 skipped -= steered
                 # Reason: every market's signal is read before any position moves, so

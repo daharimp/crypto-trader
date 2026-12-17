@@ -64,7 +64,7 @@ services:
     <<: *trader
     command: ["perps", "paper", "run", "--account", "spot-perps-500"]
 
-  # Rules-only copies (ADR-086): main and degen's own config with the AI step taken out, so
+  # Rules-only copies (ADR-087): main and degen's own config with the AI step taken out, so
   # full AI authority on main and degen is graded against what the rules alone would do.
   perps-main-rules:
     <<: *trader

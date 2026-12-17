@@ -1,4 +1,4 @@
-"""Full AI authority (ADR-086): cut at any R, reopen only on a confirmed setup, no quick flip.
+"""Full AI authority (ADR-087): cut at any R, reopen only on a confirmed setup, no quick flip.
 Values are TEST FIXTURES with no market meaning."""
 
 from __future__ import annotations

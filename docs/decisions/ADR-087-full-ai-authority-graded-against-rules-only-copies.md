@@ -1,7 +1,7 @@
-# ADR-086: Full AI authority on main and degen, graded against rules-only copies
+# ADR-087: Full AI authority on main and degen, graded against rules-only copies
 
 - Status: accepted (paper only)
-- Date: 2026-12-17
+- Date: 2026-12-17 (numbered ADR-086 at merge in PR 130; renumbered because PR 131 also took 086)
 - Owner decision UD-47 (card, 2026-12-17 18:34 UTC, "Full authority, graded vs shadow").
   Owner, after the Dec 17 squeeze: "we need to be adaptable ... the aim is fast flips ... all
   of the above"; "I need the AI to be a partner with the research that we've done. But yes,

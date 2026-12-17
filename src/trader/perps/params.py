@@ -76,7 +76,7 @@ class PerpsConfigFile(BaseModel):
     # ADR-059 (UD-36): the AI step that may bank profit, tighten a stop, exit, skip an entry
     # or allow a re-entry after a win; "shadow" journals its calls only. Absent means off.
     ai_decisions: Literal["shadow", "act"] | None = None
-    # ADR-086: with ai_decisions act, "full" also lets the AI cut a trade at any R, flip it
+    # ADR-087: with ai_decisions act, "full" also lets the AI cut a trade at any R, flip it
     # or open one either way; every such trade still gets the account's stop, size and
     # ladder. Absent means the ADR-059/076 limits.
     ai_authority: Literal["full"] | None = None
@@ -161,7 +161,7 @@ class PerpsParams:
     min_collateral_per_position_pct: Decimal | None = None
     # Optional (ADR-059): "shadow" or "act" turns the AI step on; None means rules only.
     ai_decisions: str | None = None
-    # Optional (ADR-086): "full" widens the AI step (cut at any R, flip, open); None = off.
+    # Optional (ADR-087): "full" widens the AI step (cut at any R, flip, open); None = off.
     ai_authority: str | None = None
     # Optional (ADR-075): coins per contract for markets that trade in whole contracts.
     contract_sizes: dict[str, Decimal] | None = None

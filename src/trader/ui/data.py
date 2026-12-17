@@ -374,7 +374,7 @@ def position_stops(state_path: Path) -> dict[str, dict[str, Any]]:
     for market, p in positions.items() if isinstance(positions, dict) else []:
         if not isinstance(p, dict):
             continue
-        stop = p.get("moved_stop") or p.get("initial_stop")
+        stop = p.get("stop_price") or p.get("moved_stop") or p.get("initial_stop")
         out[str(market)] = {
             "stop_price": None if stop is None else str(stop),
             "tps_hit": p.get("tps_hit", 0),

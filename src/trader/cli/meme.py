@@ -162,10 +162,69 @@ def _archive_moonbot_run(root: Path, state: dict[str, Any], account: str = "") -
     dest = root / "archive" / moonbot_name(account) / f"{stamp}-v{state.get('version')}"
     dest.mkdir(parents=True, exist_ok=True)
     state_file, summary_file, log_file = moonbot_files(root, account)
-    for src in (summary_file, log_file, state_file):
+    ledger = root / "state" / f"{moonbot_name(account)}-ai.jsonl"
+    for src in (summary_file, log_file, state_file, ledger):
         if src.exists():
             shutil.move(str(src), dest / src.name)
     return dest
+
+
+def _moonbot_advisor(account: str, root: Path, say: Any) -> tuple[Any, int, str]:
+    """The AI step for a Moonbot account (ADR-078): advisor or None, grade minutes, status."""
+    import os
+
+    from trader.assistant.free_review import KEY_ENV, FreeReviewer
+    from trader.meme.ai import Advisor, MemeAnswer, account_key
+    from trader.perps.review_agents import FreeTradeReviews, load_assistant_settings
+
+    try:
+        cfg = load_assistant_settings(configs_root())
+    except (OSError, ValueError) as exc:  # Reason: ValidationError and ConfigLoadError too
+        return None, 60, f"AI off: assistant settings unusable ({exc})"
+    m, key = cfg.meme_ai_decisions, account_key(account)
+    mode = m.mode.get(key, "off")
+    if mode == "off":
+        return None, m.grade_min, "AI off (rules only)"
+    models = m.models or cfg.ai_trade_decisions.models
+    or_key = os.environ.get(KEY_ENV, "").strip()
+    ask: Any = None
+    if or_key and models:
+        t = cfg.ai_trade_decisions
+        client = FreeReviewer(
+            or_key,
+            FreeTradeReviews(
+                enabled=True,
+                models=models,
+                base_url=t.base_url,
+                max_tokens=t.max_tokens,
+                reasoning_effort=t.reasoning_effort,
+                retries=t.retries,
+                timeout_s=t.timeout_s,
+            ),
+        )
+
+        def _ask(system: str, payload: dict[str, Any]) -> Any:
+            return client.ask(system, payload, models, MemeAnswer)
+
+        ask = _ask
+
+    budget = m.daily_call_budget.get(key, 0)
+    advisor = Advisor(
+        mode=mode,
+        ask=ask,
+        ledger_path=root / "state" / f"{moonbot_name(account)}-ai.jsonl",
+        budget=budget,
+        every_min=m.every_min.get(key, 30),
+        entry_veto=m.entry_veto,
+        max_age_min=m.max_age_min,
+        say=say,
+    )
+    how = (
+        f"up to {budget} requests a day"
+        if ask is not None
+        else "no key or model: saved answers only"
+    )
+    return advisor, m.grade_min, f"AI {mode} ({how})"
 
 
 @moonbot_app.command("run")
@@ -200,7 +259,10 @@ def moonbot_run(
             "version": params.version,
         }
         _write_json(state_file, state)
-    bot = Moonbot(params, trade_from=state["run_start"])
+    advisor, grade_min, ai_status = _moonbot_advisor(
+        account, root, lambda line: typer.echo(f"{tag} {line}")
+    )
+    bot = Moonbot(params, trade_from=state["run_start"], advisor=advisor, ai_grade_min=grade_min)
     tail = Tail(root.joinpath(*EVENTS_DIR))
     stop = {"now": False}
 
@@ -218,7 +280,9 @@ def moonbot_run(
             with log_file.open("a", encoding="utf-8") as fh:
                 for r in fresh:
                     fh.write(json.dumps(r, separators=(",", ":")) + "\n")
-                    if r["type"] in ("OPENED", "CLOSED", "DAY_HALTED"):
+                    if r["type"] in ("OPENED", "CLOSED", "DAY_HALTED") or (
+                        r["type"] == "AI_DECISION" and r.get("applied")
+                    ):
                         typer.echo(f"{tag} {_line(r)}")
             state["journaled_until"] = max(r["ts"] for r in fresh)
             _write_json(state_file, state)
@@ -234,9 +298,12 @@ def moonbot_run(
     # Reason: the wallet and scam books learn from every recorded day, and the run's own
     # positions are rebuilt by replaying from its start, so no position is ever saved twice.
     _apply(tail.catch_up(None))
+    if advisor is not None:
+        # Reason: the catch-up replays saved AI answers only; from here on new events may ask.
+        advisor.live = True
     typer.echo(
         f"{tag} running (simulated money), run since {state['run_start']}; "
-        f"equity ${bot.equity():,.2f}, {len(bot.positions)} open"
+        f"equity ${bot.equity():,.2f}, {len(bot.positions)} open; {ai_status}"
     )
     done = 0
     while not stop["now"]:
@@ -253,6 +320,8 @@ def _line(r: dict[str, Any]) -> str:
         return f"bought {r['token'][:8]} for ${r['usd']:,.2f} at {r['price']:.3g} (simulated)"
     if r["type"] == "CLOSED":
         return f"closed {r['token'][:8]} ({r['reason']}): ${r['pnl_usd']:+,.2f}"
+    if r["type"] == "AI_DECISION":
+        return f"AI {r['action']} on {r['token'][:8]}: {r.get('reason', '')[:120]}"
     return f"daily loss limit reached; no new buys today (equity ${r['equity_usd']:,.2f})"
 
 

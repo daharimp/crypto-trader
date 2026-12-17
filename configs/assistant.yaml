@@ -131,3 +131,21 @@ ai_trade_decisions:
       - meta/muse-ember-1.1:free
       - nvidia/nemotron-3-ultra-550b-a55b:free
     macro_every_hours: 1
+# ADR-078 (owner, 2026-12-16: "Ai should act on meme coins too"): a free model reviews Moonbot's
+# open positions (close, bank part, tighten the stop, or hold) at most every `every_min`
+# minutes, and can veto a buy just before it fills. Code applies only calls that lower or keep
+# risk; failures leave the rules alone. One model, no panel, to fit the free daily quota: with
+# the perps budgets above and the trade reviews, about 995 of the 1,000 requests a day.
+meme_ai_decisions:
+  mode:
+    main: act
+    "500": act
+  every_min:
+    main: 30
+    "500": 60
+  daily_call_budget:
+    main: 110
+    "500": 40
+  entry_veto: true
+  grade_min: 60
+  max_age_min: 10

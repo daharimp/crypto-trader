@@ -156,3 +156,52 @@ def test_a_ledger_of_the_wrong_shape_never_raises(tmp_path: Path) -> None:
         assert g.allowed([PAID]) == ([PAID], "")
         g.record(PAID, {"usage": {"cost": 0.001}})
     assert json.loads(g.path.read_text())["days"]["2026-12-17"]["calls"] >= 1
+
+
+class RefusingPost(Post):
+    """Refuses any request that includes a paid model, like a key with a $0 limit."""
+
+    def __call__(
+        self, url: str, headers: dict[str, str], body: dict[str, Any], timeout: float
+    ) -> dict[str, Any]:
+        if any(not is_free(m) for m in body["models"]):
+            self.bodies.append(body)
+            raise RuntimeError(
+                'HTTP 403: {"error":{"message":"Key limit exceeded (monthly limit)"}}'
+            )
+        return super().__call__(url, headers, body, timeout)
+
+
+def test_a_key_limit_refusal_falls_back_to_free_at_once_and_stays_there() -> None:
+    post = RefusingPost(None)
+    c = _client(post, None)
+    a, model, n, _ = c.ask("sys", {}, [PAID, FREE], Ans)
+    assert a is not None and model == FREE and n == 2
+    assert post.bodies[-1]["models"] == [FREE]
+    a, model, n, _ = c.ask("sys", {}, [PAID, FREE], Ans)  # no paid attempt while blocked
+    assert a is not None and n == 1 and post.bodies[-1]["models"] == [FREE]
+    c.paid_blocked_until = 0.0  # the hour passed: paid is tried again
+    c.ask("sys", {}, [PAID, FREE], Ans)
+    assert post.bodies[-2]["models"] == [PAID, FREE]
+
+
+def test_a_key_limit_refusal_with_no_free_model_skips() -> None:
+    post = RefusingPost(None)
+    a, _, n, why = _client(post, None).ask("sys", {}, [PAID], Ans)
+    assert a is None and n == 1 and "Key limit" in why
+    a, _, n, why = _client(post, None).ask("sys", {}, [PAID], Ans)
+    assert a is None
+
+
+def test_other_errors_do_not_block_paid_models() -> None:
+    class Fail(Post):
+        def __call__(
+            self, url: str, headers: dict[str, str], body: dict[str, Any], timeout: float
+        ) -> dict[str, Any]:
+            self.bodies.append(body)
+            raise RuntimeError("HTTP 500: upstream error")
+
+    post = Fail(None)
+    c = _client(post, None)
+    c.ask("sys", {}, [PAID, FREE], Ans)
+    assert c.paid_blocked_until == 0.0

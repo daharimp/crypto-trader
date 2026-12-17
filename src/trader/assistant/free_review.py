@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -38,13 +39,17 @@ from .review_memory import (
     remember,
     save_memory,
 )
-from .spend import SpendGuard
+from .spend import SpendGuard, is_free
 from .trade_review import TradeAnalysis, save_trade_report, trade_report_path
 from .trades import closed_trades
 
 KEY_ENV = "OPENROUTER_API_KEY"
 Post = Callable[[str, dict[str, str], dict[str, Any], float], dict[str, Any]]
 _THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
+# ADR-086: OpenRouter refuses the whole request (no fallback inside it) when the key's own
+# spend limit or the account's credit is used up: 402, or 403 "Key limit exceeded".
+_PAID_REFUSED = re.compile(r"HTTP 40[23]\b.*(limit|credit|insufficient)", re.I | re.S)
+PAID_BLOCK_S = 3600.0
 
 
 def format_rule(schema: type[BaseModel]) -> str:
@@ -119,6 +124,10 @@ class FreeReviewer:
     post: Post = _http_post
     # ADR-086: the shared daily spend cap for paid models; None = no cap (free models only).
     spend: SpendGuard | None = None
+    # ADR-086: after OpenRouter refuses paid models (key limit or no credit), this process
+    # sends only the free models in each list until this monotonic time.
+    paid_blocked_until: float = 0.0
+    clock: Callable[[], float] = time.monotonic
 
     def ask(
         self,
@@ -148,12 +157,18 @@ class FreeReviewer:
         ]
         headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}
         reason, calls, model = "no request made", 0, models[0] if models else "?"
-        for _ in range(1 + (self.cfg.retries if schema else 0)):
+        attempts, used, refused_once = 1 + (self.cfg.retries if schema else 0), 0, False
+        while used < attempts:
+            used += 1
             send = list(models)
             if self.spend is not None:
                 send, capped = self.spend.allowed(models)
                 if not send:
                     return None, model, calls, f"{capped}; no free model to fall back to"
+            if self.clock() < self.paid_blocked_until:
+                send = [m for m in send if is_free(m)]
+                if not send:
+                    return None, model, calls, f"{reason}; paid models refused, no free model"
             calls += 1
             body = {
                 "model": send[0],
@@ -175,6 +190,12 @@ class FreeReviewer:
                 text = reply_text(resp)
             except Exception as exc:  # noqa: BLE001 - an outage or rate limit means skip, not crash
                 reason = f"request failed ({type(exc).__name__}: {str(exc)[:900]})"
+                if _PAID_REFUSED.search(str(exc)) and any(not is_free(m) for m in send):
+                    self.paid_blocked_until = self.clock() + PAID_BLOCK_S
+                    if not refused_once:
+                        # Reason: the refusal was about money, not the prompt; go straight to
+                        # the free models without using up a retry.
+                        refused_once, used = True, used - 1
                 continue
             if schema is None:
                 text = _THINK.sub("", text).strip()

@@ -127,3 +127,32 @@ def test_disabled_or_unreadable_ledger_never_blocks(tmp_path: Path) -> None:
     post = Post(0.001)
     a, *_ = _client(post, None).ask("sys", {}, [PAID, FREE], Ans)  # no guard: plain list
     assert a is not None and post.bodies[0]["models"] == [PAID, FREE]
+
+
+def test_a_ledger_that_cannot_be_written_keeps_the_answer_and_the_cap(tmp_path: Path) -> None:
+    g, post = _guard(tmp_path, cap=0.005), Post(0.006)
+
+    def boom(model: str, cost: float) -> None:
+        raise PermissionError("read-only")
+
+    g._write = boom  # type: ignore[method-assign]
+    c = _client(post, g)
+    a, model, n, _ = c.ask("sys", {}, [PAID, FREE], Ans)
+    assert a is not None and model == PAID and n == 1  # not re-bought, not lost
+    c.ask("sys", {}, [PAID, FREE], Ans)
+    assert post.bodies[-1]["models"] == [FREE]  # this process's own total still caps it
+
+
+def test_a_ledger_of_the_wrong_shape_never_raises(tmp_path: Path) -> None:
+    g = _guard(tmp_path, cap=1.0)
+    g.path.parent.mkdir(parents=True)
+    for bad in (
+        "[]",
+        "null",
+        '{"days": {"2026-12-17": "x"}}',
+        '{"days": {"2026-12-17": {"usd": "?"}}}',
+    ):
+        g.path.write_text(bad)
+        assert g.allowed([PAID]) == ([PAID], "")
+        g.record(PAID, {"usage": {"cost": 0.001}})
+    assert json.loads(g.path.read_text())["days"]["2026-12-17"]["calls"] >= 1

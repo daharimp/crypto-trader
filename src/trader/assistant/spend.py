@@ -63,6 +63,9 @@ class SpendGuard:
     path: Path
     cfg: PaidAiSettings
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
+    # Reason: this process's own spend today, so the cap still holds in this container when
+    # the shared ledger cannot be read or written.
+    _local: dict[str, float] = field(default_factory=dict)
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
@@ -79,12 +82,19 @@ class SpendGuard:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {"days": {}}
-        return data if isinstance(data.get("days"), dict) else {"days": {}}
+        if not isinstance(data, dict) or not isinstance(data.get("days"), dict):
+            return {"days": {}}
+        return data
 
     def spent_today(self) -> float:
-        """USD spent on paid models today (UTC)."""
-        day = self._read()["days"].get(_today(self.now()), {})
-        return float(day.get("usd", 0.0))
+        """USD spent on paid models today (UTC): the ledger, or this process's own if higher."""
+        today = _today(self.now())
+        local = self._local.get(today, 0.0)
+        try:
+            day = self._read()["days"].get(today) or {}
+            return max(float(day.get("usd") or 0.0), local)
+        except (AttributeError, TypeError, ValueError):
+            return local
 
     def allowed(self, models: list[str]) -> tuple[list[str], str]:
         """
@@ -135,11 +145,29 @@ class SpendGuard:
         """
         if not self.cfg.enabled:
             return 0.0
-        cost = self.cost_of(model, resp)
+        try:
+            cost = self.cost_of(model, resp)
+        except (AttributeError, TypeError, ValueError):
+            cost = self.cost_of(model, {})
+        today = _today(self.now())
+        self._local = {today: self._local.get(today, 0.0) + cost}
+        try:
+            self._write(model, cost)
+        except Exception:  # noqa: BLE001 - a ledger problem must never lose a paid answer
+            pass
+        return cost
+
+    def _write(self, model: str, cost: float) -> None:
         with self._locked():
             data = self._read()
             days: dict[str, Any] = data["days"]
-            day = days.setdefault(_today(self.now()), {"usd": 0.0, "calls": 0, "by_model": {}})
+            day = days.get(_today(self.now()))
+            if (
+                not isinstance(day, dict)
+                or not isinstance(day.get("by_model", {}), dict)
+                or not isinstance(day.get("usd", 0.0), int | float)
+            ):
+                day = days[_today(self.now())] = {"usd": 0.0, "calls": 0, "by_model": {}}
             day["usd"] = round(float(day.get("usd", 0.0)) + cost, 6)
             day["calls"] = int(day.get("calls", 0)) + 1
             per = day.setdefault("by_model", {}).setdefault(model, {"usd": 0.0, "calls": 0})
@@ -151,7 +179,6 @@ class SpendGuard:
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, sort_keys=True, indent=1), encoding="utf-8")
             os.replace(tmp, self.path)
-        return cost
 
 
 def guard_for(cfg: PaidAiSettings, data_root: Path) -> SpendGuard | None:

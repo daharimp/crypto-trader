@@ -27,6 +27,8 @@ EXPECTED_SERVICES = (
     "meme-recorder",
     "moonbot",
     "moonbot-500",
+    "meme-watch",
+    "follow",
     "review",
     "dashboard",
 )

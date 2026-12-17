@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from trader.ops.health import (
+    EXPECTED_SERVICES,
     Problem,
     alerts_to_send,
     build_snapshot,
@@ -39,6 +40,8 @@ ALL = (
     "meme-recorder",
     "moonbot",
     "moonbot-500",
+    "meme-watch",
+    "follow",
     "review",
     "dashboard",
 )
@@ -203,3 +206,27 @@ def test_run_checks_ignores_retired_accounts(
     assert "perps:top10:missing" not in missing
     assert "perps:main:missing" in missing
     assert RETIRED == {"top10"}
+
+
+def test_expected_services_match_the_deploy_list() -> None:
+    # Reason: PR 126 added meme-watch and follow to the deploy script but not here, so the
+    # watchdog called both "leftover" containers. The two lists must name the same services.
+    root = Path(__file__).resolve().parents[2]
+    line = next(
+        row
+        for row in (root / "scripts/ops/common.sh").read_text().splitlines()
+        if row.startswith("PAPER_SERVICES=(")
+    )
+    deployed = set(line.split("(", 1)[1].rstrip(")").split())
+    assert set(EXPECTED_SERVICES) == deployed
+    assert "live" not in deployed
+
+
+def test_the_follow_lane_containers_are_not_leftovers() -> None:
+    from trader.ops.watchers import check_unexpected
+
+    rows = [{"Service": s, "State": "running"} for s in ("meme-watch", "follow")]
+    assert check_unexpected(rows) == []
+    # And once expected, a stopped follow lane is reported as down.
+    keys = {p.key for p in check_containers(_running(*(s for s in ALL if s != "follow")))}
+    assert keys == {"container:follow"}

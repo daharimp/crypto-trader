@@ -131,6 +131,20 @@ ai_trade_decisions:
       - meta/muse-ember-1.1:free
       - nvidia/nemotron-3-ultra-550b-a55b:free
     macro_every_hours: 1
+    # ADR-083 (owner, 2026-12-17: "the AI should be judging the code and deciding the best
+    # indicators to use like VWAP, liquidity heatmap"): code computes an indicator menu per
+    # coin (RSI, ATR, ADX, MACD, EMAs, Bollinger, VWAP, volume profile, swing levels, order-book
+    # depth and liquidity walls, funding, OI); a fifth model picks which matter and reads each
+    # coin, and may ask for other look-backs from fixed choices. shadow = journaled (TA_READ)
+    # and graded (TA_READ_GRADED) but not shown to the panel; advise = also shown to the panel
+    # as advisory `ta_read`. One request per new bar per timeframe, cached for all accounts,
+    # counted in each account's daily budget above. Set mode: off to remove it.
+    ta_analyst:
+      mode: shadow
+      every_bar: true
+      models:
+        - nvidia/nemotron-3-ultra-550b-a55b:free
+        - meta/muse-ember-1.1:free
 # ADR-078 (owner, 2026-12-16: "Ai should act on meme coins too"): a free model reviews Moonbot's
 # open positions (close, bank part, tighten the stop, or hold) at most every `every_min`
 # minutes, and can veto a buy just before it fills. Code applies only calls that lower or keep

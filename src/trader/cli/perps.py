@@ -125,8 +125,13 @@ def _account_or_exit(account: str) -> str:
     return account
 
 
-def _ai_for(account: str, params: PerpsParams) -> tuple[object | None, object | None, str]:
-    """The AI step's client and settings for ``account`` (ADR-059), and a one-line status."""
+def _ai_for(
+    account: str, params: PerpsParams
+) -> tuple[object | None, object | None, str, object | None]:
+    """
+    The AI step's client and settings for ``account`` (ADR-059), a one-line status, and the
+    panel's technical analyst (ADR-083) when its mode is not ``off``.
+    """
     import os
 
     from trader.assistant.free_review import KEY_ENV, FreeReviewer
@@ -134,14 +139,20 @@ def _ai_for(account: str, params: PerpsParams) -> tuple[object | None, object | 
     from trader.intel import market as market_intel
     from trader.perps.ai_news import fetch_news
     from trader.perps.ai_panel import make_ask
+    from trader.perps.ai_ta import intel_numbers, make_analyst
     from trader.perps.review_agents import FreeTradeReviews, load_assistant_settings
 
     if not params.ai_decisions:
-        return None, None, "AI decisions off (rules only)"
+        return None, None, "AI decisions off (rules only)", None
     cfg = load_assistant_settings(configs_root()).ai_trade_decisions
     key = os.environ.get(KEY_ENV, "").strip()
     if not key or not cfg.models:
-        return None, cfg, f"AI decisions {params.ai_decisions} but no key or model: rules only"
+        return (
+            None,
+            cfg,
+            f"AI decisions {params.ai_decisions} but no key or model: rules only",
+            None,
+        )
     client = FreeReviewer(
         key,
         FreeTradeReviews(
@@ -166,7 +177,13 @@ def _ai_for(account: str, params: PerpsParams) -> tuple[object | None, object | 
     news, intel = market_intel.panel_sources(root, _traded_coins(params), fetch_news)
     ask = make_ask(raw, cfg.models, cfg.panel, root / "state" / "ai-macro.json", news, intel=intel)
     panel = "4-AI panel" if cfg.panel.enabled else "1 model"
-    return ask, cfg, f"AI decisions {params.ai_decisions} ({panel}), up to {budget} requests a day"
+    ta_cfg = cfg.panel.ta_analyst
+    analyst = None
+    if ta_cfg.mode != "off" and ta_cfg.models:
+        analyst = make_analyst(raw, ta_cfg, intel_numbers(root), root / "state")
+        panel += f" + TA analyst ({ta_cfg.mode})"
+    status = f"AI decisions {params.ai_decisions} ({panel}), up to {budget} requests a day"
+    return ask, cfg, status, analyst
 
 
 def _traded_coins(params: PerpsParams) -> list[str]:
@@ -338,7 +355,7 @@ def paper_run(
         typer.echo(f"perps session not started: {exc}", err=True)
         raise typer.Exit(EXIT_INVALID) from None
     alerter = Alerter.from_env(ACCOUNTS[account][2])
-    ai_ask, ai_cfg, ai_status = _ai_for(account, params)
+    ai_ask, ai_cfg, ai_status, ai_ta = _ai_for(account, params)
     state_path, events_path = account_paths(data_root(), account)
     paced = PACING.get(account)
     fetch: CandleFetcher = (
@@ -361,6 +378,7 @@ def paper_run(
             settle_seconds=paced[1] if paced else SETTLE_SECONDS,
             ai_ask=ai_ask,  # type: ignore[arg-type]
             ai_cfg=ai_cfg,  # type: ignore[arg-type]
+            ai_ta=ai_ta,  # type: ignore[arg-type]
             account=account,
         )
     except (SessionStateError, ValueError) as exc:

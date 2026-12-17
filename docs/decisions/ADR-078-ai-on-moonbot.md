@@ -34,3 +34,14 @@ to help exit early on warning signs and to veto doubtful buys.
 - Budgets: 110 requests a day for the $10k run, 40 for the twin; with the perps budgets and the
   trade reviews, about 995 of the 1,000 free requests a day.
 - No risk value changes. Whether the AI helps is measured by the daily review from the grades.
+
+## Amendment 2026-12-17: grading a tightened stop
+
+The first three hours of grades (daily review of 2026-12-17) called three of five Moonbot
+`tighten_stop` calls "wrong" because the coin rose 5% or more afterwards, although none of those
+stops was reached, so they cost nothing. The model sees that record, so it would learn not to
+protect gains. A tightened stop is now graded the way the perps bots grade it
+(`trader/perps/ai_lessons.py`): neutral if the lowest price since the call stayed above the new
+stop; once reached, right if the price is still at or below the stop at grading time (or the
+coin rugged) and wrong if it recovered 5% or more above the asking price. Grading only; no
+call, stop or size changes.

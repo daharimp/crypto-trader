@@ -59,8 +59,11 @@ def test_each_twin_copies_its_bot_except_size_leverage_coins_and_balance(
     assert t.starting_collateral_usd.value == D(500)
     assert t.costs == s.costs and t.venue_limits == s.venue_limits
     assert t.ai_decisions == s.ai_decisions
-    assert set(t.risk) == set(s.risk)
-    for key in set(t.risk) - TWIN_CHANGES:
+    # Reason: the early profit locks (ADR-079) were picked per bot by the owner (UD-45, card
+    # 2026-12-17: main and degen only), so a twin may leave them off.
+    own = {"breakeven_at_r", "take_profit_1_chart_max_r"}
+    assert set(t.risk) - own == set(s.risk) - own
+    for key in set(t.risk) - TWIN_CHANGES - own:
         assert t.risk[key] == s.risk[key], key
     assert [m.market for m in t.markets] == ["BTC", "ETH", "SOL", "XRP", "DOGE", "LINK"]
     p = load_perps_params(SHIPPED_CONFIGS, f"{twin}.yaml")

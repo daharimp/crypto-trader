@@ -206,3 +206,26 @@ def test_run_reports_ai_off_when_settings_are_missing(_isolated_data: Path, tmp_
     )
     assert r.exit_code == 0, r.output
     assert "AI off" in r.output
+
+
+def _tighten_grade(tmp_path: Path, path: list[tuple[int, float]]) -> str:
+    bot, _ = _held(tmp_path, [{"pool": "P1", "action": "tighten_stop", "stop_price": 1.0}], [])
+    _run(bot, [_snap("P1", "T1", 30, 1.2)])
+    rows: list[dict[str, Any]] = []
+    for minute, price in path:
+        rows += _run(bot, [_snap("P1", "T1", minute, price)])
+    graded = [r for r in rows if r["type"] == "AI_DECISION_GRADED"]
+    return next(g["verdict"] for g in graded if g["action"] == "tighten_stop")
+
+
+def test_a_tightened_stop_never_reached_is_neutral_even_if_the_price_ran(tmp_path: Path) -> None:
+    # Reason: the 2026-12-17 Moonbot record called three unhit tightens "wrong" (ADR-078 amend.)
+    assert _tighten_grade(tmp_path, [(60, 1.3), (91, 1.4)]) == "neutral"
+
+
+def test_a_tightened_stop_that_was_hit_is_right_when_the_price_stays_below(tmp_path: Path) -> None:
+    assert _tighten_grade(tmp_path, [(60, 0.95), (91, 0.8)]) == "right"
+
+
+def test_a_tightened_stop_that_was_hit_is_wrong_when_the_price_recovers(tmp_path: Path) -> None:
+    assert _tighten_grade(tmp_path, [(60, 0.95), (91, 1.4)]) == "wrong"

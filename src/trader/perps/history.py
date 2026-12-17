@@ -43,6 +43,19 @@ def _events(events_path: Path) -> list[dict[str, Any]]:
     return out
 
 
+def read_events(events_path: Path) -> list[dict[str, Any]]:
+    """
+    The session's events, oldest first, read the same capped way as the history.
+
+    Args:
+        events_path (Path): The session's event log.
+
+    Returns:
+        list[dict[str, Any]]: Parsed events; a missing log gives none.
+    """
+    return _events(events_path)
+
+
 def _net(pnl: Any, fees: Any) -> str | None:
     try:
         return str(Decimal(str(pnl)) - Decimal(str(fees)))

@@ -162,12 +162,21 @@ class PerpsParams:
     # Optional (ADR-077): breakout length, in 4h closes, that flips a coin small against its
     # trend; None means off.
     reversal_breakout_bars: int | None = None
+    # Optional (ADR-079): once a trade is this many R in profit (on a bar's extreme), its stop
+    # moves to the entry price, fees covered, before TP1; None means off.
+    breakeven_at_r: Decimal | None = None
+    # Optional (ADR-079): TP1 sits just in front of the nearest confirmed 4h swing level
+    # between 1R and this many R (``chart_levels``); without one it stays at its R value.
+    # Needs a ladder; None means off.
+    take_profit_1_chart_max_r: Decimal | None = None
 
 
 BUFFER_KEY = "liquidation_buffer_daily_moves"
 STOP_KEY = "stop_loss_pct_of_collateral"
 COOLDOWN_KEY = "cooldown_after_loss_hours"
 MIN_SIZE_KEY = "min_collateral_per_position_pct"
+BREAKEVEN_KEY = "breakeven_at_r"
+CHART_TP1_KEY = "take_profit_1_chart_max_r"
 # Reason: a wait longer than a week is almost certainly a typing mistake.
 COOLDOWN_MAX_HOURS = Decimal(168)
 DEFAULT_FILE = "jupiter.yaml"
@@ -252,6 +261,8 @@ def resolve(cfg: PerpsConfigFile) -> PerpsParams:
         (STOP_KEY, Decimal(100)),
         (COOLDOWN_KEY, None),
         (MIN_SIZE_KEY, None),
+        (BREAKEVEN_KEY, None),
+        (CHART_TP1_KEY, None),
     ):
         opt = cfg.risk.get(key)
         if opt is None:
@@ -271,11 +282,13 @@ def resolve(cfg: PerpsConfigFile) -> PerpsParams:
     if values.get(COOLDOWN_KEY, Decimal(0)) > COOLDOWN_MAX_HOURS:
         raise ValueError(f"risk.{COOLDOWN_KEY} must be at most {COOLDOWN_MAX_HOURS} hours")
     known = {*RISK_KEYS, *LADDER_KEYS, BUFFER_KEY, STOP_KEY, COOLDOWN_KEY, MIN_SIZE_KEY}
+    known |= {BREAKEVEN_KEY, CHART_TP1_KEY}
     if unknown := sorted(set(cfg.risk) - known):
         # Reason: a misspelled optional key would otherwise switch its protection off
         # without a word; refuse the file instead (ADR-053).
         raise ValueError(f"unknown risk settings: {unknown}")
     ladder = _ladder(cfg, missing, refs, STOP_KEY in values)
+    _check_early_exits(values, ladder, STOP_KEY in values or bool(missing))
     start = cfg.starting_collateral_usd
     if start.value == "TBD":
         missing.append("starting_collateral_usd")
@@ -303,6 +316,36 @@ def resolve(cfg: PerpsConfigFile) -> PerpsParams:
         contract_sizes={m.market: m.contract_size for m in cfg.markets if m.contract_size} or None,
         **values,
     )
+
+
+def _check_early_exits(
+    values: dict[str, Decimal],
+    ladder: tuple[tuple[Decimal, Decimal], ...] | None,
+    has_stop: bool,
+) -> None:
+    """
+    Check the optional breakeven move and chart-based TP1 against the ladder (ADR-079).
+
+    Args:
+        values (dict[str, Decimal]): Resolved risk values.
+        ladder (tuple | None): The resolved ladder, or None.
+        has_stop (bool): Whether a stop is configured (R is measured from it).
+
+    Raises:
+        ValueError: If a setting has nothing to measure from or cannot take effect.
+    """
+    be, chart = values.get(BREAKEVEN_KEY), values.get(CHART_TP1_KEY)
+    if be is not None:
+        if not has_stop:
+            raise ValueError(f"risk.{BREAKEVEN_KEY} needs risk.{STOP_KEY}")
+        if ladder is not None and be >= ladder[0][0]:
+            # Reason: TP1 already moves the stop to breakeven; a later trigger does nothing.
+            raise ValueError(f"risk.{BREAKEVEN_KEY} must be below take_profit_1_r")
+    if chart is not None:
+        if ladder is None:
+            raise ValueError(f"risk.{CHART_TP1_KEY} needs the take-profit ladder")
+        if not Decimal(1) <= chart < ladder[1][0]:
+            raise ValueError(f"risk.{CHART_TP1_KEY} must be at least 1 and below take_profit_2_r")
 
 
 def _ladder(
@@ -394,6 +437,10 @@ def settings_summary(p: PerpsParams) -> dict[str, Any]:
         "min_collateral_pct": None if low is None else str(low),
         "ai_decisions": p.ai_decisions,
         "reversal_breakout_bars": p.reversal_breakout_bars,
+        "breakeven_at_r": None if p.breakeven_at_r is None else str(p.breakeven_at_r),
+        "take_profit_1_chart_max_r": None
+        if p.take_profit_1_chart_max_r is None
+        else str(p.take_profit_1_chart_max_r),
         "contract_sizes": None
         if p.contract_sizes is None
         else {m: str(c) for m, c in p.contract_sizes.items()},

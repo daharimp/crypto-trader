@@ -33,6 +33,8 @@
     spotperps500: { key: 'spotperps500', name: '$500 spot-perps twin', service: 'perps-spot-perps-500', color: '--s3', api: '/api/twin/spot-perps-500' },
   };
   // Reason: the twins stay out of "All accounts" so its total still reads as the $10k runs.
+  // ADR-079: the account names the server's trade chart and live stream use.
+  const SERVER = { perps: 'main', degen: 'degen', spotperps: 'spot-perps', main500: 'main-500', degen500: 'degen-500', spotperps500: 'spot-perps-500' };
   const TWINS = { main500: '$500 · leverage', degen500: '$500 · degen', spotperps500: '$500 · spot-perps', moon500: '$500 · Moonbot' };
   const winTiles = (trades) => {
     const k = trades.filter((t) => t.pnl != null), won = k.filter((t) => t.pnl > 0).length, net = k.reduce((a, t) => a + t.pnl, 0);
@@ -52,10 +54,10 @@
       const stop = num(p.stop_price), stopDist = now == null || stop == null ? null : (p.side === 'long' ? (now - stop) / now : (stop - now) / now) * 100;
       return { coin: p.market, side: p.side, lev: num(p.leverage) ?? (coll ? size / coll : null), size, coll, entry, now, liq, dist, stop, stopDist,
         tps: p.tps_hit ?? null, perBar: which === 'spotperps' || which === 'spotperps500',
-        pnl: move == null ? null : move * size, ret: move == null ? null : move * 100, opened: p.opened_at };
+        pnl: move == null ? null : move * size, ret: move == null ? null : move * 100, opened: p.opened_at, aid: SERVER[which] };
     });
     const trades = (a.trades || []).map((t) => ({ coin: t.market, side: t.side, lev: num(t.leverage), entry: num(t.entry), exit: num(t.exit), size: num(t.size_usd),
-      opened: t.opened_at, closed: t.closed_at, pnl: num(t.pnl_usd), liquidated: !!t.liquidated, reason: t.reason }));
+      opened: t.opened_at, closed: t.closed_at, pnl: num(t.pnl_usd), liquidated: !!t.liquidated, reason: t.reason, aid: SERVER[which] }));
     const daily = (a.equity || []).map((e) => ({ t: Date.parse(e.at_utc), v: num(e.equity_usd) })).filter((p) => p.v != null && !Number.isNaN(p.t));
     const bars = (a.equity_bars || []).map((e) => ({ t: Date.parse(e.at_utc), v: num(e.equity_usd) })).filter((p) => p.v != null && !Number.isNaN(p.t));
     const dayStart = daily.length ? daily[daily.length - 1].v : null;
@@ -156,6 +158,8 @@
       r.append(el('div', null, `${p.coin} would have to ${p.side === 'long' ? 'fall' : 'rise'} ${p.dist.toFixed(1)}% from here before this position is closed and its ${usd(p.coll)} is lost.`));
       nodes.push(r);
     }
+    // ADR-079: the position on its candles, with its stop, take-profits and AI calls.
+    if (p.aid && p.opened && window.Trade) { const box = el('div', 'tradebox'); nodes.push(el('div', 'label', 'On the chart'), box); requestAnimationFrame(() => Trade.mount(box, { account: p.aid, coin: p.coin, opened: p.opened })); }
     openSheet(`${p.coin} position${p.acct ? ` · ${p.acct}` : ''}`, ...nodes);
   }
   const SORTS = { pnl: (a, b) => (b.pnl ?? -Infinity) - (a.pnl ?? -Infinity), size: (a, b) => (b.size || 0) - (a.size || 0),
@@ -282,6 +286,7 @@
       const d = t.d ?? digits(t.coin), path = t.entry != null && t.exit != null ? ` · ${usd(t.entry, d)} → ${usd(t.exit, d)}` : '';
       left.append(top, el('span', `sub${t.liquidated || t.rug ? ' warn' : ''}`, `${t.acct ? `${t.acct} · ` : ''}${new Date(t.closed).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${t.liquidated ? 'liquidated' : (t.reason || 'closed').toLowerCase().replace(/_/g, ' ')}${held}${path}`));
       r.append(left, el('span', `num ${tone(t.pnl)}`, signed(t.pnl)));
+      if (t.aid && t.opened && window.Trade) clickable(r, () => Trade.open({ account: t.aid, coin: t.coin, opened: t.opened, closed: t.closed, side: t.side, lev: t.lev, pnl: t.pnl, acct: t.acct }));
       list.append(r);
     });
     box.append(card(rows.length ? list : el('p', 'empty', 'No trades match these filters.')), el('p', 'note', `Dollars won or lost are after fees${m.kind === 'meme' ? '; a rug loses what was left in the coin' : m.kind === 'all' ? '' : ' and borrow; a liquidation loses the whole collateral'}. Past results are not a forecast.`));
@@ -331,10 +336,24 @@
       const what = c.refused ? `refused: ${c.refused}` : c.applied ? 'done' : 'no change';
       left.append(top, el('span', 'sub', `${c.acct ? `${c.acct} · ` : ''}${when(c.at_utc)} · ${what}`), el('span', 'sub muted', c.reason || ''));
       r.append(left, el('span', `num ${GRADE[c.verdict] || 'muted'}`, c.verdict ? `${c.verdict} ${c.move_after || ''}` : 'grading…'));
+      const owner = tradeOf(m, c);
+      if (owner && window.Trade) clickable(r, () => Trade.open(owner));
       calls.append(r);
     });
     box.append(heading('Latest calls', chipGroup('Action', [['all', 'All'], ...actions.map((a) => [a, VERBS[a] || a])], ui.aiAction, (v) => { ui.aiAction = v; })),
       card(m.ai.length ? calls : el('p', 'empty', 'No AI calls yet. It is asked once a position is 1R in profit, or an entry or re-entry is due.')));
+  }
+  // ADR-079: the trade or open position an AI call was made on, so tapping the call shows it.
+  function tradeOf(m, c) {
+    const at = Date.parse(c.at_utc), acct = (x) => !c.acct || x.acct === c.acct;
+    const p = m.positions.find((x) => x.aid && x.coin === c.market && acct(x) && Date.parse(x.opened) <= at);
+    if (p) return { account: p.aid, coin: p.coin, opened: p.opened, side: p.side, lev: p.lev, acct: p.acct };
+    const t = m.trades.find((x) => x.aid && x.coin === c.market && acct(x) && Date.parse(x.opened) <= at && at <= Date.parse(x.closed) + 1000);
+    return t ? { account: t.aid, coin: t.coin, opened: t.opened, closed: t.closed, side: t.side, lev: t.lev, pnl: t.pnl, acct: t.acct } : null;
+  }
+  function clickable(r, run) {
+    r.classList.add('tap'); r.tabIndex = 0; r.setAttribute('role', 'button');
+    r.addEventListener('click', run); r.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
   }
   function fillsCard(m) {
     const fills = el('div', 'list');
@@ -383,7 +402,7 @@
     window.Markets?.update(D.watch, D.errors.watch);
     // A toast for each trade that closed since the last refresh (none on the first load).
     const keys = new Set(all.trades.map((t) => `${t.acct}|${t.coin}|${t.closed}`));
-    if (seen.trades) all.trades.filter((t) => !seen.trades.has(`${t.acct}|${t.coin}|${t.closed}`)).slice(0, 3)
+    if (seen.trades && !Desk.live) all.trades.filter((t) => !seen.trades.has(`${t.acct}|${t.coin}|${t.closed}`)).slice(0, 3)
       .forEach((t) => Desk.toast(`${t.acct}: ${t.coin} ${t.side} closed ${signed(t.pnl)}`, t.pnl > 0 ? '' : 'bad'));
     seen.trades = keys;
     next = Date.now() + 60000;

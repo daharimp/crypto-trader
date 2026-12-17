@@ -1,0 +1,54 @@
+# ADR-085: Wallet watch and wallet-follow lane (meme coins)
+
+Status: accepted (2026-12-17). Paper only.
+
+## Context
+
+The owner (2026-12-17): degen meme trading means getting into the right coin early behind the
+wallets that win, taking 2x, 3x and sometimes 5x, and "selling before those wallets sell out".
+That includes the rug game: get in, take the quick gain, get out before the dump, whether the
+rug comes after 10 minutes or 2 hours. Watch other launchpads too, not only pump.fun. Smart
+wallets retire, wash, link up, and bundler apps buy from many wallets at once.
+
+ADR-081's shadow study showed that buying safety-skipped coins blind loses money: half of all
+rugs die 11 minutes after launch and only 32% ever touch 2x. The edge, if any, is in *who*
+buys, not in the coin alone.
+
+Feeds checked on 2026-12-17: PumpPortal's trade streams now need an API key and a funded
+wallet and cost 0.01 SOL per 10,000 trades (real money: not used). Helius's free plan (1M
+credits, about 50 GB a month of websocket data) is far too small for every pump.fun log. The
+public Solana RPC websocket is free and keyless, and one ``logsSubscribe`` per wallet is light.
+
+## Decision
+
+1. **Follow list.** The main Moonbot already learns wallet records (ADR-069 ``WalletBook``) and
+   rug ties (ADR-071 ``ScamBook``). Every 5 minutes it writes
+   ``data/state/meme-follow-wallets.json``: wallets with at least 3 coins in and out, half of
+   them wins, profit overall, not a bot, active in the last 3 days, never a creator or insider
+   of a rugged coin; top 100 by profit. Early dumpers stay in: they sold before the rug. Owner
+   wallets (KOLs) can be added in ``configs/meme/watch.yaml`` ``extra_wallets``.
+2. **Wallet watch** (service ``meme-watch``, ``walletwatch.py`` + ``watch_loop.py``). One
+   ``logsSubscribe`` (``mentions``) per followed wallet on the public RPC; each new signature
+   is read once with ``getTransaction`` and the wallet's own SOL and token balance changes
+   give the trade. This works the same on every launchpad and DEX. Coins a followed wallet
+   bought in the last hour are priced from DexScreener every 20 seconds. Each trade keeps its
+   slot, so same-block buys (bundlers) can be grouped later. Read-only, no keys.
+3. **Follow lane** (service ``follow``, ``follow.py``). Event replay like Moonbot. A followed
+   wallet's buy of at least 0.2 SOL in a coin whose pair is at most 2 hours old triggers a
+   paper buy on the first price at least 2 seconds later. The owner's card values (UD-40):
+   $10k, 5% a trade, 5 open, 30% stop, a third sold at each of 2x, 3x and 5x, a 30-minute time
+   limit. Any followed wallet in the position selling closes it on the next price. A rug
+   (liquidity under 10% of its peak) sells whatever is left. A wallet whose last 3 followed
+   trades all lost is dropped for the run and left off the follow list.
+
+## Consequences
+
+- New services ``meme-watch`` and ``follow`` (paper list, watcher feed on the watch heartbeat).
+- The lane trades only once wallets qualify and act; days with no followed buys are flat.
+- Fills are approximate: DexScreener prices every 20 s, a price-impact model, not the real
+  bonding curve. A copy trade can never beat the wallet it follows.
+- The public RPC can throttle or drop; the watch reconnects with backoff and the heartbeat
+  shows when it is quiet.
+- pump.fun's terms exclude US users, so a live version of this lane needs a venue the owner
+  can use; live trading is a separate, owner-approved change.
+- Next: group linked wallets (SOL funding transfers, same-block buys) into one player.

@@ -66,3 +66,10 @@ feeds:
     where: ops_repo
     path: intel/latest.json
     max_age_hours: 3
+  # ADR-085: the wallet watch writes a heartbeat every 30 s while running.
+  wallet_watch:
+    label: meme wallet watch
+    where: data
+    path: state/meme-watch.json
+    time_field: updated_utc
+    max_age_hours: 1

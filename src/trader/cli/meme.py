@@ -272,6 +272,8 @@ def moonbot_run(
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
 
+    exported: dict[str, float] = {}
+
     def _apply(events: Any) -> None:
         rows = [r for e in events for r in bot.step(e)]
         fresh = [r for r in rows if r["ts"] > state["journaled_until"]]
@@ -294,6 +296,9 @@ def moonbot_run(
                 "run_start": state["run_start"],
             },
         )
+        if not account:
+            # Reason: the main Moonbot's books choose whom the wallet watch follows (ADR-085).
+            export_follow_list(bot, root, exported)
 
     # Reason: the wallet and scam books learn from every recorded day, and the run's own
     # positions are rebuilt by replaying from its start, so no position is ever saved twice.
@@ -360,3 +365,10 @@ def moonbot_status(account: str = ACCOUNT_OPTION) -> None:
         f"{s['closed_trades']} closed, net ${s['net_pnl_usd']:+,.2f}; "
         f"{s['smart_wallets']} smart wallets, {s['scam_wallets']} scam wallets"
     )
+
+
+# Wallet watch and wallet-follow lane (ADR-085); imported last so they can use this module.
+from .meme_follow import export_follow_list, follow_app, watch  # noqa: E402
+
+app.add_typer(follow_app, name="follow")
+app.command("watch")(watch)

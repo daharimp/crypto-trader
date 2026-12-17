@@ -1,0 +1,42 @@
+# Wallet-follow lane (ADR-085). PAPER ONLY: simulated money, no wallet, no keys, no orders.
+# It reads only the wallet watch's files (data/meme/watch).
+# v1 (2026-12-17): owner, thread "Build a degen meme coin trader": follow the wallets that buy
+# early and sell at 2x-5x, "selling before those wallets sell out". Values approved on the card
+# "Pick the paper sizing for the wallet-follow lane" (option "5% per trade (degen)"): $10k
+# paper, 5% a trade, 5 open max, 30% stop, sell a third at 2x, 3x and 5x, out after 30 min,
+# and out at once when the wallets sell. Costs as Moonbot's approved values (UD-39).
+schema_version: "1.0.0"
+kind: FollowConfig
+version: 1
+mode: paper
+risk:
+  starting_balance_usd: {value: 10000, status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-17", note: "card: $10k paper"}
+  position_pct_of_equity: {value: 5, status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-17", note: "card: 5% per trade (degen)"}
+  max_open_positions: {value: 5, status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-17", note: "card: 5 open max"}
+  stop_loss_pct: {value: 30, status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-17", note: "card: 30% below the effective entry"}
+  take_profit_xs: {value: [2, 3, 5], status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-17", note: "card: sell at 2x, 3x and 5x"}
+  take_profit_close_pct: {value: [33.33, 33.33, 33.34], status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-17", note: "card: a third at each"}
+  time_stop_min: {value: 30, status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-17", note: "card: out after 30 min"}
+costs:
+  swap_fee_pct: {value: 1, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "as Moonbot: 1% each way"}
+  network_fee_usd: {value: 0.05, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "as Moonbot: $0.05 per swap"}
+# Strategy settings, not risk values (ADR-085).
+filters:
+  # A copy trade fills on the first price at least 2 s after the wallet's buy is seen, and is
+  # dropped if no price comes within 2 minutes.
+  latency_s: 2
+  max_fill_wait_s: 120
+  # Follow buys of at least 0.2 SOL (smaller ones are tests and dust).
+  min_follow_sol: 0.2
+  # "Get in early": the coin's pair is at most 2 hours old.
+  max_pair_age_min: 120
+  # Liquidity below 10% of its peak while held = rug: sell what is left at once.
+  rug_liquidity_fraction: 0.1
+  # A wallet whose last 3 followed trades all lost is dropped for the run.
+  drop_after_losses: 3
+  # Follow list (Moonbot builds it from its wallet and scam books): at least 3 coins in and
+  # out, half of them wins, up overall, active in the last 3 days, top 100 by profit.
+  list_min_closed: 3
+  list_min_win_rate: 0.5
+  list_active_days: 3
+  list_max_wallets: 100

@@ -1,0 +1,222 @@
+"""``trader meme watch`` and ``trader meme follow run|status`` (ADR-085). PAPER ONLY.
+
+``watch`` records followed wallets' trades from the public Solana feed (read-only, no keys).
+``follow run`` is the wallet-follow lane on those files: simulated money only.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import signal
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import typer
+import yaml
+from pydantic import ValidationError
+
+from trader.common.paths import configs_root, data_root
+
+from .common import EXIT_BLOCKED
+
+follow_app = typer.Typer(help="Wallet-follow lane: copy proven meme wallets, PAPER ONLY (ADR-085).")
+
+WATCH_DIR = ("meme", "watch")
+FOLLOW_LIST = ("state", "meme-follow-wallets.json")
+BANNED = ("state", "meme-follow-banned.json")
+EXPORT_EVERY_S = 300.0
+
+
+def _files(root: Path) -> tuple[Path, Path, Path]:
+    """(state, summary, journal) of the lane."""
+    return (
+        root / "state" / "follow.json",
+        root / "state" / "follow-summary.json",
+        root / "logs" / "follow-events.jsonl",
+    )
+
+
+def _write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    tmp.replace(path)
+
+
+def export_follow_list(bot: Any, root: Path, last: dict[str, float]) -> None:
+    """
+    Write Moonbot's follow candidates for the wallet watch, at most every 5 minutes.
+
+    Args:
+        bot (Any): The main Moonbot engine (its wallet and scam books).
+        root (Path): Data root.
+        last (dict[str, float]): Holds the last export time between calls.
+    """
+    from trader.meme.follow import follow_candidates, read_banned
+
+    now = time.monotonic()
+    if now - last.get("t", -EXPORT_EVERY_S) < EXPORT_EVERY_S:
+        return
+    last["t"] = now
+    try:
+        raw = yaml.safe_load((configs_root() / "meme" / "follow.yaml").read_text())
+        from trader.meme.follow import FollowFilters
+
+        f = FollowFilters.model_validate(raw["filters"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return  # Reason: no lane settings, no list; Moonbot itself must keep running
+    today = datetime.now(UTC).date().isoformat()
+    wallets = follow_candidates(
+        bot.wallets, bot.scams, f, today, read_banned(root.joinpath(*BANNED))
+    )
+    _write_json(
+        root.joinpath(*FOLLOW_LIST),
+        {"updated_utc": datetime.now(UTC).isoformat(), "wallets": wallets},
+    )
+
+
+def watch(
+    config: Path = typer.Option(None, help="Settings (default configs/meme/watch.yaml)."),
+) -> None:
+    """Record followed wallets' trades as they land (public Solana feed). Read-only."""
+    from trader.meme.recorder import EventLog
+    from trader.meme.sources import RateLimiter, Sources
+    from trader.meme.walletwatch import load_watch_settings
+    from trader.meme.watch_loop import WatchLoop
+
+    path = config or configs_root() / "meme" / "watch.yaml"
+    try:
+        settings = load_watch_settings(path)
+    except (OSError, ValidationError, TypeError) as exc:
+        typer.echo(f"wallet watch settings unusable ({path}): {exc}")
+        raise typer.Exit(EXIT_BLOCKED) from exc
+    root = data_root()
+    loop = WatchLoop(
+        settings,
+        root.joinpath(*FOLLOW_LIST),
+        root / "state" / "meme-watch.json",
+        EventLog(root.joinpath(*WATCH_DIR)),
+        Sources(RateLimiter({"dex": 0.3})),
+        lambda line: typer.echo(f"[wallet watch] {line}"),
+    )
+
+    async def _main() -> None:
+        aloop = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            aloop.add_signal_handler(sig, loop.stop.set)
+        await loop.run()
+
+    typer.echo("[wallet watch] started: read-only, no keys, cannot trade")
+    asyncio.run(_main())
+    typer.echo("[wallet watch] stopped")
+
+
+def _params(config: Path | None) -> Any:
+    from trader.meme.follow import FollowConfigUnresolvedError, load_follow_params
+
+    path = config or configs_root() / "meme" / "follow.yaml"
+    try:
+        return load_follow_params(path)
+    except FollowConfigUnresolvedError as exc:
+        typer.echo(f"follow lane refuses to run, a value is not approved ({path}): {exc}")
+        raise typer.Exit(EXIT_BLOCKED) from exc
+    except (OSError, ValidationError, ValueError, KeyError, TypeError) as exc:
+        typer.echo(f"follow lane settings unusable ({path}): {exc}")
+        raise typer.Exit(EXIT_BLOCKED) from exc
+
+
+@follow_app.command("run")
+def follow_run(
+    config: Path = typer.Option(None, help="Settings (default configs/meme/follow.yaml)."),
+    polls: int = typer.Option(0, help="Stop after this many polls (0 = run until stopped)."),
+    poll_s: float = typer.Option(5.0, help="Seconds between reads of the watch files."),
+) -> None:
+    """Run the wallet-follow lane on the watch's live files. Simulated money only."""
+    from trader.meme.feed import Tail
+    from trader.meme.follow import FollowLane, write_banned
+
+    params = _params(config)
+    root = data_root()
+    state_file, summary_file, log_file = _files(root)
+    state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    if "run_start" in state and state.get("version") != params.version:
+        typer.echo(
+            f"[follow] settings v{state.get('version')} -> v{params.version}: archive the run "
+            "(see RUNBOOK) before starting a new one"
+        )
+        raise typer.Exit(EXIT_BLOCKED)
+    if "run_start" not in state:
+        state = {
+            "run_start": datetime.now(UTC).isoformat(),
+            "journaled_until": "",
+            "version": params.version,
+        }
+        _write_json(state_file, state)
+    lane = FollowLane(params, trade_from=state["run_start"])
+    tail = Tail(root.joinpath(*WATCH_DIR))
+    stop = {"now": False}
+
+    def _stop(*_: Any) -> None:
+        stop["now"] = True
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+
+    def _apply(events: Any) -> None:
+        rows = [r for e in events for r in lane.step(e)]
+        fresh = [r for r in rows if r["ts"] > state["journaled_until"]]
+        if fresh:
+            log_file.parent.mkdir(parents=True, exist_ok=True)
+            with log_file.open("a", encoding="utf-8") as fh:
+                for r in fresh:
+                    fh.write(json.dumps(r, separators=(",", ":")) + "\n")
+                    if r["type"] in ("OPENED", "CLOSED"):
+                        typer.echo(f"[follow] {_line(r)}")
+            state["journaled_until"] = max(r["ts"] for r in fresh)
+            _write_json(state_file, state)
+        write_banned(root.joinpath(*BANNED), lane)
+        _write_json(
+            summary_file,
+            {
+                **lane.summary(),
+                "updated_utc": datetime.now(UTC).isoformat(),
+                "run_start": state["run_start"],
+            },
+        )
+
+    _apply(tail.catch_up(state["run_start"][:10]))
+    typer.echo(
+        f"[follow] running (simulated money), run since {state['run_start']}; "
+        f"equity ${lane.equity():,.2f}, {len(lane.positions)} open"
+    )
+    done = 0
+    while not stop["now"]:
+        _apply(tail.poll())
+        done += 1
+        if polls and done >= polls:
+            break
+        time.sleep(poll_s)
+    typer.echo("[follow] stopped")
+
+
+def _line(r: dict[str, Any]) -> str:
+    if r["type"] == "OPENED":
+        return f"bought {r['mint'][:8]} for ${r['usd']:,.2f} behind {r['wallet'][:6]} (simulated)"
+    return f"sold {r['mint'][:8]}: {r['reason']}, {r['pnl_usd']:+,.2f} USD (simulated)"
+
+
+@follow_app.command("status")
+def follow_status() -> None:
+    """Show the lane's last summary."""
+    _, summary_file, _ = _files(data_root())
+    if not summary_file.exists():
+        typer.echo("follow lane has not run yet")
+        return
+    s = json.loads(summary_file.read_text())
+    typer.echo(
+        f"follow lane: equity ${s['equity_usd']:,.2f}, {len(s['open'])} open, "
+        f"{s['closed_trades']} closed, net {s['net_pnl_usd']:+,.2f} USD (simulated)"
+    )

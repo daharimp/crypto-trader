@@ -300,7 +300,12 @@ Moonbot trades simulated money on the recorder's files. It buys on a market-firs
 weight, ADR-070) when the coin passes the safety gates, and it simulates fills on the bad
 side. Settings are in `configs/meme/moonbot.yaml` (risk values owner-approved 2026-12-15). The
 `moonbot` service refuses to run (exit 3) if a risk value is ever `TBD`. Trades, with the
-checks that passed, are in `data/logs/moonbot-events.jsonl`. When the settings `version`
+checks that passed, are in `data/logs/moonbot-events.jsonl`.
+A free model reviews the open positions every 30 minutes (60 on the $500 twin) and each buy
+just before it fills (ADR-078): it may close, bank part, tighten a stop or skip a buy, never
+widen a stop or add size. Its answers are saved in `data/state/moonbot[-500]-ai.jsonl` so a
+restart replays them; settings are `meme_ai_decisions` in `configs/assistant.yaml` (set an
+account's mode to `off` or `shadow` to stop it acting). When the settings `version`
 changes, the next start archives the old run under `data/archive/moonbot/` and begins anew.
 
 ```bash

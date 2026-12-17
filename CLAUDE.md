@@ -35,7 +35,8 @@
 
 ### Daily review: grade the AI (ADR-059, ADR-060)
 The daily scheduled review also checks the AI step on every perps bot, from the event logs
-(`logs/perps-*-events.jsonl` in the ops repo) since the last review:
+(`logs/perps-*-events.jsonl` in the ops repo) since the last review, and on both Moonbots
+(`logs/moonbot*-events.jsonl`, ADR-078: `move_after_pct` over `grade_min` minutes):
 - Hit rate per action (`take_profit`, `close`, `tighten_stop`, `skip`, `enter`, `hold`) and
   per bot, from `AI_DECISION_GRADED` (`verdict` right / wrong / neutral, `move_after`).
 - How often it was asked and how often it was refused, skipped or failed: `AI_DECISION` with

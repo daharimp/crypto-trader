@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any
 
+from trader.meme import ai
 from trader.meme.params import MoonbotParams
 from trader.meme.signals import PoolSignals
 from trader.meme.wallets import ScamBook, WalletBook
@@ -47,6 +48,8 @@ class Position:
     wallets: list[str] = field(default_factory=list)
     exit_reason: str | None = None  # set when an exit waits for the next snapshot
     realized_usd: float = 0.0
+    pending_sell_pct: float = 0.0  # an AI bank waiting for the next snapshot (ADR-078)
+    ai_banks: int = 0
 
 
 @dataclass
@@ -68,7 +71,13 @@ class _Pool:
 class Moonbot:
     """The paper engine."""
 
-    def __init__(self, params: MoonbotParams, trade_from: str | None = None) -> None:
+    def __init__(
+        self,
+        params: MoonbotParams,
+        trade_from: str | None = None,
+        advisor: ai.Advisor | None = None,
+        ai_grade_min: int = 60,
+    ) -> None:
         """
         Create the engine.
 
@@ -76,6 +85,8 @@ class Moonbot:
             params (MoonbotParams): Approved settings.
             trade_from (str | None): ISO time the run started; earlier events only teach the
                 wallet and scam books. ``None`` trades from the first event.
+            advisor (ai.Advisor | None): The AI step (ADR-078); None runs on the rules alone.
+            ai_grade_min (int): Minutes after which an AI call is graded.
         """
         self.p = params
         f = params.filters
@@ -94,6 +105,11 @@ class Moonbot:
         self.day_start_equity = self.cash
         self.halted_day: str | None = None
         self.closed: list[dict[str, Any]] = []
+        self.advisor = advisor
+        self.ai_grade_min = ai_grade_min
+        self.ai_pending: list[dict[str, Any]] = []
+        self.ai_graded: list[dict[str, str]] = []
+        self.ai_counts: dict[str, int] = {}
 
     # -- money -----------------------------------------------------------------------------
 
@@ -152,6 +168,11 @@ class Moonbot:
             out += self._on_trades(pool_addr, pool, e, now)
         elif kind == "SNAPSHOT":
             out += self._on_snapshot(pool_addr, pool, e, now)
+            if self.advisor is not None and not e.get("missing"):
+                rugged = pool.token in self.scams.rugged_tokens
+                out += ai.grade_due(self, pool_addr, now, rugged)
+                if self._trading(now):
+                    out += ai.review_positions(self, pool_addr, now)
         elif kind == "POOL_DONE" and pool_addr in self.positions:
             out.append(self._close_all(pool_addr, pool.price or 0.0, pool, now, "tracking_ended"))
         return out
@@ -258,7 +279,8 @@ class Moonbot:
             "checks": passed,
             "wallets": sorted(pool.sig.early_wallets | pool.sig.large_buy_wallets),
         }
-        return []
+        # Reason: the AI may veto the buy before it fills (ADR-078); a skip clears ``pending``.
+        return ai.review_entry(self, addr, now, pool.pending)
 
     def size_pct(self, score: float | None) -> float:
         """
@@ -411,6 +433,13 @@ class Moonbot:
             ]
         if pos.exit_reason:
             return [self._close_all(addr, price, pool, now, pos.exit_reason)]
+        if pos.pending_sell_pct:
+            pct, pos.pending_sell_pct = pos.pending_sell_pct, 0.0
+            self._sell(pos, pool, pos.tokens * pct / 100, price)
+            pos.ai_banks += 1
+            out.append({"type": "TAKE_PROFIT", "ts": now, "pool": addr, "step": 0, "price": price})
+            if pos.tokens <= 0:
+                return out + [self._close_all(addr, price, pool, now, "ai_take_profit")]
         p = self.p
         if pos.stage == 0 and price >= pos.entry_price * float(p.take_profit_1_x):
             self._sell(
@@ -454,4 +483,6 @@ class Moonbot:
             "scam_wallets": len(self.scams.wallets),
             "scam_wallet_reasons": self.scams.counts(),
             "rugged_coins": len(self.scams.rugged_tokens),
+            "ai_applied": dict(sorted(self.ai_counts.items())),
+            "ai_record": ai.track_record(self),
         }

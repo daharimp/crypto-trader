@@ -25,6 +25,7 @@ from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from trader.meme.ai import MemeAiSettings
 from trader.profiles.loader import ConfigLoadError, load_yaml
 
 from .ai_decisions import AiTradeDecisions
@@ -132,6 +133,7 @@ class AssistantSettings(BaseModel):
     server_ai_reviews: bool = True
     free_trade_reviews: FreeTradeReviews = Field(default_factory=FreeTradeReviews)
     ai_trade_decisions: AiTradeDecisions = Field(default_factory=AiTradeDecisions)  # ADR-059
+    meme_ai_decisions: MemeAiSettings = Field(default_factory=MemeAiSettings)  # ADR-078
 
     def effort_for(self, role: str) -> Effort:
         """Effort for a role (``default`` when the role has none)."""

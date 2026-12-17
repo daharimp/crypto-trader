@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -23,6 +25,7 @@ from .data import (
     perps_payload,
     watch_payload,
 )
+from .live import STREAM_SECONDS, LiveFeed, StreamGate, stream_messages
 
 # Reason: the only static files served, by exact name; no path from the request reaches disk.
 STATIC = {
@@ -35,6 +38,8 @@ STATIC = {
     "/markets.js": ("markets.js", "text/javascript"),
     "/overview.js": ("overview.js", "text/javascript"),
     "/meme.js": ("meme.js", "text/javascript"),
+    "/trade.js": ("trade.js", "text/javascript"),
+    "/live.js": ("live.js", "text/javascript"),
     **{
         f"/fonts/{name}-latin-wght-normal.woff2": (
             f"fonts/{name}-latin-wght-normal.woff2",
@@ -69,6 +74,9 @@ TWIN_PREFIX = "/api/twin/"
 # Reason: a client (or the Tailscale proxy) that opens a connection and never finishes its
 # request would otherwise hold a server thread forever; enough of those and the page hangs.
 REQUEST_TIMEOUT_SECONDS = 30
+# ADR-079: a trade is named by its account, coin and opening time; nothing else reaches disk.
+_COIN = re.compile(r"^[A-Z0-9]{2,12}$")
+_STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+(\+00:00|Z)?$")
 
 
 class Sources:
@@ -88,6 +96,10 @@ class Sources:
         meme: Callable[[], dict[str, Any] | None] = lambda: None,
         moonbot: Callable[[], dict[str, Any] | None] = lambda: None,
         twins: dict[str, Callable[[], dict[str, Any] | None]] | None = None,
+        trade: Callable[[str, str, str], dict[str, Any] | None] | None = None,
+        trade_accounts: frozenset[str] = frozenset(),
+        live_logs: dict[str, Path] | None = None,
+        stream_seconds: float | None = None,
     ) -> None:
         """
         Store the readers.
@@ -106,6 +118,11 @@ class Sources:
             meme (Callable): The meme recorder summary (ADR-067), or None when it never ran.
             moonbot (Callable): The Moonbot paper account (ADR-069, ADR-067), or None.
             twins (dict | None): $500 twin accounts by name (ADR-075), e.g. ``main-500``.
+            trade (Callable | None): One trade for the trade chart (ADR-079), called with
+                account, coin and opening time; None when that trade is not in the log.
+            trade_accounts (frozenset[str]): The account names ``trade`` accepts.
+            live_logs (dict | None): Account name to event log, for ``/api/stream``.
+            stream_seconds (float | None): How long one stream lasts (tests shorten it).
         """
         self.status, self.fetch, self.perps_params, self.prices = (
             status,
@@ -121,6 +138,11 @@ class Sources:
         self.meme = meme
         self.moonbot = moonbot
         self.twins = twins or {}
+        self.trade = trade
+        self.trade_accounts = trade_accounts
+        self.live_logs = live_logs or {}
+        self.stream_seconds = stream_seconds
+        self.gate = StreamGate()
         self._cache: dict[tuple[str, str], tuple[float, list[list[float]]]] = {}
         self._locks: dict[tuple[str, str], threading.Lock] = {}
         self._locks_guard = threading.Lock()
@@ -257,6 +279,10 @@ def make_handler(src: Sources) -> type[BaseHTTPRequestHandler]:
                     self._json(200, src.prices())
                 elif url.path == "/api/top10-prices":
                     self._json(200, src.quotes())
+                elif url.path == "/api/trade":
+                    self._trade(q)
+                elif url.path == "/api/stream":
+                    self._stream()
                 elif url.path in ACCOUNT_ROUTES or (
                     url.path.startswith(TWIN_PREFIX)
                     and url.path.removeprefix(TWIN_PREFIX) in src.twins
@@ -272,6 +298,44 @@ def make_handler(src: Sources) -> type[BaseHTTPRequestHandler]:
                     self._json(404, {"error": "not found"})
             except Exception as exc:  # noqa: BLE001 - shown on the page, never crashes the server
                 self._json(502, {"error": f"{type(exc).__name__}: {exc}"})
+
+        def _trade(self, q: dict[str, str]) -> None:
+            account, coin, opened = q.get("account", ""), q.get("market", ""), q.get("opened", "")
+            if (
+                src.trade is None
+                or account not in src.trade_accounts
+                or not _COIN.match(coin)
+                or not _STAMP.match(opened)
+            ):
+                self._json(400, {"error": "unknown account, coin or time"})
+                return
+            out = src.trade(account, coin, opened)
+            if out is None:
+                self._json(404, {"error": "that trade is not in the account's log"})
+            else:
+                self._json(200, out)
+
+        def _stream(self) -> None:
+            if not src.live_logs or not src.gate.enter():
+                # Reason: the page then keeps its once-a-minute refresh.
+                self._json(503, {"error": "live updates unavailable"})
+                return
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Accel-Buffering", "no")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                seconds = STREAM_SECONDS if src.stream_seconds is None else src.stream_seconds
+                for chunk in stream_messages(LiveFeed(src.live_logs), seconds):
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+                pass  # Reason: the page closed or the phone slept; the stream just ends.
+            finally:
+                src.gate.leave()
+                self.close_connection = True
 
         def _refuse(self) -> None:
             self._json(405, {"error": "read-only dashboard: GET only"})

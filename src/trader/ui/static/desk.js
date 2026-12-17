@@ -187,6 +187,7 @@
   let lastFocus = null;
   function openSheet(label, ...nodes) {
     sheetBody.replaceChildren(...nodes);
+    sheet.classList.remove('wide');
     sheet.setAttribute('aria-label', label);
     lastFocus = document.activeElement;
     document.body.classList.add('sheet-open');
@@ -285,6 +286,8 @@
     go, openSheet, closeSheet, get page() { return names[page]; },
     onPage(f) { pageListeners.push(f); },
     onRefresh(f) { refreshers.push(f); },
+    refreshNow() { refreshers.forEach((f) => f()); },
+    live: false,
     start() { const i = names.indexOf(location.hash.slice(1)); go(i < 0 ? 0 : i, false); },
   };
 })();

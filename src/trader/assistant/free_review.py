@@ -48,7 +48,9 @@ Post = Callable[[str, dict[str, str], dict[str, Any], float], dict[str, Any]]
 _THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
 # ADR-086: OpenRouter refuses the whole request (no fallback inside it) when the key's own
 # spend limit or the account's credit is used up: 402, or 403 "Key limit exceeded".
-_PAID_REFUSED = re.compile(r"HTTP 40[23]\b.*(limit|credit|insufficient)", re.I | re.S)
+_PAID_REFUSED = re.compile(
+    r"HTTP 402\b|HTTP 403\b[^\n]*?(key limit|limit exceeded|insufficient credits?)", re.I
+)
 PAID_BLOCK_S = 3600.0
 
 
@@ -168,7 +170,12 @@ class FreeReviewer:
             if self.clock() < self.paid_blocked_until:
                 send = [m for m in send if is_free(m)]
                 if not send:
-                    return None, model, calls, f"{reason}; paid models refused, no free model"
+                    return (
+                        None,
+                        model,
+                        calls,
+                        "paid models blocked after an OpenRouter key-limit refusal; no free model",
+                    )
             calls += 1
             body = {
                 "model": send[0],

@@ -121,6 +121,8 @@ ai_trade_decisions:
     main-500: 60
     degen-500: 120
     spot-perps-500: 60
+    # ADR-088: the one-tap approval copy of main asks like main.
+    main-hybrid: 140
   # ADR-061 (owner, 2026-12-11: "another AI to challenge that AI, then a third to look at
   # political/fundamental analysis, then a 4th to synthesize"): the decider above proposes; a
   # challenger from another model family argues against every acting call; a macro analyst

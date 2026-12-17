@@ -150,6 +150,55 @@ each watchdog run (ADR-050). `cat data/ops/dashboard.txt` shows its last result.
 The page refreshes itself every 60 seconds and is never cached. Prices move every minute;
 equity, positions, and trades change when the bots run, every 4 hours.
 
+## 2b2. One-tap trade approval (ADR-088)
+
+Paper only. The `main-hybrid` account (service `perps-main-hybrid`) is a copy of main whose
+new entries wait for your tap: it writes each proposed trade to `data/approvals/main-hybrid.json`
+and your phone gets a notification with the rundown. Open the approval page (or tap the
+notification's buttons) and choose **Take** or **Skip**; the bot picks the tap up within a
+minute. With no answer, the trade opens on its own only if its confidence is at least the
+threshold you set on the page (0-100, or "never"); otherwise it is skipped. A tap can only take
+or skip: the bot still sizes the trade and sets its stop. The page (service `approvals`, on the
+server's `127.0.0.1:8788`) is the only writer of taps and the threshold, and sees only
+`data/approvals`.
+
+One-time owner steps on the server:
+
+```bash
+cd ~/crypto-trader
+mkdir -p data/approvals                       # so the folder is yours, not root's
+sudo tailscale serve --bg --set-path /approve http://127.0.0.1:8788
+# Add to .env so notifications carry working Take/Skip buttons:
+#   APPROVALS_BASE_URL=https://localhost-0.tail5a8036.ts.net/approve
+bash scripts/ops/start_new.sh                 # starts perps-main-hybrid and approvals
+docker compose ps perps-main-hybrid approvals
+curl -s http://127.0.0.1:8788/api/state       # JSON means the page is running
+```
+
+`start_new.sh` only starts services after the last deploy built the commit on disk (it also
+runs with each watchdog run); if it starts nothing, run
+`docker compose up -d --no-build perps-main-hybrid approvals`. After changing `.env`, restart
+the bot so it reads the new value: `docker compose up -d perps-main-hybrid`.
+
+**Telegram (recommended; buttons work without Tailscale).** The bot only calls out to
+Telegram, so nothing on the server is exposed. One time:
+
+1. In Telegram, message **@BotFather**, send `/newbot`, pick a name and a username ending in
+   `bot`. BotFather replies with a token. Never paste it in chat, a ticket or git.
+2. On the server: `nano ~/crypto-trader/.env` and add `TELEGRAM_BOT_TOKEN=<the token>`.
+3. `docker compose up -d approvals`, then send `/start` to your new bot. It answers with your
+   chat id.
+4. Add `TELEGRAM_CHAT_ID=<that id>` to `.env` and restart every bot so they all send there:
+   `docker compose up -d` (recreates containers whose environment changed).
+
+From then on every alert goes to Telegram too (ntfy keeps working), each proposal comes with
+**Take** and **Skip** buttons, and `/threshold 70` sets the auto-take confidence (101 = never).
+Only your chat is obeyed. To revoke, send `/revoke` to @BotFather and remove the two lines.
+
+The page is at `https://localhost-0.tail5a8036.ts.net/approve/` (the dashboard links to it).
+The phone must be connected to Tailscale for the page and the notification buttons to work.
+To stop sharing only this page: `sudo tailscale serve --set-path /approve off`.
+
 ## 2c. Leverage practice: paper perps, long and short (ADR-031)
 
 This runs beside the spot paper bot with its own simulated $2,500. It goes long in uptrends

@@ -109,6 +109,19 @@ class AiCall(BaseModel):
     # ADR-082: why an entry is skipped; ``trend`` is refused (the rule owns the direction).
     skip_basis: entry_review.SkipBasis | None = None
     reason: str = Field(default="", max_length=400)
+    # ADR-088: 0-100 that the trade it lets open (entry hold, open) reaches TP1 before its
+    # stop. On an account with one-tap approval it decides an unanswered proposal.
+    confidence: int | None = None
+
+    @field_validator("confidence", mode="before")
+    @classmethod
+    def _confidence(cls, v: object) -> object:
+        # Reason: an odd value must not void the whole answer; out of range counts as none.
+        try:
+            n = round(float(v))  # type: ignore[arg-type]
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return n if 0 <= n <= 100 else None
 
     @field_validator("skip_basis", mode="before")
     @classmethod
@@ -157,6 +170,11 @@ banked part, let the ladder and the stop manage the rest unless the trade has cl
 turned; many small banks shrink the runner that the trend pays on.
 A position with `may_act: false` is shown so you see the whole account; answer hold for it:
 its stop and ladder manage it, and any other call on it is ignored.
+CONFIDENCE: for every `entry` coin you let open (hold) and every `open`, also give
+`confidence`, a whole number 0-100: how likely this trade reaches TP1 before its stop, from
+the facts. Be calibrated (50 is a coin flip; most setups are 40-70). On some accounts the
+owner approves each trade by hand, and when the owner does not answer in time this number
+decides whether the trade happens.
 
 """
     + entry_review.PROMPT
@@ -394,6 +412,7 @@ def apply(
             open_side=c.side,
             price=None if c.market not in fills else str(fills[c.market]),
             r_unit=None if unit is None else str(unit),
+            confidence=c.confidence,
         )
     return skipped
 

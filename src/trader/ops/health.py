@@ -25,6 +25,7 @@ EXPECTED_SERVICES = (
     "perps-degen-500",
     "perps-spot-perps-500",
     "perps-main-rules",
+    "perps-main-hybrid",
     "perps-degen-rules",
     "meme-recorder",
     "moonbot",
@@ -33,6 +34,7 @@ EXPECTED_SERVICES = (
     "follow",
     "review",
     "dashboard",
+    "approvals",
 )
 # Reason: same 5/10/15% steps as the review assistant's drawdown alerts (ADR-046).
 DRAWDOWN_STEPS = ((15.0, "critical"), (10.0, "alert"), (5.0, "warn"))

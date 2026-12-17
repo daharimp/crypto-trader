@@ -1,0 +1,225 @@
+"""One-tap trade approval (ADR-088): proposals, taps, expiry, confidence threshold. Offline."""
+
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.conftest import SHIPPED_CONFIGS
+from tests.unit.test_perps_session import DOWN, Feed, _session
+from trader.perps import approvals as ap
+from trader.perps.ai_decisions import AiCall
+from trader.perps.approval_gate import Gate, ai_reasons
+from trader.perps.math import PerpSide
+from trader.session.alerts import Alerter
+
+SETTINGS = ap.ApprovalSettings(
+    wait_minutes=20, auto_take_min_confidence=70, max_drift_r=Decimal("0.5")
+)
+
+
+def _gated(tmp_path: Path, feed: Feed) -> tuple[Any, list[str], list[tuple[Any, str]]]:
+    s, sent = _session(tmp_path, feed)
+    s.approval = Gate(SETTINGS, ap.ApprovalStore(tmp_path / "approvals", "main-hybrid"))
+    rich: list[tuple[Any, str]] = []
+    s.approval_notify = lambda p, text: rich.append((p, text))
+    s.account = "main-hybrid"
+    return s, sent, rich
+
+
+def _pending(tmp_path: Path) -> list[ap.Proposal]:
+    return ap.ApprovalStore(tmp_path / "approvals", "main-hybrid").load()[0]
+
+
+def test_new_entries_become_proposals_not_orders(tmp_path: Path) -> None:
+    feed = Feed(DOWN)
+    s, sent, rich = _gated(tmp_path, feed)
+    events = s.cycle(feed.now())
+    assert s.acct is not None and s.acct.positions == {}
+    kinds = [e["event"] for e in events]
+    assert kinds.count("APPROVAL_PROPOSED") == 2 and "OPENED" not in kinds
+    pending = _pending(tmp_path)
+    assert {p.market for p in pending} == {"SOL", "ETH"}
+    p = pending[0]
+    assert (
+        p.side == "short" and p.stop_price is not None and Decimal(p.stop_price) > Decimal(p.price)
+    )  # a short's stop is above the entry: every proposal carries one
+    assert p.collateral_usd and p.leverage and p.token
+    assert len(rich) == 2 and rich[0][1].startswith("SHORT")
+    # The token never goes into the event log.
+    assert all("token" not in e for e in events)
+    assert sent == []  # Reason: proposals go through the rich sender only
+
+
+def test_take_opens_at_the_price_then_and_skip_drops(tmp_path: Path) -> None:
+    feed = Feed(DOWN)
+    s, sent, _ = _gated(tmp_path, feed)
+    s.cycle(feed.now())
+    by = {p.market: p for p in _pending(tmp_path)}
+    root = tmp_path / "approvals"
+    assert ap.write_answer(root, "main-hybrid", by["SOL"].id, by["SOL"].token, "take")
+    assert ap.write_answer(root, "main-hybrid", by["ETH"].id, by["ETH"].token, "skip")
+    done = s.tend(feed.now() + timedelta(minutes=1))
+    assert {p.market: p.outcome for p in done} == {"SOL": "taken", "ETH": "skipped"}
+    assert s.acct is not None and set(s.acct.positions) == {"SOL"}
+    assert s.acct.positions["SOL"].side == PerpSide.SHORT
+    assert _pending(tmp_path) == []
+    assert any(t.startswith("opened short SOL") for t in sent)
+    recent = ap.ApprovalStore(root, "main-hybrid").load()[1]
+    assert {p.outcome for p in recent} == {"taken", "skipped"}
+    # The saved session has the position (a restart keeps it).
+    saved = json.loads(s.state_path.read_text())
+    assert "SOL" in json.dumps(saved["account"])
+
+
+def test_a_wrong_token_or_unknown_id_is_not_a_tap(tmp_path: Path) -> None:
+    feed = Feed(DOWN)
+    s, _, _ = _gated(tmp_path, feed)
+    s.cycle(feed.now())
+    p = _pending(tmp_path)[0]
+    root = tmp_path / "approvals"
+    assert not ap.write_answer(root, "main-hybrid", p.id, "nope", "take")
+    assert not ap.write_answer(root, "main-hybrid", "x-1", p.token, "take")
+    assert not ap.write_answer(root, "main-hybrid", p.id, p.token, "double")
+    # A forged answer file with the wrong token is ignored by the bot too.
+    answers = root / "answers" / "main-hybrid"
+    answers.mkdir(parents=True)
+    (answers / f"{p.id}.json").write_text(json.dumps({"action": "take", "token": "forged"}))
+    assert s.tend(feed.now() + timedelta(minutes=1)) == []
+
+
+CASES = [
+    (80, 70, "auto_taken"),
+    (60, 70, "auto_skipped"),
+    (None, 0, "auto_skipped"),
+    (100, 101, "auto_skipped"),
+]
+
+
+@pytest.mark.parametrize(("conf", "threshold", "outcome"), CASES)
+def test_unanswered_goes_ahead_only_at_or_above_the_threshold(
+    conf: int | None, threshold: int, outcome: str
+) -> None:
+    p = _proposal(confidence=conf)
+    end = _end(p)
+    assert ap.due_outcome(p, None, end - timedelta(seconds=1), Decimal(100), SETTINGS, 70) is None
+    assert ap.due_outcome(p, None, end, Decimal(100), SETTINGS, threshold) == outcome
+
+
+def test_price_running_off_drops_it_even_after_take() -> None:
+    p = _proposal(confidence=99)  # entry 100, stop 110: R = 10
+    t = _end(p) - timedelta(minutes=5)
+    assert ap.due_outcome(p, "take", t, Decimal("104.9"), SETTINGS, 70) == "taken"
+    assert ap.due_outcome(p, "take", t, Decimal("94"), SETTINGS, 70) == "drifted"
+    assert ap.due_outcome(p, "skip", t, Decimal("94"), SETTINGS, 70) == "skipped"
+    assert ap.due_outcome(p, "take", t, None, SETTINGS, 70) is None  # never fills blind
+    assert ap.due_outcome(p, "take", _end(p), None, SETTINGS, 70) == "stale"
+
+
+def test_auto_take_opens_and_a_new_bar_expires_leftovers(tmp_path: Path) -> None:
+    feed = Feed(DOWN)
+    s, _, _ = _gated(tmp_path, feed)
+    s.cycle(feed.now())
+    # Setup-score fallback is absent on the fixture account, so nothing auto-takes.
+    done = s.tend(feed.now() + timedelta(minutes=25))
+    assert {p.outcome for p in done} == {"auto_skipped"} and s.acct is not None
+    assert s.acct.positions == {}
+    # A proposal left over when the next bar closes is dropped as stale.
+    s.cycle(feed.now() + timedelta(minutes=30))  # same bar: nothing new
+    feed.closes.append(feed.closes[-1] * 0.99)
+    s.approval.store.save(  # type: ignore[union-attr]
+        [_proposal(bar_close=s.meta["last_bar"])], [], SETTINGS
+    )
+    events = s.cycle(feed.now())
+    assert any(e["event"] == "APPROVAL_DECIDED" and e["outcome"] == "stale" for e in events)
+
+
+def test_threshold_from_the_page_overrides_the_config(tmp_path: Path) -> None:
+    root = tmp_path / "approvals"
+    store = ap.ApprovalStore(root, "main-hybrid")
+    assert not ap.write_threshold(root, "main-hybrid", 50)  # approval not on yet
+    store.save([], [], SETTINGS)
+    assert store.threshold(SETTINGS) == 70
+    assert ap.write_threshold(root, "main-hybrid", 55)
+    assert store.threshold(SETTINGS) == 55
+    assert not ap.write_threshold(root, "main-hybrid", 150)
+    store.settings_path.write_text(json.dumps({"auto_take_min_confidence": -3}))
+    assert store.threshold(SETTINGS) == 70  # a damaged value never turns auto-take on
+
+
+def test_settings_load_and_fail_closed(tmp_path: Path) -> None:
+    f = tmp_path / "approvals.yaml"
+    assert ap.load_settings(f, "main-hybrid") is None
+    f.write_text("accounts:\n  main-hybrid: {wait_minutes: 20, auto_take_min_confidence: 70, "
+                 "max_drift_r: 0.5}\n")  # fmt: skip
+    assert ap.load_settings(f, "main-hybrid") == SETTINGS
+    assert ap.load_settings(f, "main") is None
+    f.write_text("accounts:\n  main-hybrid: {wait_minutes: 300, auto_take_min_confidence: 70, "
+                 "max_drift_r: 0.5}\n")  # fmt: skip
+    with pytest.raises(ValueError):
+        ap.load_settings(f, "main-hybrid")
+    f.write_text("accounts:\n  main-hybrid: {wait_minutes: 20}\n")
+    with pytest.raises(ValueError):
+        ap.load_settings(f, "main-hybrid")
+
+
+def test_shipped_config_lists_only_the_hybrid_copy() -> None:
+    path = SHIPPED_CONFIGS / "approvals.yaml"
+    assert ap.load_settings(path, "main-hybrid") is not None
+    for other in ("main", "degen", "main-rules", "main-500"):
+        assert ap.load_settings(path, other) is None
+
+
+def test_ai_confidence_is_read_leniently_and_reaches_the_rundown() -> None:
+    assert AiCall(market="SOL", action="hold", confidence=72.4).confidence == 72  # type: ignore[arg-type]
+    assert AiCall(market="SOL", action="hold", confidence=140).confidence is None
+    assert AiCall(market="SOL", action="hold", confidence="high").confidence is None  # type: ignore[arg-type]
+    why = ai_reasons(
+        [
+            {"event": "AI_DECISION", "market": "SOL", "action": "hold", "confidence": 81,
+             "reason": "clean breakdown"},
+            {"event": "AI_DECISION", "market": "ETH", "action": "open", "confidence": 90,
+             "refused": "setup not ok"},
+        ]
+    )  # fmt: skip
+    assert why["SOL"].confidence == 81 and "ETH" not in why
+    text = ap.rundown(_proposal(confidence=81, reason="clean breakdown"), 70)
+    assert "Confidence 81/100" in text and "goes ahead" in text and text.isascii()
+
+
+def test_ntfy_carries_take_and_skip_buttons() -> None:
+    reqs: list[Any] = []
+    a = Alerter("https://ntfy.example/topic", "ntfy", "[x]", post=reqs.append)
+    url = "https://box.ts.net/approve/api/answer?account=main-hybrid&id=a&token=t&action=take"
+    assert a.send("body", title="Approve short SOL?", actions=[("http", "Take, now;", url)])
+    headers = {k.lower(): v for k, v in reqs[0].header_items()}
+    assert headers["title"] == "Approve short SOL?"
+    assert headers["actions"] == f"http, Take  now , {url}, clear=true"
+
+
+def _proposal(**kw: Any) -> ap.Proposal:
+    base: dict[str, Any] = {
+        "id": "20260101T000000-SOL-abcd",
+        "account": "main-hybrid",
+        "market": "SOL",
+        "side": "short",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "expires_at": "2026-01-01T00:20:00+00:00",
+        "bar_close": "2026-01-01T00:00:00+00:00",
+        "price": "100",
+        "token": "tok",
+        "stop_price": "110",
+    }
+    base.update(kw)
+    return ap.Proposal(**base)
+
+
+def _end(p: ap.Proposal) -> Any:
+    from datetime import datetime
+
+    return datetime.fromisoformat(p.expires_at)

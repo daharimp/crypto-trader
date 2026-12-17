@@ -521,6 +521,27 @@ class PaperPerpsAccount:
         self.cooldown_until[market] = until
         self._log(now, "COOLDOWN_STARTED", market=market, until_utc=until.isoformat())
 
+    def may_open(self, market: str, clock: datetime) -> bool:
+        """
+        Whether a new position in ``market`` may be considered now (the risk check follows).
+
+        Args:
+            market (str): Market.
+            clock (datetime): Decision time in bar time (ADR-053).
+
+        Returns:
+            bool: False while one is open, after a stop today, or in a cooldown.
+        """
+        # Reason: after a stop the trend usually still points the same way, so without the
+        # wait the next bar would reopen at once (ADR-038). After a losing trade the market
+        # rests; a signal that flips out and back within hours would otherwise re-enter the
+        # same bet at once (ADR-053).
+        return (
+            market not in self.positions
+            and market not in self.stopped_today
+            and clock >= self.cooldown_until.get(market, clock)
+        )
+
     def apply_signal(
         self,
         market: str,
@@ -546,13 +567,7 @@ class PaperPerpsAccount:
         current = self.positions.get(market)
         if current is not None and current.side != target:
             self.close(market, marks, now, reason="SIGNAL_CHANGED", clock=clock)
-        # Reason: after a stop the trend usually still points the same way, so without the
-        # wait the next bar would reopen at once (ADR-038).
-        if target is None or market in self.positions or market in self.stopped_today:
-            return
-        # Reason: after a losing trade the market rests; a signal that flips out and back
-        # within hours would otherwise re-enter the same bet at once (ADR-053).
-        if clock < self.cooldown_until.get(market, clock):
+        if target is None or not self.may_open(market, clock):
             return
         self.cooldown_until.pop(market, None)
         self.open(market, target, marks, now)

@@ -34,6 +34,10 @@ from .ai_authority import guard as authority_guard
 from .ai_decisions import AiTradeDecisions, Ask
 from .ai_decisions import step as ai_step
 from .ai_ta import TaAnalyst
+from .approval_gate import Gate, ai_reasons, announce, expire_old
+from .approval_gate import propose as propose_entry
+from .approval_gate import tend as tend_approvals
+from .approvals import Proposal
 from .backtest import Bar, sma_stance
 from .chart_levels import swing_levels
 from .confidence import confidence_at
@@ -168,6 +172,10 @@ class PerpsSession:
     ai_cfg: AiTradeDecisions | None = None
     ai_ta: TaAnalyst | None = None  # ADR-083: the panel's technical analyst
     account: str = "main"
+    # ADR-088: one-tap approval. New entries on the newest bar become proposals the user takes
+    # or skips; ``approval_notify`` gets each new one with its rundown.
+    approval: Gate | None = None
+    approval_notify: Callable[[Proposal, str], None] | None = None
     # Whether this session has a run on disk (loaded or saved); see ``_save``.
     _on_disk: bool = field(default=False, init=False, repr=False)
 
@@ -365,6 +373,10 @@ class PerpsSession:
             if new and (change := settings_change(self.meta, self.params)) is not None:
                 self.acct._log(now, "SETTINGS_CHANGED", **change)
         acct = self.acct
+        if self.approval is not None and new:
+            expire_old(
+                self.approval, acct, self.meta, new[-1], now
+            )  # ADR-088: a new bar decides afresh
         # ADR-087: full AI authority is pulled back when it trails its rules-only copy.
         authority_guard(acct, self.meta, self.account, self.state_path.parent, now)
         equity_points: list[dict[str, Any]] = []
@@ -427,6 +439,9 @@ class PerpsSession:
                     )  # fmt: skip
                 # ADR-087: a side the AI chose (flip/open) holds until its trade ends.
                 steered = apply_steer(acct, self.meta, targets, at)
+                gate = self.approval
+                whys = ai_reasons(acct.events) if gate is not None else {}
+                proposed_steers: dict[str, Any] = {}
                 skipped -= steered
                 # Reason: every market's signal is read before any position moves, so
                 # the score of one can count how many of the others agree (ADR-054).
@@ -444,9 +459,28 @@ class PerpsSession:
                         if held is not None and held.side != side:
                             acct.close(m, fills, at, reason="SIGNAL_CHANGED", clock=closes_at)
                         continue
+                    if (
+                        gate is not None
+                        and side is not None
+                        and (held is None or held.side != side)
+                    ):
+                        # ADR-088: closing never waits; the new entry waits for a tap.
+                        if held is not None:
+                            acct.close(m, fills, at, reason="SIGNAL_CHANGED", clock=closes_at)
+                        if newest and acct.may_open(m, closes_at):
+                            src = "ai_open" if m in steered else "flip" if m in flips else "rule"
+                            if propose_entry(
+                                gate, acct, self.account, m, side, fills, at, closes_at, step,
+                                src, whys.get(m),
+                            ) and m in steered:  # fmt: skip
+                                proposed_steers[m] = self.meta["ai_steer"].pop(m)
+                        continue
                     acct.apply_signal(m, side, fills, at, closes_at)
                 if steered:
                     steer_after_orders(acct, self.meta, at)
+                if proposed_steers:
+                    # Reason: an AI open waiting for a tap is neither opened nor refused yet.
+                    self.meta.setdefault("ai_steer", {}).update(proposed_steers)
                 acct.check_day_loss(fills, at)
                 equity = acct.equity(fills)
                 peak = max(Decimal(self.meta["peak_equity_usd"]), equity)
@@ -478,7 +512,44 @@ class PerpsSession:
         for e in events:
             if e["event"] in NOTIFY or (e["event"] == "AI_DECISION" and e.get("applied")):
                 self.notify(describe(e))
+        if self.approval is not None and self.approval.made:
+            announce(self.approval, self.approval_notify, self.notify)  # ADR-088
         return events
+
+    def tend(self, now: datetime) -> list[Proposal]:
+        """
+        Decide due proposals between bars (ADR-088); call about every minute.
+
+        Reads the latest price of every market only while a proposal is pending. Never raises
+        for a price failure: a proposal without a price waits, then is dropped at its expiry.
+
+        Args:
+            now (datetime): Wall time (UTC).
+
+        Returns:
+            list[Proposal]: Proposals decided now.
+        """
+        gate = self.approval
+        if gate is None or self.acct is None or not gate.store.load()[0]:
+            return []
+        self._guard_archived()
+        prices: dict[str, Decimal] | None
+        try:
+            prices = {m: bs[-1].close for m, bs in self._bars().items() if bs}
+        except Exception:  # noqa: BLE001 - no price: nothing fills, the wait still ends
+            prices = None
+        done = tend_approvals(gate, self.acct, self.meta, prices, now, self.halted())
+        if not done:
+            return []
+        events = self._flush_events()
+        self._save()
+        for e in events:
+            if e["event"] in NOTIFY:
+                self.notify(describe(e))
+        for p in done:
+            if p.outcome not in ("taken", "auto_taken"):
+                self.notify(f"{p.side} {p.market} proposal {p.outcome} {p.note}".strip())
+        return done
 
 
 def read_status(state_path: Path) -> dict[str, Any] | None:

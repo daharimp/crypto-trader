@@ -15,6 +15,8 @@ from typing import Any
 from trader.common.logging import get_logger
 from trader.domain.enums import EventType
 
+from .telegram import TelegramClient
+
 log = get_logger("alerts")
 
 CRITICAL = {
@@ -53,6 +55,12 @@ def _summary(event: EventType, payload: Any) -> str:
     return f"{event.value} {detail}".strip()
 
 
+def _header(text: str) -> str:
+    """A header-safe value: ASCII, no separators ntfy's action format would split on."""
+    clean = text.encode("ascii", "replace").decode()
+    return "".join(" " if c in ",;\r\n" else c for c in clean)[:120]
+
+
 class Alerter:
     """Sends selected events to a webhook."""
 
@@ -62,6 +70,7 @@ class Alerter:
         kind: str = "ntfy",
         prefix: str = "trader",
         post: Callable[[urllib.request.Request], Any] | None = None,
+        telegram: TelegramClient | None = None,
     ) -> None:
         """
         Create an alerter (no-op without a URL).
@@ -71,8 +80,10 @@ class Alerter:
             kind (str): ``ntfy``, ``slack``, or ``discord``.
             prefix (str): Text prefix (e.g. ``[LIVE]``).
             post (Callable | None): Transport (tests inject a fake).
+            telegram (TelegramClient | None): Also send every message to Telegram (ADR-088).
         """
         self.url, self.kind, self.prefix = url, kind, prefix
+        self.telegram = telegram
         self._post = post or (lambda req: urllib.request.urlopen(req, timeout=5))  # noqa: S310
 
     @classmethod
@@ -90,37 +101,59 @@ class Alerter:
             os.environ.get("ALERT_WEBHOOK_URL") or None,
             os.environ.get("ALERT_WEBHOOK_KIND", "ntfy"),
             prefix,
+            telegram=TelegramClient.from_env(),
         )
 
-    def send(self, text: str) -> bool:
+    def send(
+        self,
+        text: str,
+        title: str | None = None,
+        actions: list[tuple[str, str, str]] | None = None,
+        buttons: list[tuple[str, str]] | None = None,
+    ) -> bool:
         """
         Send a message.
 
         Args:
             text (str): Message.
+            title (str | None): Notification title (ntfy only).
+            actions (list[tuple[str, str, str]] | None): ntfy action buttons as
+                ``(kind, label, url)``, kind ``view`` or ``http`` (POST, no body); ADR-088.
+            buttons (list[tuple[str, str]] | None): Telegram inline buttons ``(label, data)``.
 
         Returns:
-            bool: True if delivered (False without a URL or on failure).
+            bool: True if delivered anywhere (False without a channel or on failure).
         """
         msg = f"{self.prefix} {text}"
         log.warning(msg, extra={"event_type": "ALERT"})
+        sent = False
+        if self.telegram is not None:
+            head = f"{self.prefix} {title}\n" if title else f"{self.prefix} "
+            sent = self.telegram.send(head + text, buttons)
         if not self.url:
-            return False
+            return sent
         if self.kind == "slack":
             body, ctype = json.dumps({"text": msg}).encode(), "application/json"
         elif self.kind == "discord":
             body, ctype = json.dumps({"content": msg}).encode(), "application/json"
         else:
             body, ctype = msg.encode(), "text/plain"
-        req = urllib.request.Request(
-            self.url, data=body, headers={"Content-Type": ctype}, method="POST"
-        )
+        headers = {"Content-Type": ctype}
+        if self.kind == "ntfy":
+            if title:
+                headers["Title"] = _header(title)
+            if actions:
+                # Reason: clear=true removes the notification once the tap is recorded.
+                headers["Actions"] = "; ".join(
+                    f"{k}, {_header(label)}, {url}, clear=true" for k, label, url in actions[:3]
+                )
+        req = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
         try:
             self._post(req)
             return True
         except Exception as exc:  # noqa: BLE001 - alerts must never stop trading controls
             log.error(f"alert delivery failed: {exc}")
-            return False
+            return sent
 
     def on_event(self, event: EventType, payload: Any) -> None:
         """

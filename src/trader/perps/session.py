@@ -163,7 +163,7 @@ class PerpsSession:
     # account name picks its daily request budget. Without ``ai_ask`` the rules run alone.
     ai_ask: Ask | None = None
     ai_cfg: AiTradeDecisions | None = None
-    ai_ta: TaAnalyst | None = None  # ADR-080: the panel's technical analyst
+    ai_ta: TaAnalyst | None = None  # ADR-083: the panel's technical analyst
     account: str = "main"
     # Whether this session has a run on disk (loaded or saved); see ``_save``.
     _on_disk: bool = field(default=False, init=False, repr=False)

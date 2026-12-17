@@ -64,7 +64,7 @@ def test_collect_saves_numbers_history_and_flags_crowded_shorts(tmp_path: Path) 
     assert btc["open_interest_usd"] == 3e9 and btc["oi_change_24h_pct"] == 20.0
     assert btc["funding_annual_pct"] == -17.5 and btc["crowding"] == "crowded_short"
     assert btc["depth_2pct_bid_usd"] == 999900 and btc["depth_2pct_ask_usd"] == 500050
-    walls = btc["liquidity_walls"]  # ADR-080: biggest resting clusters within 8%
+    walls = btc["liquidity_walls"]  # ADR-083: biggest resting clusters within 8%
     assert [(w["side"], w["price"]) for w in walls] == [
         ("bid", 97000.0),
         ("bid", 99990.0),

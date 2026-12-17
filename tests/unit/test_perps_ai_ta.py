@@ -1,4 +1,4 @@
-"""The panel's AI technical analyst (ADR-080): shadow reads are journaled and graded but not
+"""The panel's AI technical analyst (ADR-083): shadow reads are journaled and graded but not
 shown; advise reads reach the panel as advisory facts; failures change nothing. Values are
 TEST FIXTURES with no market meaning."""
 

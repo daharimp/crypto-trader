@@ -1,4 +1,4 @@
-"""Grading of the AI technical analyst's reads (ADR-080, like ADR-060). Paper only.
+"""Grading of the AI technical analyst's reads (ADR-083, like ADR-060). Paper only.
 
 After the same follow window as the other AI calls, the coin's move is measured in ATRs
 scaled by the square root of the bars waited. A long or short bias is right when price moved

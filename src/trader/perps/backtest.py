@@ -29,7 +29,7 @@ class Bar:
     high: Decimal
     low: Decimal
     close: Decimal
-    # Base-coin volume of the candle; 0 where the source gave none (ADR-080: VWAP and the
+    # Base-coin volume of the candle; 0 where the source gave none (ADR-083: VWAP and the
     # volume profile treat an all-zero series as "no volume").
     volume: Decimal = Decimal(0)
 

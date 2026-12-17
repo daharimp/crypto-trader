@@ -130,7 +130,7 @@ def _ai_for(
 ) -> tuple[object | None, object | None, str, object | None]:
     """
     The AI step's client and settings for ``account`` (ADR-059), a one-line status, and the
-    panel's technical analyst (ADR-080) when its mode is not ``off``.
+    panel's technical analyst (ADR-083) when its mode is not ``off``.
     """
     import os
 

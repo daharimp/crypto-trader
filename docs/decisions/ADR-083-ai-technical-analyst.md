@@ -1,4 +1,4 @@
-# ADR-080: AI technical analyst on the panel (shadow first)
+# ADR-083: AI technical analyst on the panel (shadow first)
 
 - Status: accepted
 - Date: 2026-12-17

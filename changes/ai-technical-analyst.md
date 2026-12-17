@@ -1,5 +1,5 @@
 ### Added
-- ADR-080: AI technical analyst on the panel, in shadow mode. Code computes an indicator menu
+- ADR-083: AI technical analyst on the panel, in shadow mode. Code computes an indicator menu
   per coin (`trader.perps.ta_menu`: RSI, ATR, ADX, MACD, EMAs, Bollinger, VWAP, volume
   profile, swing levels, range, funding, OI, order-book depth and liquidity walls); a free
   model picks the indicators that matter, reads each coin, and may ask for other look-backs.

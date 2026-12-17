@@ -1,4 +1,4 @@
-"""Indicator menu for the AI technical analyst (ADR-080). Values are TEST FIXTURES with no
+"""Indicator menu for the AI technical analyst (ADR-083). Values are TEST FIXTURES with no
 market meaning."""
 
 from __future__ import annotations

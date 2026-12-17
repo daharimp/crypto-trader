@@ -112,7 +112,7 @@ def _depth(post: Post, coin: str) -> dict[str, float | None]:
 
 def _walls(post: Post, coin: str) -> list[dict[str, Any]]:
     """
-    The biggest resting bid and ask clusters (a one-hour liquidity heatmap slice, ADR-080).
+    The biggest resting bid and ask clusters (a one-hour liquidity heatmap slice, ADR-083).
 
     A coarser book (3 significant figures) groups orders into wider price buckets, so the 20
     levels a side reach further from the price than the 2% depth figure above.

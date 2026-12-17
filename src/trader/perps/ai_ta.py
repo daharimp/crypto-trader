@@ -1,4 +1,4 @@
-"""The AI technical analyst on the panel (ADR-080). Paper only, advisory.
+"""The AI technical analyst on the panel (ADR-083). Paper only, advisory.
 
 Code computes a menu of indicators for every coin (``ta_menu``: RSI, ATR, ADX, MACD, EMAs,
 Bollinger, rolling and daily VWAP, volume profile, swing levels, range, order-book depth and

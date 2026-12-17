@@ -1,4 +1,4 @@
-"""The indicator menu the AI technical analyst reads (ADR-080). Paper only, advisory.
+"""The indicator menu the AI technical analyst reads (ADR-083). Paper only, advisory.
 
 Code computes the facts; the model judges which of them matter in the market of the moment.
 Every figure here is computed from completed candles (no look-ahead) and, for the order book

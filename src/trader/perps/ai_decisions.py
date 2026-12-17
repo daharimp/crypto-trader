@@ -51,7 +51,7 @@ class PanelSettings(BaseModel):
     orchestrator_models: list[str] = Field(default_factory=list, max_length=3)
     macro_models: list[str] = Field(default_factory=list, max_length=3)
     macro_every_hours: int = Field(default=4, ge=1, le=48)
-    # ADR-080: the technical analyst (shadow: journaled and graded only; advise: shown).
+    # ADR-083: the technical analyst (shadow: journaled and graded only; advise: shown).
     ta_analyst: ai_ta.TaSettings = Field(default_factory=ai_ta.TaSettings)
 
 
@@ -436,21 +436,21 @@ def step(
     One AI step for the newest bar; returns the coins whose entry is skipped.
 
     The daily request count is kept in ``meta["ai_calls"]`` (``{"day", "calls"}``); the TA
-    analyst's requests (ADR-080) count against the same budget. Any failure journals
+    analyst's requests (ADR-083) count against the same budget. Any failure journals
     ``AI_DECISION_SKIPPED`` (or ``TA_READ_SKIPPED``) and changes nothing.
     """
     if mode not in MODES:
         return set()
     follow = cfg.bars_to_follow(timeframe)
     ai_lessons.grade_due(acct, meta, bars, follow, now)
-    ai_ta.safe_grade_due(acct, meta, bars, follow, now)  # ADR-080; no request
+    ai_ta.safe_grade_due(acct, meta, bars, follow, now)  # ADR-083; no request
     qs = questions(acct, targets, fills, cfg.ask_from_r, clock, cfg.act_from_r)
     ta_cfg = cfg.panel.ta_analyst
     day = clock.date().isoformat()
     used = meta.get("ai_calls") or {}
     calls = int(used.get("calls", 0)) if used.get("day") == day else 0
     budget = cfg.daily_call_budget.get(account, 0)
-    # Reason: the analyst never eats the decider's last fifth of the day's budget (ADR-080).
+    # Reason: the analyst never eats the decider's last fifth of the day's budget (ADR-083).
     room = calls < budget * ai_ta.BUDGET_SHARE
     run_ta = ta is not None and ta_cfg.mode != "off" and room and (bool(qs) or ta_cfg.every_bar)
     if not qs and not run_ta:

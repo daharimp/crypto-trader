@@ -34,9 +34,14 @@
 # account flips to the other side at its smallest size (8%) with the usual stop and ladder, and
 # goes back to the trend side when the bounce fails (ADR-077, EXP-2026-031). The run continues;
 # the change is journaled as SETTINGS_CHANGED. Every risk value is unchanged.
+# v16 (2026-12-17): owner decision UD-45 (card, 2026-12-17 03:22 UTC: "Chart TP1 on main, 1.5R lock
+# on degen"; "the 3Rs should be based on technical analysis to lock in profits"): TP1 sits just in
+# front of the nearest confirmed 4h swing level (support for a short, resistance for a long) between
+# 1R and 2.1R, else at 2R; it still closes 25% and moves the stop to breakeven. TP2/TP3 unchanged
+# (ADR-079, EXP-2026-033). The run continues; the change is journaled as SETTINGS_CHANGED.
 schema_version: "1.0.0"
 kind: PerpsConfig
-version: 15
+version: 16
 venue: generic_perps
 mode: paper
 starting_collateral_usd: {value: 10000, status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-15", note: 'owner: "I want 10,000 in each account" (was $2,500)'}
@@ -67,6 +72,7 @@ risk:
   take_profit_2_r: {value: 4, status: approved, ref: UD-36, approved_by: owner, approved_on: "2026-12-11", note: "owner: secure gains sooner; TP2 at 4R closes 25% and moves the stop to TP1 (ADR-045, EXP-2026-029)"}
   take_profit_2_close_pct: {value: 25, status: approved, ref: UD-32, approved_by: owner, approved_on: "2026-11-22", note: "% of the opening size closed at TP2 (ADR-045)"}
   take_profit_3_r: {value: 6, status: approved, ref: UD-36, approved_by: owner, approved_on: "2026-12-11", note: "owner: secure gains sooner; TP3 at 6R closes the remaining 50%; then the market waits for the next UTC day unless the AI step allows a re-entry (ADR-059)"}
+  take_profit_1_chart_max_r: {value: 2.1, status: approved, ref: UD-45, approved_by: owner, approved_on: "2026-12-17", note: "owner card: chart-based TP1; nearest 4h swing level 1-2.1R away, 0.1R in front of it, else take_profit_1_r (ADR-079, EXP-2026-033: give-backs 8% -> 2% of trades; replay main 99 vs 85%/yr 2020-23, 67 vs 135%/yr 2024-26)"}
   max_total_size_pct_of_equity: {value: 2400, status: approved, ref: UD-41, approved_by: owner, approved_on: "2026-12-15", note: "sum of open position sizes as % of equity; raised from 400 so six positions at the largest size (16%) and the 25x ceiling all fit (UD-41); stops and the liquidation rule bound the risk; value worked out by Claude for UD-41, approved by merging ADR-071"}
   min_liquidation_distance_pct: {value: 3.5, status: approved, ref: UD-27, approved_by: owner, approved_on: "2026-11-12", note: "refuse opens whose liquidation price is closer than this; lowered from 8 so 25x (about 3.7% away) is allowed"}
   max_open_positions: {value: 6, status: approved, ref: UD-42, approved_by: owner, approved_on: "2026-12-15", note: "one per coin, six coins"}

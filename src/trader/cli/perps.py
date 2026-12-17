@@ -208,6 +208,11 @@ def validate(account: str = typer.Option("main", "--account", help=ACCOUNT_HELP)
         if tps is None
         else "/".join(f"{r}R" for r, _ in tps) + " closing " + "/".join(f"{p}%" for _, p in tps)
     )
+    # ADR-079: the optional early locks show only when on.
+    if params.take_profit_1_chart_max_r is not None:
+        ladder += f" (TP1 at a chart level up to {params.take_profit_1_chart_max_r}R)"
+    if params.breakeven_at_r is not None:
+        ladder += f", stop to breakeven at {params.breakeven_at_r}R"
     typer.echo(
         f"perps config {ACCOUNTS[account][0]} v{params.version}: all values approved "
         f"(paper only); {share} collateral per position, "

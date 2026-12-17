@@ -214,7 +214,9 @@ def test_shipped_config_runs_the_analyst_in_shadow() -> None:
 
     shipped = Path(__file__).resolve().parents[2] / "configs"
     ta = load_assistant_settings(shipped).ai_trade_decisions.panel.ta_analyst
-    assert ta.mode == "shadow" and ta.models and all(m.endswith(":free") for m in ta.models)
+    # ADR-086: paid Flash-Lite first, a free model last as the fallback.
+    assert ta.mode == "shadow" and ta.models and ta.models[-1].endswith(":free")
+    assert "flash-lite" in ta.models[0]
 
 
 def test_a_broken_cache_or_state_never_stops_the_cycle(tmp_path: Path) -> None:

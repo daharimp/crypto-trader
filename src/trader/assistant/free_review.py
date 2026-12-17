@@ -38,6 +38,7 @@ from .review_memory import (
     remember,
     save_memory,
 )
+from .spend import SpendGuard
 from .trade_review import TradeAnalysis, save_trade_report, trade_report_path
 from .trades import closed_trades
 
@@ -116,6 +117,8 @@ class FreeReviewer:
     key: str
     cfg: FreeTradeReviews
     post: Post = _http_post
+    # ADR-086: the shared daily spend cap for paid models; None = no cap (free models only).
+    spend: SpendGuard | None = None
 
     def ask(
         self,
@@ -146,10 +149,15 @@ class FreeReviewer:
         headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}
         reason, calls, model = "no request made", 0, models[0] if models else "?"
         for _ in range(1 + (self.cfg.retries if schema else 0)):
+            send = list(models)
+            if self.spend is not None:
+                send, capped = self.spend.allowed(models)
+                if not send:
+                    return None, model, calls, f"{capped}; no free model to fall back to"
             calls += 1
             body = {
-                "model": models[0],
-                "models": models,
+                "model": send[0],
+                "models": send,
                 "messages": messages,
                 "max_tokens": self.cfg.max_tokens,
                 "reasoning": {"effort": self.cfg.reasoning_effort, "exclude": True},
@@ -161,7 +169,9 @@ class FreeReviewer:
                     body,
                     self.cfg.timeout_s,
                 )
-                model = str(resp.get("model") or models[0])
+                model = str(resp.get("model") or send[0])
+                if self.spend is not None:
+                    self.spend.record(model, resp)
                 text = reply_text(resp)
             except Exception as exc:  # noqa: BLE001 - an outage or rate limit means skip, not crash
                 reason = f"request failed ({type(exc).__name__}: {str(exc)[:900]})"
@@ -205,12 +215,14 @@ class FreeReviewer:
         return (a, model, calls) if a is not None else (None, why, calls)
 
 
-def reviewer_from_env(cfg: FreeTradeReviews) -> FreeReviewer | None:
+def reviewer_from_env(
+    cfg: FreeTradeReviews, spend: SpendGuard | None = None
+) -> FreeReviewer | None:
     """A reviewer when enabled and ``OPENROUTER_API_KEY`` is set; otherwise None (quiet skip)."""
     key = os.environ.get(KEY_ENV, "").strip()
     if not cfg.enabled or not key:
         return None
-    return FreeReviewer(key, cfg)
+    return FreeReviewer(key, cfg, spend=spend)
 
 
 def trade_key(trade: dict[str, Any]) -> str:

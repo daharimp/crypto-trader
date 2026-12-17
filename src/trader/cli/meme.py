@@ -174,6 +174,7 @@ def _moonbot_advisor(account: str, root: Path, say: Any) -> tuple[Any, int, str]
     import os
 
     from trader.assistant.free_review import KEY_ENV, FreeReviewer
+    from trader.assistant.spend import guard_for
     from trader.meme.ai import Advisor, MemeAnswer, account_key
     from trader.perps.review_agents import FreeTradeReviews, load_assistant_settings
 
@@ -201,6 +202,7 @@ def _moonbot_advisor(account: str, root: Path, say: Any) -> tuple[Any, int, str]
                 retries=t.retries,
                 timeout_s=t.timeout_s,
             ),
+            spend=guard_for(cfg.paid_ai, root),
         )
 
         def _ask(system: str, payload: dict[str, Any]) -> Any:

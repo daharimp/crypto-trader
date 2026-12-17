@@ -370,7 +370,9 @@ def watch() -> None:
     from trader.assistant.free_review import reviewer_from_env
 
     free_cfg = settings.free_trade_reviews
-    free = reviewer_from_env(free_cfg)
+    from trader.assistant.spend import guard_for
+
+    free = reviewer_from_env(free_cfg, guard_for(settings.paid_ai, data_root()))
     if free is not None:
         typer.echo(f"free per-trade reviews: on, models {free_cfg.models} (ADR-049)")
     elif free_cfg.enabled:

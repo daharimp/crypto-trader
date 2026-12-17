@@ -135,6 +135,7 @@ def _ai_for(
     import os
 
     from trader.assistant.free_review import KEY_ENV, FreeReviewer
+    from trader.assistant.spend import guard_for
     from trader.common.paths import configs_root
     from trader.intel import market as market_intel
     from trader.perps.ai_news import fetch_news
@@ -144,7 +145,8 @@ def _ai_for(
 
     if not params.ai_decisions:
         return None, None, "AI decisions off (rules only)", None
-    cfg = load_assistant_settings(configs_root()).ai_trade_decisions
+    settings = load_assistant_settings(configs_root())
+    cfg = settings.ai_trade_decisions
     key = os.environ.get(KEY_ENV, "").strip()
     if not key or not cfg.models:
         return (
@@ -164,6 +166,7 @@ def _ai_for(
             retries=cfg.retries,
             timeout_s=cfg.timeout_s,
         ),
+        spend=guard_for(settings.paid_ai, data_root()),
     )
     budget = cfg.daily_call_budget.get(account, 0)
 

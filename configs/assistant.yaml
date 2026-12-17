@@ -35,12 +35,15 @@ server_ai_reviews: false
 # answering "API key not valid" since Dec 1 (most likely a Google key on OpenRouter's side;
 # the owner has none). Meta Muse Ember 1.1 (free since 2026-12-09) leads: its 1.0 scores 110.7 on gradually.ai's
 # index (rank 19) against Nemotron 3 Ultra's 67.2 (rank 89), ahead on reasoning and finance.
+# ADR-086: paid Flash-Lite/Haiku lead now; Nemotron free is the last fallback.
 # Nemotron 3 Ultra is the fallback; it returned empty answers 14 times, likely when its
 # reasoning used up max_tokens. Re-check the free list monthly: it changes often.
 free_trade_reviews:
   enabled: true
+  # ADR-086: paid models first (Flash-Lite for these high-volume reads), the free model last.
   models:
-    - meta/muse-ember-1.1:free
+    - google/gemini-3.5-flash-lite
+    - anthropic/claude-haiku-5.5
     - nvidia/nemotron-3-ultra-550b-a55b:free
   reasoning_effort: medium
   max_tokens: 4000
@@ -59,14 +62,15 @@ free_trade_reviews:
   # independent; each list falls back to the next model when one is busy.
   debate: true
   bull_models:
-    - meta/muse-ember-1.1:free
+    - google/gemini-3.5-flash-lite
     - nvidia/nemotron-3-ultra-550b-a55b:free
   bear_models:
-    - nvidia/nemotron-3-ultra-550b-a55b:free
-    - meta/muse-ember-1.1:free
-  judge_models:
-    - meta/muse-ember-1.1:free
+    - anthropic/claude-haiku-5.5
     - nvidia/nemotron-3.5-super-vl:free
+  judge_models:
+    - google/gemini-3.5-flash-lite
+    - anthropic/claude-haiku-5.5
+    - nvidia/nemotron-3-ultra-550b-a55b:free
   # Memory: the judge sees its last 5 verdicts on the account and whether their stop and exit
   # calls proved right once 6 candles after the exit had closed (data/reports/trades/lessons.md).
   memory_reviews: 5
@@ -86,10 +90,15 @@ free_trade_reviews:
 # budgets (560) + reviews (100) + the macro view (about 6) stay well under it. Until the credit
 # is in, requests past 50 fail and those bars run on the rules alone.
 ai_trade_decisions:
+  # ADR-086 (owner, 2026-12-17: "yes switch over"): Claude Haiku makes the trade calls (decider
+  # and orchestrator here, Moonbot through this list too), Gemini Flash-Lite the high-volume
+  # reads (challenger, macro, TA analyst, reviews). Paid first; the free model is the fallback
+  # when both are down or the daily spend cap in `paid_ai` is reached. Meta Muse Ember free
+  # was dropped: no answer came from it on Dec 17 (every call fell through to Nemotron).
   models:
-    - meta/muse-ember-1.1:free
+    - anthropic/claude-haiku-5.5
+    - google/gemini-3.5-flash-lite
     - nvidia/nemotron-3-ultra-550b-a55b:free
-    - nvidia/nemotron-3.5-super-vl:free
   reasoning_effort: low
   max_tokens: 3000
   retries: 1
@@ -121,14 +130,18 @@ ai_trade_decisions:
   panel:
     enabled: true
     panel_on: always
+    # Reason: the challenger stays a different model family from the decider (ADR-061).
     challenger_models:
-      - nvidia/nemotron-3-ultra-550b-a55b:free
+      - google/gemini-3.5-flash-lite
+      - anthropic/claude-haiku-5.5
       - nvidia/nemotron-3.5-super-vl:free
     macro_models:
+      - google/gemini-3.5-flash-lite
+      - anthropic/claude-haiku-5.5
       - nvidia/nemotron-3.5-super-vl:free
-      - meta/muse-ember-1.1:free
     orchestrator_models:
-      - meta/muse-ember-1.1:free
+      - anthropic/claude-haiku-5.5
+      - google/gemini-3.5-flash-lite
       - nvidia/nemotron-3-ultra-550b-a55b:free
     macro_every_hours: 1
     # ADR-083 (owner, 2026-12-17: "the AI should be judging the code and deciding the best
@@ -143,8 +156,9 @@ ai_trade_decisions:
       mode: shadow
       every_bar: true
       models:
+        - google/gemini-3.5-flash-lite
+        - anthropic/claude-haiku-5.5
         - nvidia/nemotron-3-ultra-550b-a55b:free
-        - meta/muse-ember-1.1:free
 # ADR-078 (owner, 2026-12-16: "Ai should act on meme coins too"): a free model reviews Moonbot's
 # open positions (close, bank part, tighten the stop, or hold) at most every `every_min`
 # minutes, and can veto a buy just before it fills. Code applies only calls that lower or keep
@@ -163,3 +177,16 @@ meme_ai_decisions:
   entry_veto: true
   grade_min: 60
   max_age_min: 10
+# ADR-086 (owner, 2026-12-17): paid OpenRouter models through the existing key, about $15-30 a
+# month. Every model request in every container adds its cost (OpenRouter's usage.cost) to
+# data/state/ai-spend.json; once today's (UTC) total reaches the cap, requests use only the
+# free models in their list, and the bots run on rules alone if none answers. $1/day caps the
+# month at about $30. Prices (USD per million tokens, input/output, Dec 17 2026) are used only
+# when a reply carries no cost; an unlisted paid model is charged at the default.
+paid_ai:
+  enabled: true
+  daily_spend_cap_usd: 1.00
+  prices_usd_per_mtok:
+    anthropic/claude-haiku-5.5: [0.10, 0.50]
+    google/gemini-3.5-flash-lite: [0.30, 2.50]
+  default_usd_per_mtok: [3.0, 15.0]

@@ -20,7 +20,7 @@ import aiohttp
 
 from trader.meme.recorder import EventLog
 from trader.meme.sources import DEX_BATCH, Sources
-from trader.meme.walletwatch import WatchSettings, WatchState
+from trader.meme.walletwatch import WatchSettings, WatchState, looks_like_trade
 
 
 def _now() -> str:
@@ -58,8 +58,10 @@ class WatchLoop:
         self.sources = sources
         self.say = say
         self.stop = asyncio.Event()
-        self.queue: asyncio.Queue[tuple[str, str]] = asyncio.Queue(maxsize=5000)
+        self.queue: asyncio.Queue[tuple[str, str, float]] = asyncio.Queue(maxsize=5000)
         self.subs: dict[int, str] = {}
+        self.to_mute: list[str] = []
+        self.muted_file = state_file.with_name("meme-watch-muted.json")
         self.last_msg: str | None = None
 
     def _write(self, events: list[dict[str, Any]]) -> None:
@@ -73,6 +75,7 @@ class WatchLoop:
             "wallets": len(self.state.followed),
             "subscribed": len(self.subs),
             "queued": self.queue.qsize(),
+            "muted": len(self.state.muted),
             "counts": self.state.counts,
         }
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
@@ -80,8 +83,21 @@ class WatchLoop:
         tmp.write_text(json.dumps(data), encoding="utf-8")
         os.replace(tmp, self.state_file)
 
+    def _load_muted(self) -> None:
+        try:
+            data = json.loads(self.muted_file.read_text(encoding="utf-8"))
+            self.state.muted = {str(w) for w in data.get("wallets") or []}
+        except (OSError, ValueError, AttributeError):
+            self.state.muted = set()
+
+    def _save_muted(self) -> None:
+        tmp = self.muted_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"wallets": sorted(self.state.muted)}), encoding="utf-8")
+        os.replace(tmp, self.muted_file)
+
     async def run(self) -> None:
         """Connect, subscribe, read, and keep going until stopped."""
+        self._load_muted()
         self.state.load_followed(self.follow_file)
         async with aiohttp.ClientSession() as http:
             workers = [
@@ -135,6 +151,20 @@ class WatchLoop:
                         raise aiohttp.ClientError("websocket closed")
                     if msg.type == aiohttp.WSMsgType.TEXT:
                         self._on_ws(json.loads(msg.data), pending)
+                while self.to_mute:
+                    w = self.to_mute.pop()
+                    for sub_id, sw in list(self.subs.items()):
+                        if sw == w:
+                            del self.subs[sub_id]
+                            await ws.send_json(
+                                {
+                                    "jsonrpc": "2.0",
+                                    "id": 0,
+                                    "method": "logsUnsubscribe",
+                                    "params": [sub_id],
+                                }
+                            )
+                    self.say(f"muted {w[:8]}: more than {self.s.max_swaps_per_hour} trades an hour")
                 now = asyncio.get_running_loop().time()
                 if now - last_list >= self.s.follow_list_every_s:
                     last_list = now
@@ -166,16 +196,32 @@ class WatchLoop:
         value = (params.get("result") or {}).get("value") or {}
         sig = value.get("signature")
         self.last_msg = _now()
-        if wallet and sig and value.get("err") is None and self.state.is_new(sig):
+        if not wallet or not sig or value.get("err") is not None:
+            return
+        if not looks_like_trade(value.get("logs")):
+            self.state._count("not_trades")
+            return
+        clock = asyncio.get_running_loop().time()
+        if self.state.note_swap(wallet, clock):
+            self.to_mute.append(wallet)
+            self._save_muted()
+            return
+        if self.state.is_new(sig):
             try:
-                self.queue.put_nowait((wallet, sig))
+                self.queue.put_nowait((wallet, sig, clock))
             except asyncio.QueueFull:
                 self.state._count("dropped")
 
     async def _reader(self, http: aiohttp.ClientSession) -> None:
         gap = 1.0 / self.s.tx_reads_per_s
         while True:
-            wallet, sig = await self.queue.get()
+            wallet, sig, queued_at = await self.queue.get()
+            if wallet in self.state.muted:
+                continue
+            if asyncio.get_running_loop().time() - queued_at > self.s.max_queue_s:
+                # Reason: a copy trade seen late is worse than none: the wallet may be out.
+                self.state._count("stale")
+                continue
             body = {
                 "jsonrpc": "2.0",
                 "id": 1,

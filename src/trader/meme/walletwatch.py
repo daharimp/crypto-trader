@@ -47,6 +47,9 @@ class WatchSettings(BaseModel):
     min_sol: float = Field(ge=0)
     reconnect_max_s: float = Field(gt=0)
     extra_wallets: list[str] = Field(default_factory=list)
+    # Lag guards (2026-12-17: the first night queued 3,171 reads, about 25 minutes behind).
+    max_queue_s: float = Field(default=20, gt=0)
+    max_swaps_per_hour: int = Field(default=60, gt=0)
 
 
 def load_watch_settings(path: Path) -> WatchSettings:
@@ -60,6 +63,20 @@ def _amount(balance: dict[str, Any]) -> float:
         return float(ui.get("uiAmountString") or ui.get("uiAmount") or 0.0)
     except (TypeError, ValueError):
         return 0.0
+
+
+TRADE_WORDS = ("instruction: buy", "instruction: sell", "swap", "route")
+
+
+def looks_like_trade(logs: list[str] | None) -> bool:
+    """
+    True when a transaction's program logs look like a buy, sell or swap.
+
+    Reason: a followed wallet's transfers, token-account housekeeping and spam airdrops also
+    mention it; reading each of those cost a slot in the read queue and made the watch fall
+    behind. Every launchpad and DEX logs ``Instruction: Buy``/``Sell`` or a swap/route.
+    """
+    return any(w in str(line).lower() for line in logs or [] for w in TRADE_WORDS)
 
 
 def _key(entry: Any) -> str:
@@ -128,6 +145,8 @@ class WatchState:
     seen: dict[str, None] = field(default_factory=dict)  # signatures already read
     recent: dict[str, str] = field(default_factory=dict)  # mint -> last followed buy time
     counts: dict[str, int] = field(default_factory=dict)
+    muted: set[str] = field(default_factory=set)  # bot-like wallets, no longer followed
+    swaps: dict[str, list[float]] = field(default_factory=dict)  # wallet -> recent swap times
 
     def _count(self, key: str, n: int = 1) -> None:
         self.counts[key] = self.counts.get(key, 0) + n
@@ -143,10 +162,29 @@ class WatchState:
             listed = [str(w) for w in data.get("wallets") or []]
         except (OSError, ValueError, AttributeError):
             listed = [w for w in self.followed if w not in self.s.extra_wallets]
-        wallets = list(dict.fromkeys(self.s.extra_wallets + listed))[: self.s.max_wallets]
+        merged = dict.fromkeys(self.s.extra_wallets + listed)
+        wallets = [w for w in merged if w not in self.muted][: self.s.max_wallets]
         changed = wallets != self.followed
         self.followed = wallets
         return changed
+
+    def note_swap(self, wallet: str, clock_s: float) -> bool:
+        """
+        Count one trade-like transaction; True when the wallet has just been muted.
+
+        A wallet with more than ``max_swaps_per_hour`` trades in an hour is a bot (sniper, MEV
+        or market maker), not a player to copy, and its flood would delay everyone else's.
+        """
+        if wallet in self.s.extra_wallets or wallet in self.muted:
+            return False
+        times = [t for t in self.swaps.get(wallet, []) if clock_s - t < 3600] + [clock_s]
+        self.swaps[wallet] = times
+        if len(times) > self.s.max_swaps_per_hour:
+            self.muted.add(wallet)
+            self.swaps.pop(wallet, None)
+            self._count("muted")
+            return True
+        return False
 
     def is_new(self, sig: str) -> bool:
         """True the first time a signature is seen (a wallet pair can share one)."""
@@ -170,6 +208,10 @@ class WatchState:
             # Reason: the slot lets later analysis group same-block buys (bundlers, ADR-085).
             slot = (result or {}).get("slot")
             row = {"type": "WALLET_TRADE", "ts": now, "wallet": wallet, "sig": sig, "slot": slot}
+            block_time = (result or {}).get("blockTime")
+            if block_time:
+                # Reason: how far behind the chain this trade was seen; the lane skips old ones.
+                row["lag_s"] = round(_ts(now).timestamp() - float(block_time), 1)
             rows.append({**row, **t})
             self._count("trades")
         return rows

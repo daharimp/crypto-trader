@@ -48,6 +48,8 @@ class FollowFilters(BaseModel):
     list_min_win_rate: float = Field(ge=0, le=1)
     list_active_days: int = Field(ge=1)
     list_max_wallets: int = Field(gt=0)
+    # A buy seen more than this long after it landed on chain is not copied.
+    max_signal_lag_s: float = Field(default=30, gt=0)
 
 
 class FollowParams(BaseModel):
@@ -194,6 +196,7 @@ class FollowLane:
     closed: list[dict[str, Any]] = field(default_factory=list)
     record: dict[str, list[float]] = field(default_factory=dict)  # wallet -> followed P&L
     banned: set[str] = field(default_factory=set)
+    late_signals: int = 0
 
     def __post_init__(self) -> None:
         """Start with the approved paper balance."""
@@ -243,6 +246,10 @@ class FollowLane:
         if not self._trading(now) or coin.traded or coin.signal is not None:
             return []
         if wallet in self.banned or float(e.get("sol") or 0.0) < f.min_follow_sol:
+            return []
+        lag = e.get("lag_s")
+        if lag is not None and float(lag) > f.max_signal_lag_s:
+            self.late_signals += 1
             return []
         coin.signal = {"wallet": wallet, "ts": now, "sol": e.get("sol")}
         return []
@@ -393,6 +400,7 @@ class FollowLane:
             "close_reasons": dict(sorted(reasons.items())),
             "wallets_followed_with_trades": len(self.record),
             "wallets_dropped": sorted(self.banned),
+            "late_signals_skipped": self.late_signals,
             "top_wallets": [
                 {"wallet": w, "trades": len(r), "pnl_usd": round(sum(r), 2)} for w, r in best[:10]
             ],

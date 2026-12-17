@@ -242,7 +242,13 @@ def test_follow_run_cli_on_watch_files(_isolated_data: Path) -> None:
     now = datetime.now(UTC)
     later = [
         {**_buy(0), "ts": (now + timedelta(seconds=5)).isoformat()},
-        {**_price(0, 1.0), "ts": (now + timedelta(seconds=8)).isoformat()},
+        {
+            **_price(0, 1.0),
+            "ts": (now + timedelta(seconds=8)).isoformat(),
+            # Reason: the pair's age must follow the wall clock like the ts does, or the
+            # test turns into "not_early" two hours after T0.
+            "pair_created_ms": (now - timedelta(minutes=10)).timestamp() * 1000,
+        },
     ]
     (folder / f"{now.date().isoformat()}.jsonl").write_text(
         "".join(json.dumps(e) + "\n" for e in later)
@@ -264,3 +270,65 @@ def test_follow_run_refuses_a_tbd_value(_isolated_data: Path, tmp_path: Path) ->
     bad.write_text(yaml.safe_dump(raw))
     r = CliRunner().invoke(app, ["meme", "follow", "run", "--config", str(bad), "--polls", "1"])
     assert r.exit_code == 3
+
+
+# -- lag guards (2026-12-17: the first night fell ~25 minutes behind) ------------------------
+
+
+def test_only_trade_like_logs_are_read() -> None:
+    from trader.meme.walletwatch import looks_like_trade
+
+    assert looks_like_trade(["Program log: Instruction: Buy", "Program x success"])
+    assert looks_like_trade(["Program log: Instruction: SwapBaseIn"])
+    assert looks_like_trade(["Program log: Instruction: SharedAccountsRoute"])
+    assert not looks_like_trade(["Program log: Instruction: Transfer"])
+    assert not looks_like_trade(["Program log: Instruction: CloseAccount"])
+    assert not looks_like_trade(None)
+
+
+def test_a_bot_like_wallet_is_muted_and_leaves_the_list(tmp_path: Path) -> None:
+    s = load_watch_settings(WATCH).model_copy(
+        update={"max_swaps_per_hour": 3, "extra_wallets": ["KOL1"]}
+    )
+    st = WatchState(s)
+    listed = tmp_path / "list.json"
+    listed.write_text(json.dumps({"wallets": [W, "BOT"]}))
+    st.load_followed(listed)
+    assert [st.note_swap("BOT", t) for t in (0, 10, 20, 30)] == [False, False, False, True]
+    assert not st.note_swap(W, 0) and not st.note_swap(W, 4000)  # spread out: fine
+    assert all(not st.note_swap("KOL1", t) for t in range(10))  # owner's wallets never muted
+    assert st.load_followed(listed) and st.followed == ["KOL1", W]
+
+
+def test_a_trade_keeps_its_lag_behind_the_chain() -> None:
+    st = WatchState(load_watch_settings(WATCH))
+    tx = {**_tx(3_000_000_000, 2_000_000_000, {"M1": (0, 50)}), "blockTime": T0.timestamp()}
+    rows = st.on_transaction(W, "sig9", tx, _t(12))
+    assert rows[0]["lag_s"] == pytest.approx(12.0)
+
+
+def test_a_late_signal_is_not_copied() -> None:
+    lane = _lane()
+    assert _run(lane, [{**_buy(0), "lag_s": 600.0}, _price(3, 1.0)]) == []
+    assert lane.summary()["late_signals_skipped"] == 1
+    rows = _run(lane, [{**_buy(10, "M2"), "lag_s": 4.0}, _price(13, 1.0, "M2")])
+    assert rows[0]["type"] == "OPENED"
+
+
+def test_a_version_change_archives_the_run_and_starts_anew(
+    _isolated_data: Path, tmp_path: Path
+) -> None:
+    state = _isolated_data / "state"
+    state.mkdir(parents=True)
+    (state / "follow.json").write_text(
+        json.dumps({"run_start": "2026-12-17T06:59:34+00:00", "journaled_until": "", "version": 0})
+    )
+    (state / "follow-summary.json").write_text("{}")
+    r = CliRunner().invoke(
+        app, ["meme", "follow", "run", "--config", str(FOLLOW), "--polls", "1", "--poll-s", "0"]
+    )
+    assert r.exit_code == 0, r.output
+    archived = _isolated_data / "archive" / "follow" / "20261217T065934-v0"
+    assert (archived / "follow.json").exists() and (archived / "follow-summary.json").exists()
+    fresh = json.loads((state / "follow.json").read_text())
+    assert fresh["version"] == 1 and fresh["run_start"] > "2026-12-17T06:59:34"

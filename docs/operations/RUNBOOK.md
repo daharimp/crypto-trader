@@ -319,8 +319,8 @@ to the Moonbot journal, without closing anything.
 `data/meme/watch/<day>.jsonl`; its heartbeat is `data/state/meme-watch.json`. `follow` copies
 their early buys on paper (settings `configs/meme/follow.yaml`, owner-approved) and sells when
 they sell; summary `data/state/follow-summary.json`, journal `data/logs/follow-events.jsonl`.
-A settings `version` change makes `follow` refuse to start until the run is archived: move
-`data/state/follow*.json` and `data/logs/follow-events.jsonl` under `data/archive/follow/`.
+A settings `version` change archives the run under `data/archive/follow/` at the next start
+and begins a new one, as Moonbot does.
 
 ```bash
 docker compose run --rm cli meme follow status

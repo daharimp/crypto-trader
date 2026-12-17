@@ -40,3 +40,5 @@ filters:
   list_min_win_rate: 0.5
   list_active_days: 3
   list_max_wallets: 100
+  # A buy seen more than 30 s after it landed on chain is not copied (the watch logs lag_s).
+  max_signal_lag_s: 30

@@ -65,7 +65,11 @@ def test_each_twin_copies_its_bot_except_size_leverage_coins_and_balance(
     assert set(t.risk) - own == set(s.risk) - own
     for key in set(t.risk) - TWIN_CHANGES - own:
         assert t.risk[key] == s.risk[key], key
-    assert [m.market for m in t.markets] == ["BTC", "ETH", "SOL", "XRP", "DOGE", "LINK"]
+    # Reason: UD-46 (2026-12-17) put main, degen and their twins on BTC/ETH/SOL only.
+    coins = ["BTC", "ETH", "SOL"]
+    if twin == "spot-perps-500":
+        coins = ["BTC", "ETH", "SOL", "XRP", "DOGE", "LINK"]
+    assert [m.market for m in t.markets] == coins
     p = load_perps_params(SHIPPED_CONFIGS, f"{twin}.yaml")
     assert (p.min_collateral_per_position_pct, p.max_collateral_per_position_pct) == (6, 24)
     assert p.stop_loss_pct_of_collateral is not None  # every trade keeps a stop
@@ -75,14 +79,7 @@ def test_leveraged_twins_cap_at_the_us_venue_10x_and_trade_whole_contracts() -> 
     for twin in ("main-500", "degen-500"):
         p = load_perps_params(SHIPPED_CONFIGS, f"{twin}.yaml")
         assert p.max_leverage == p.target_leverage == 10
-        assert p.contract_sizes == {
-            "BTC": D("0.01"),
-            "ETH": D("0.5"),
-            "SOL": D(5),
-            "XRP": D(500),
-            "DOGE": D(5000),
-            "LINK": D(50),
-        }
+        assert p.contract_sizes == {"BTC": D("0.01"), "ETH": D("0.5"), "SOL": D(5)}
     # Reason: at 1x a $500 account cannot hold one contract, so spot-perps sizes in fractions.
     assert load_perps_params(SHIPPED_CONFIGS, "spot-perps-500.yaml").contract_sizes is None
 

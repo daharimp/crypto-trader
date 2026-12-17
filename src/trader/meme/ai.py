@@ -19,8 +19,11 @@ Moonbot rebuilds its run by replaying recorder events, so every answer is saved 
 answers at the same events and never asks again, so a restart reaches the same state.
 
 Each call is graded ``grade_min`` minutes later from the coin's own snapshots, and the model
-sees its record: a close, bank, tighten or skip is right when the price then fell 5% or more
-(or the coin rugged), a hold when it rose 5% or more.
+sees its record: a close, bank or skip is right when the price then fell 5% or more (or the coin
+rugged), a hold when it rose 5% or more. A tightened stop that the price never reached cost
+nothing, so it is neutral; once reached it is right if the price is still at or below the stop
+at grading time and wrong if it recovered 5% or more above the asking price (as the perps bots
+grade it, ADR-078 amendment of 2026-12-17).
 """
 
 from __future__ import annotations
@@ -333,6 +336,8 @@ def review_positions(bot: Moonbot, trigger: str, now: str) -> list[dict[str, Any
             elif adv.mode == "act":
                 pos.stop_price = sp
             row["stop_price"] = sp
+            if refused is None:
+                bot.ai_pending[-1]["stop_price"] = sp
         row["applied"] = adv.mode == "act" and refused is None and row["action"] != "hold"
         if refused:
             row["refused"] = refused
@@ -376,6 +381,17 @@ def review_entry(bot: Moonbot, addr: str, now: str, signal: dict[str, Any]) -> l
     return [row]
 
 
+def _grade_tighten(p: dict[str, Any], price: float | None, rugged: bool, up: bool) -> str:
+    """Neutral if the new stop was never reached; else right if it saved money, wrong if not."""
+    stop = float(p["stop_price"])
+    low = min(p.get("low") or p["price"] or stop, price or stop)
+    if not rugged and low > stop:
+        return "neutral"
+    if rugged or (price is not None and price <= stop):
+        return "right"
+    return "wrong" if up else "neutral"
+
+
 def grade_due(bot: Moonbot, addr: str, now: str, rugged: bool) -> list[dict[str, Any]]:
     """Grade this coin's calls that are ``grade_min`` old, from its latest snapshot."""
     if bot.advisor is None or not bot.ai_pending:
@@ -384,6 +400,10 @@ def grade_due(bot: Moonbot, addr: str, now: str, rugged: bool) -> list[dict[str,
     price = bot.pools[addr].price
     rows, keep = [], []
     for p in bot.ai_pending:
+        if p["pool"] == addr and price:
+            # Reason: a tightened stop is judged on whether the price reached it, not only on
+            # where the price ended up, so keep the lowest price seen since the call.
+            p["low"] = min(p.get("low") or price, price)
         if p["pool"] != addr or (_ts(now) - _ts(p["ts"])).total_seconds() < wait:
             keep.append(p)
             continue
@@ -397,6 +417,8 @@ def grade_due(bot: Moonbot, addr: str, now: str, rugged: bool) -> list[dict[str,
         down, up = move <= -GRADE_MOVE, move >= GRADE_MOVE
         if p["action"] == "hold":
             verdict = "right" if up else "wrong" if down else "neutral"
+        elif p["action"] == "tighten_stop" and p.get("stop_price") is not None:
+            verdict = _grade_tighten(p, price, rugged, up)
         else:
             verdict = "right" if down else "wrong" if up else "neutral"
         g = {"action": p["action"], "verdict": verdict}

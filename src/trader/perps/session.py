@@ -30,6 +30,7 @@ from .account_state import load_account as _load_account
 from .account_state import settings_change, settings_record
 from .ai_decisions import AiTradeDecisions, Ask
 from .ai_decisions import step as ai_step
+from .ai_ta import TaAnalyst
 from .backtest import Bar, sma_stance
 from .chart_levels import swing_levels
 from .confidence import confidence_at
@@ -49,6 +50,13 @@ NOTIFY = {"OPENED", "CLOSED", "LIQUIDATED", "DAY_HALTED", "TAKE_PROFIT", "SETTIN
 CandleFetcher = Callable[[str, str], list[list[float]]]
 # Closes up to the decision bar -> long, short, or None (flat).
 Signal = Callable[[list[Decimal]], PerpSide | None]
+
+
+def _bar(r: list[float]) -> Bar:
+    """One fetched row as a Bar (volume 0 when the row has none)."""
+    o, h, lo, c = (Decimal(str(x)) for x in r[1:5])
+    vol = Decimal(str(r[5])) if len(r) > 5 and r[5] is not None else Decimal(0)
+    return Bar(datetime.fromtimestamp(r[0] / 1000, tz=UTC), o, h, lo, c, vol)
 
 
 class SessionStateError(RuntimeError):
@@ -155,6 +163,7 @@ class PerpsSession:
     # account name picks its daily request budget. Without ``ai_ask`` the rules run alone.
     ai_ask: Ask | None = None
     ai_cfg: AiTradeDecisions | None = None
+    ai_ta: TaAnalyst | None = None  # ADR-080: the panel's technical analyst
     account: str = "main"
     # Whether this session has a run on disk (loaded or saved); see ``_save``.
     _on_disk: bool = field(default=False, init=False, repr=False)
@@ -270,13 +279,7 @@ class PerpsSession:
             rows = self.fetch(symbol, timeframe or self.timeframe)
             if len(rows) < 2:
                 raise ValueError(f"{market}: no completed candles")
-            out[market] = [
-                Bar(
-                    datetime.fromtimestamp(r[0] / 1000, tz=UTC),
-                    *(Decimal(str(x)) for x in r[1:5]),
-                )
-                for r in rows
-            ]
+            out[market] = [_bar(r) for r in rows]
         return out
 
     def _trend_view(
@@ -415,7 +418,7 @@ class PerpsSession:
                     skipped = ai_step(
                         acct, self.ai_ask, self.ai_cfg, self.params.ai_decisions, self.account,
                         targets, fills, done_bars, views, self.timeframe, at, closes_at,
-                        self.meta,
+                        self.meta, self.ai_ta,
                     )  # fmt: skip
                 # Reason: every market's signal is read before any position moves, so
                 # the score of one can count how many of the others agree (ADR-054).

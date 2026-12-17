@@ -28,7 +28,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import ai_lessons
+from . import ai_lessons, ai_ta
 from .backtest import Bar
 from .math import PerpSide, fee_usd, pnl_usd
 from .simulator import PaperPerpsAccount
@@ -51,6 +51,8 @@ class PanelSettings(BaseModel):
     orchestrator_models: list[str] = Field(default_factory=list, max_length=3)
     macro_models: list[str] = Field(default_factory=list, max_length=3)
     macro_every_hours: int = Field(default=4, ge=1, le=48)
+    # ADR-080: the technical analyst (shadow: journaled and graded only; advise: shown).
+    ta_analyst: ai_ta.TaSettings = Field(default_factory=ai_ta.TaSettings)
 
 
 class AiTradeDecisions(BaseModel):
@@ -127,6 +129,9 @@ For every coin in `questions` answer one call:
 You cannot open anything else, size a trade, widen a stop or change the ladder; such calls
 are ignored. Give a short concrete reason from the numbers (momentum, distance to the next
 TP, giveback from the best price, volatility).
+`ta_read`, when present, is the panel technical analyst's advisory read per coin (regime,
+bias, conviction, levels it trusts): weigh it like any other fact; it never allows a bigger
+position or a looser stop.
 If `your_track_record` is present, it grades your own past calls against what the price did
 next: lean toward the kinds of call that have been right and away from those that have not.
 Calls of one bar that one market move decided count once. Learn from it; do not repeat a
@@ -425,28 +430,48 @@ def step(
     now: datetime,
     clock: datetime,
     meta: dict[str, Any],
+    ta: ai_ta.TaAnalyst | None = None,
 ) -> set[str]:
     """
     One AI step for the newest bar; returns the coins whose entry is skipped.
 
-    The daily request count is kept in ``meta["ai_calls"]`` (``{"day", "calls"}``). Any
-    failure journals ``AI_DECISION_SKIPPED`` and changes nothing.
+    The daily request count is kept in ``meta["ai_calls"]`` (``{"day", "calls"}``); the TA
+    analyst's requests (ADR-080) count against the same budget. Any failure journals
+    ``AI_DECISION_SKIPPED`` (or ``TA_READ_SKIPPED``) and changes nothing.
     """
     if mode not in MODES:
         return set()
     follow = cfg.bars_to_follow(timeframe)
     ai_lessons.grade_due(acct, meta, bars, follow, now)
+    ai_ta.safe_grade_due(acct, meta, bars, follow, now)  # ADR-080; no request
     qs = questions(acct, targets, fills, cfg.ask_from_r, clock, cfg.act_from_r)
-    if not qs:
-        return set()
+    ta_cfg = cfg.panel.ta_analyst
     day = clock.date().isoformat()
     used = meta.get("ai_calls") or {}
     calls = int(used.get("calls", 0)) if used.get("day") == day else 0
     budget = cfg.daily_call_budget.get(account, 0)
+    # Reason: the analyst never eats the decider's last fifth of the day's budget (ADR-080).
+    room = calls < budget * ai_ta.BUDGET_SHARE
+    run_ta = ta is not None and ta_cfg.mode != "off" and room and (bool(qs) or ta_cfg.every_bar)
+    if not qs and not run_ta:
+        return set()
+    if calls >= budget:
+        acct._log(now, "AI_DECISION_SKIPPED", reason=f"daily budget of {budget} used")
+        return set()
+    ta_read = None
+    if run_ta:
+        assert ta is not None
+        ta_read, n_ta = ai_ta.step(acct, ta, ta_cfg.mode, meta, bars, follow, timeframe, now)
+        calls += n_ta
+        meta["ai_calls"] = {"day": day, "calls": calls}
+    if not qs:
+        return set()
     if calls >= budget:
         acct._log(now, "AI_DECISION_SKIPPED", reason=f"daily budget of {budget} used")
         return set()
     body = payload(acct, qs, fills, bars, trend_closes, cfg.candles, timeframe, now)
+    if ta_read is not None:
+        body["ta_read"] = ta_read
     if (record := ai_lessons.track_record(meta, follow, timeframe)) is not None:
         body["your_track_record"] = record
     try:

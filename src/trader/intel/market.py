@@ -33,6 +33,9 @@ from typing import Any
 HL_INFO = "https://api.hyperliquid.xyz/info"
 TIMEOUT_S = 15
 DEPTH_BAND = 0.02  # +-2% of mid
+WALL_SIG_FIGS = 3  # coarser book for liquidity walls
+WALL_BAND = 0.08  # walls within +-8% of mid
+WALLS_PER_SIDE = 3
 HISTORY_DAYS = 8
 INTEL_MAX_AGE = timedelta(hours=3)
 CLAUDE_MAX_AGE = timedelta(hours=8)
@@ -107,6 +110,34 @@ def _depth(post: Post, coin: str) -> dict[str, float | None]:
     }
 
 
+def _walls(post: Post, coin: str) -> list[dict[str, Any]]:
+    """
+    The biggest resting bid and ask clusters (a one-hour liquidity heatmap slice, ADR-080).
+
+    A coarser book (3 significant figures) groups orders into wider price buckets, so the 20
+    levels a side reach further from the price than the 2% depth figure above.
+    """
+    book = post({"type": "l2Book", "coin": coin, "nSigFigs": WALL_SIG_FIGS})
+    bids, asks = book["levels"][0], book["levels"][1]
+    mid = (float(bids[0]["px"]) + float(asks[0]["px"])) / 2
+    out: list[dict[str, Any]] = []
+    for side, levels in (("bid", bids), ("ask", asks)):
+        rows = [(float(x["px"]), float(x["px"]) * float(x["sz"])) for x in levels]
+        rows = [r for r in rows if abs(r[0] / mid - 1) <= WALL_BAND]
+        total = sum(u for _, u in rows)
+        for px, usd in sorted(rows, key=lambda r: -r[1])[:WALLS_PER_SIDE]:
+            out.append(
+                {
+                    "side": side,
+                    "price": px,
+                    "usd": _r(usd, 0),
+                    "share_of_side": _r(usd / total, 2) if total else None,
+                    "dist_pct": _r((px / mid - 1) * 100, 3),
+                }
+            )
+    return out
+
+
 def _oi_24h_ago(history: list[dict[str, Any]], coin: str, now: datetime) -> float | None:
     """Open interest (USD) from the logged snapshot closest to 24h ago (within 3h)."""
     target = now - timedelta(hours=24)
@@ -171,6 +202,10 @@ def coin_numbers(
         out.update(_depth(post, coin))
     except Exception as exc:  # noqa: BLE001
         out["errors"].append(f"book: {type(exc).__name__}")
+    try:
+        out["liquidity_walls"] = _walls(post, coin)
+    except Exception as exc:  # noqa: BLE001
+        out["errors"].append(f"walls: {type(exc).__name__}")
     return out
 
 

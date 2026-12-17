@@ -64,6 +64,13 @@ def test_collect_saves_numbers_history_and_flags_crowded_shorts(tmp_path: Path) 
     assert btc["open_interest_usd"] == 3e9 and btc["oi_change_24h_pct"] == 20.0
     assert btc["funding_annual_pct"] == -17.5 and btc["crowding"] == "crowded_short"
     assert btc["depth_2pct_bid_usd"] == 999900 and btc["depth_2pct_ask_usd"] == 500050
+    walls = btc["liquidity_walls"]  # ADR-080: biggest resting clusters within 8%
+    assert [(w["side"], w["price"]) for w in walls] == [
+        ("bid", 97000.0),
+        ("bid", 99990.0),
+        ("ask", 100010.0),
+    ]
+    assert walls[0]["usd"] == 9700000 and walls[0]["dist_pct"] == -3.0
     assert snap["coins"]["DOGE"]["errors"] == ["not listed on Hyperliquid"]
     saved = json.loads((tmp_path / "state" / "market-intel.json").read_text())
     assert saved["coins"]["BTC"]["crowding"] == "crowded_short"
@@ -74,7 +81,7 @@ def test_collect_never_raises_when_the_venue_or_parts_fail(tmp_path: Path) -> No
     snap = mi.collect(tmp_path, ["BTC"], None, _fake_post({"metaAndAssetCtxs"}), lambda: NOW)
     assert snap["coins"]["BTC"] == {"errors": ["venue unavailable"]}
     part = mi.collect(tmp_path, ["BTC"], None, _fake_post({"l2Book"}), lambda: NOW)
-    assert part["coins"]["BTC"]["errors"] == ["book: OSError"]
+    assert part["coins"]["BTC"]["errors"] == ["book: OSError", "walls: OSError"]
     assert part["coins"]["BTC"]["mark"] == 100000.0
 
 

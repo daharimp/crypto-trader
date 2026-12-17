@@ -256,7 +256,7 @@ def _traded_coins(params: PerpsParams) -> list[str]:
     return list(dict.fromkeys(coins))
 
 
-def _approval_for(account: str, alerter: Any) -> tuple[Any, Any]:
+def _approval_for(account: str, alerter: Any, step: Any) -> tuple[Any, Any]:
     """
     One-tap approval for ``account`` (ADR-088): its gate, and a sender with Take/Skip buttons.
 
@@ -279,7 +279,11 @@ def _approval_for(account: str, alerter: Any) -> tuple[Any, Any]:
         raise typer.Exit(EXIT_INVALID) from None
     if settings is None:
         return None, None
-    gate = Gate(settings, ApprovalStore(data_root() / "approvals", account))
+    try:
+        gate = Gate(settings, ApprovalStore(data_root() / "approvals", account), step)
+    except ValueError as exc:
+        typer.echo(f"perps session not started: {exc}", err=True)
+        raise typer.Exit(EXIT_INVALID) from None
     base = os.environ.get("APPROVALS_BASE_URL", "").strip().rstrip("/")
 
     def send(p: Proposal, text: str) -> None:
@@ -497,7 +501,12 @@ def paper_run(
     except (SessionStateError, ValueError) as exc:
         typer.echo(f"perps session not started: {exc}", err=True)
         raise typer.Exit(EXIT_INVALID) from None
-    session.approval, session.approval_notify = _approval_for(account, alerter)
+    from trader.perps.session import TIMEFRAMES
+
+    session.approval, session.approval_notify = _approval_for(
+        account, alerter, TIMEFRAMES[timeframe]
+    )
+    session.once = once
     resumed = session.acct is not None
     typer.echo(f"perps paper session {'resumed' if resumed else 'starting'}; state: {state_path}")
     if once:
@@ -513,15 +522,18 @@ def paper_run(
     signal.signal(signal.SIGINT, _stop)
     alerter.send(f"session {'resumed' if resumed else 'started'} (simulated money); {ai_status}")
     refresh_intel = _intel_refresher(params)
-    failing = False
+    failing = tend_failing = False
     while not stop["flag"]:
         now = datetime.now(UTC)
         try:
             session.tend(now)  # ADR-088: taps and expiries between bars
+            tend_failing = False
         except SessionStateError:
             pass  # Reason: the cycle below reports an archived run and exits.
         except Exception as exc:  # noqa: BLE001 - approval must never stop the session
-            alerter.send(f"approval check failed: {type(exc).__name__}: {exc}")
+            if not tend_failing:  # Reason: alert once per outage, not every minute.
+                alerter.send(f"approval check failed: {type(exc).__name__}: {exc}")
+            tend_failing = True
         if session.due(now):
             try:
                 session.cycle(now)

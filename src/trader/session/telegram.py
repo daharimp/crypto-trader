@@ -35,6 +35,7 @@ CHAT_ENV = "TELEGRAM_CHAT_ID"
 API = "https://api.telegram.org"
 MAX_TEXT = 4000  # Telegram's limit is 4096 characters
 POLL_SECONDS = 50
+SEND_SECONDS = 5  # Reason: an alert never holds a trading loop for long
 
 Post = Callable[[urllib.request.Request, float], Any]
 
@@ -127,7 +128,7 @@ class TelegramClient:
             row = [{"text": label, "callback_data": data[:64]} for label, data in buttons]
             params["reply_markup"] = {"inline_keyboard": [row]}
         try:
-            self.call("sendMessage", params)
+            self.call("sendMessage", params, timeout=SEND_SECONDS)
             return True
         except TelegramError as exc:
             log.error(f"telegram send failed: {exc}")

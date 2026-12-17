@@ -34,7 +34,7 @@ from .ai_authority import guard as authority_guard
 from .ai_decisions import AiTradeDecisions, Ask
 from .ai_decisions import step as ai_step
 from .ai_ta import TaAnalyst
-from .approval_gate import Gate, ai_reasons, announce, expire_old
+from .approval_gate import Gate, ai_reasons, announce, expire_old, mid_bar_opens
 from .approval_gate import propose as propose_entry
 from .approval_gate import tend as tend_approvals
 from .approvals import Proposal
@@ -176,6 +176,8 @@ class PerpsSession:
     # or skips; ``approval_notify`` gets each new one with its rundown.
     approval: Gate | None = None
     approval_notify: Callable[[Proposal, str], None] | None = None
+    # A one-off ``--once`` run never tends proposals, so it makes none (it trades nothing new).
+    once: bool = False
     # Whether this session has a run on disk (loaded or saved); see ``_save``.
     _on_disk: bool = field(default=False, init=False, repr=False)
 
@@ -384,18 +386,23 @@ class PerpsSession:
             closes_at = t + step
             row = {m: by_time[m][t] for m in bars}
             if not first:
+                # ADR-088: a trade a tap opened mid-bar did not live through the bar's earlier
+                # extremes or its open, so that bar marks it at its close only.
+                late = mid_bar_opens(self.meta, t)
                 adverse = {
-                    m: (row[m].low if p.side == PerpSide.LONG else row[m].high)
+                    m: (row[m].close if m in late else row[m].low if p.side == PerpSide.LONG
+                        else row[m].high)
                     for m, p in acct.positions.items()
-                }
+                }  # fmt: skip
                 favorable = {
-                    m: (row[m].high if p.side == PerpSide.LONG else row[m].low)
+                    m: (row[m].close if m in late else row[m].high if p.side == PerpSide.LONG
+                        else row[m].low)
                     for m, p in acct.positions.items()
-                }
+                }  # fmt: skip
                 acct.mark(
                     {**{m: b.close for m, b in row.items()}, **adverse},
                     closes_at,
-                    opens={m: b.open for m, b in row.items()},
+                    opens={m: b.open for m, b in row.items() if m not in late},
                     favorable=favorable,
                     closes={m: b.close for m, b in row.items()},
                 )
@@ -467,11 +474,11 @@ class PerpsSession:
                         # ADR-088: closing never waits; the new entry waits for a tap.
                         if held is not None:
                             acct.close(m, fills, at, reason="SIGNAL_CHANGED", clock=closes_at)
-                        if newest and acct.may_open(m, closes_at):
+                        if newest and not self.once and acct.may_open(m, closes_at):
                             src = "ai_open" if m in steered else "flip" if m in flips else "rule"
                             if propose_entry(
                                 gate, acct, self.account, m, side, fills, at, closes_at, step,
-                                src, whys.get(m),
+                                src, whys.get((m, side.value)),
                             ) and m in steered:  # fmt: skip
                                 proposed_steers[m] = self.meta["ai_steer"].pop(m)
                         continue
@@ -516,6 +523,15 @@ class PerpsSession:
             announce(self.approval, self.approval_notify, self.notify)  # ADR-088
         return events
 
+    def _latest(self, markets: set[str]) -> dict[str, Decimal]:
+        """Latest price of ``markets`` from the forming candle (only those, to spare the feed)."""
+        tf = self.timeframe
+        return {
+            m: _bar(rows[-1]).close
+            for m in sorted(markets)
+            if m in self.symbols and (rows := self.fetch(self.symbols[m], tf))
+        }
+
     def tend(self, now: datetime) -> list[Proposal]:
         """
         Decide due proposals between bars (ADR-088); call about every minute.
@@ -535,7 +551,9 @@ class PerpsSession:
         self._guard_archived()
         prices: dict[str, Decimal] | None
         try:
-            prices = {m: bs[-1].close for m, bs in self._bars().items() if bs}
+            prices = self._latest(
+                {p.market for p in gate.store.load()[0]} | set(self.acct.positions)
+            )
         except Exception:  # noqa: BLE001 - no price: nothing fills, the wait still ends
             prices = None
         done = tend_approvals(gate, self.acct, self.meta, prices, now, self.halted())

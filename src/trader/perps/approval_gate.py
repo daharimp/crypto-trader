@@ -40,23 +40,63 @@ class Why:
 
 @dataclass
 class Gate:
-    """Approval for one account: its settings and its files."""
+    """Approval for one account: its settings, its files and its bar length."""
 
     settings: ApprovalSettings
     store: ApprovalStore
+    step: timedelta = timedelta(hours=1)
     made: list[Proposal] = field(default_factory=list)  # new this cycle, to notify
 
+    def __post_init__(self) -> None:
+        """Fail closed when a proposal could outlive its bar."""
+        if timedelta(minutes=self.settings.wait_minutes) >= self.step:
+            raise ValueError("approval wait_minutes must be shorter than one bar")
 
-def ai_reasons(events: list[dict[str, Any]]) -> dict[str, Why]:
-    """The AI's confidence and reason per coin from this bar's ``AI_DECISION`` lines."""
-    out: dict[str, Why] = {}
+
+def _bar_end(p: Proposal, gate: Gate) -> datetime:
+    """The end of the bar after the decision bar: no proposal fills from then on."""
+    return datetime.fromisoformat(p.bar_close) + gate.step
+
+
+def ai_reasons(events: list[dict[str, Any]]) -> dict[tuple[str, str], Why]:
+    """
+    The AI's confidence and reason per ``(coin, side)`` from this bar's ``AI_DECISION`` lines.
+
+    Keyed by side so a ``hold`` about the position being closed on a flip is never read as a
+    view on the new, opposite trade.
+    """
+    out: dict[tuple[str, str], Why] = {}
     for e in events:
-        if e.get("event") == "AI_DECISION" and e.get("action") in ("hold", "open"):
-            if e.get("refused"):
-                continue
-            conf = e.get("confidence")
-            out[e["market"]] = Why(conf if isinstance(conf, int) else None, e.get("reason") or "")
+        if e.get("event") != "AI_DECISION" or e.get("refused"):
+            continue
+        side = e.get("open_side") if e.get("action") == "open" else e.get("side")
+        if e.get("action") not in ("hold", "open") or not side:
+            continue
+        conf = e.get("confidence")
+        why = Why(conf if isinstance(conf, int) else None, e.get("reason") or "")
+        out[(e["market"], str(side))] = why
     return out
+
+
+def mid_bar_opens(meta: dict[str, Any], bar_open: datetime) -> set[str]:
+    """
+    Coins a tap opened after ``bar_open`` (inside the bar being marked); older ones are dropped.
+
+    Args:
+        meta (dict[str, Any]): The session's saved facts (``approval_opened``).
+        bar_open (datetime): Open time of the bar being marked.
+
+    Returns:
+        set[str]: Coins to mark at the bar's close only.
+    """
+    rec: dict[str, str] = meta.get("approval_opened") or {}
+    late = {m for m, at in rec.items() if datetime.fromisoformat(at) > bar_open}
+    rec = {m: at for m, at in rec.items() if m in late}
+    if rec:
+        meta["approval_opened"] = rec
+    else:
+        meta.pop("approval_opened", None)
+    return late
 
 
 def propose(
@@ -188,9 +228,13 @@ def tend(
         tap = gate.store.answer(p)
         price = None if prices is None else prices.get(p.market)
         outcome = due_outcome(p, tap, now, price, gate.settings, threshold)
+        if outcome is None and now >= _bar_end(p, gate):
+            outcome = "stale"  # Reason: never fill in a bar after the next one has closed.
         if outcome is None:
             keep.append(p)
             continue
+        if outcome in ("taken", "auto_taken") and now >= _bar_end(p, gate):
+            outcome = "stale"
         if outcome in ("taken", "auto_taken"):
             assert prices is not None and price is not None
             outcome = _open(acct, meta, p, prices, now, halted) or outcome
@@ -226,6 +270,7 @@ def _open(
     if not decision.approved or m not in acct.positions:
         return "refused"
     acct.cooldown_until.pop(m, None)
+    meta.setdefault("approval_opened", {})[m] = iso(now)  # ADR-088: mark it from its fill on
     if p.source == "ai_open":
         # Reason: the AI's side holds until its trade ends, as without approval (ADR-086).
         meta.setdefault("ai_steer", {})[m] = {"side": p.side, "opened": True}
@@ -256,6 +301,9 @@ def _end_steer(acct: PaperPerpsAccount, meta: dict[str, Any], p: Proposal, at: d
         return
     state.pop(p.market)
     acct._log(at, "AI_STEER_ENDED", market=p.market, side=p.side, why=f"proposal {p.outcome}")
+    # Reason: the AI's open lifted the day's wait for this coin; it did not happen, so the
+    # rule waits for the next UTC day as it would have (as after_orders does, ADR-086).
+    acct.stopped_today.add(p.market)
     if not state:
         meta.pop("ai_steer", None)
 

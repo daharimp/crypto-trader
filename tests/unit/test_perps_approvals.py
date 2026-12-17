@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -14,10 +14,11 @@ from tests.conftest import SHIPPED_CONFIGS
 from tests.unit.test_perps_session import DOWN, Feed, _session
 from trader.perps import approvals as ap
 from trader.perps.ai_decisions import AiCall
-from trader.perps.approval_gate import Gate, ai_reasons
+from trader.perps.approval_gate import Gate, _end_steer, ai_reasons, mid_bar_opens
 from trader.perps.math import PerpSide
 from trader.session.alerts import Alerter
 
+H4 = timedelta(hours=4)
 SETTINGS = ap.ApprovalSettings(
     wait_minutes=20, auto_take_min_confidence=70, max_drift_r=Decimal("0.5")
 )
@@ -25,7 +26,7 @@ SETTINGS = ap.ApprovalSettings(
 
 def _gated(tmp_path: Path, feed: Feed) -> tuple[Any, list[str], list[tuple[Any, str]]]:
     s, sent = _session(tmp_path, feed)
-    s.approval = Gate(SETTINGS, ap.ApprovalStore(tmp_path / "approvals", "main-hybrid"))
+    s.approval = Gate(SETTINGS, ap.ApprovalStore(tmp_path / "approvals", "main-hybrid"), H4)
     rich: list[tuple[Any, str]] = []
     s.approval_notify = lambda p, text: rich.append((p, text))
     s.account = "main-hybrid"
@@ -181,13 +182,16 @@ def test_ai_confidence_is_read_leniently_and_reaches_the_rundown() -> None:
     assert AiCall(market="SOL", action="hold", confidence="high").confidence is None  # type: ignore[arg-type]
     why = ai_reasons(
         [
-            {"event": "AI_DECISION", "market": "SOL", "action": "hold", "confidence": 81,
-             "reason": "clean breakdown"},
-            {"event": "AI_DECISION", "market": "ETH", "action": "open", "confidence": 90,
-             "refused": "setup not ok"},
+            {"event": "AI_DECISION", "market": "SOL", "action": "hold", "side": "short",
+             "confidence": 81, "reason": "clean breakdown"},
+            {"event": "AI_DECISION", "market": "ETH", "action": "open", "open_side": "long",
+             "confidence": 90, "refused": "setup not ok"},
+            {"event": "AI_DECISION", "market": "BTC", "action": "open", "open_side": "long",
+             "side": "long", "confidence": 66},
         ]
     )  # fmt: skip
-    assert why["SOL"].confidence == 81 and "ETH" not in why
+    assert why[("SOL", "short")].confidence == 81 and ("SOL", "long") not in why
+    assert ("ETH", "long") not in why and why[("BTC", "long")].confidence == 66
     text = ap.rundown(_proposal(confidence=81, reason="clean breakdown"), 70)
     assert "Confidence 81/100" in text and "goes ahead" in text and text.isascii()
 
@@ -200,6 +204,58 @@ def test_ntfy_carries_take_and_skip_buttons() -> None:
     headers = {k.lower(): v for k, v in reqs[0].header_items()}
     assert headers["title"] == "Approve short SOL?"
     assert headers["actions"] == f"http, Take  now , {url}, clear=true"
+
+
+def test_a_trade_opened_mid_bar_is_marked_from_its_fill_only(tmp_path: Path) -> None:
+    feed = Feed(DOWN)
+    s, _, _ = _gated(tmp_path, feed)
+    s.cycle(feed.now())
+    p = next(q for q in _pending(tmp_path) if q.market == "SOL")
+    ap.write_answer(tmp_path / "approvals", "main-hybrid", p.id, p.token, "take")
+    s.tend(feed.now() + timedelta(minutes=10))
+    assert s.acct is not None and "SOL" in s.acct.positions
+    # The forming bar spikes far above the short's stop before the fill, then settles.
+    feed.closes.append(feed.closes[-1] * 0.995)
+    rows = feed(None, None)  # type: ignore[arg-type]
+    rows[-2][2] = rows[-2][4] * 3  # huge high inside the bar the tap opened in
+    feed.rows = rows
+    s.cycle(feed.now())
+    assert "SOL" in s.acct.positions  # not stopped by a spike from before its fill
+    assert mid_bar_opens(s.meta, datetime.fromisoformat(s.meta["last_bar"]) + H4) == set()
+
+
+def test_an_ai_open_that_does_not_happen_restores_the_days_wait(tmp_path: Path) -> None:
+    feed = Feed(DOWN)
+    s, _, _ = _gated(tmp_path, feed)
+    s.cycle(feed.now())
+    assert s.acct is not None
+    p = _proposal(source="ai_open", outcome="skipped")
+    s.meta["ai_steer"] = {"SOL": {"side": "short", "opened": False}}
+    _end_steer(s.acct, s.meta, p, feed.now())
+    assert "SOL" in s.acct.stopped_today and "ai_steer" not in s.meta
+
+
+def test_no_fill_once_the_next_bar_has_closed_and_wait_must_fit_a_bar(tmp_path: Path) -> None:
+    feed = Feed(DOWN)
+    s, _, _ = _gated(tmp_path, feed)
+    s.cycle(feed.now())
+    p = _pending(tmp_path)[0]
+    ap.write_answer(tmp_path / "approvals", "main-hybrid", p.id, p.token, "take")
+    late = datetime.fromisoformat(p.bar_close) + H4
+    done = s.tend(late)
+    assert done and all(q.outcome == "stale" for q in done if q.id == p.id)
+    assert s.acct is not None and p.market not in s.acct.positions
+    with pytest.raises(ValueError):
+        Gate(SETTINGS, ap.ApprovalStore(tmp_path, "x"), timedelta(minutes=15))
+
+
+def test_once_runs_make_no_proposals(tmp_path: Path) -> None:
+    feed = Feed(DOWN)
+    s, _, rich = _gated(tmp_path, feed)
+    s.once = True
+    events = s.cycle(feed.now())
+    assert not any(e["event"] == "APPROVAL_PROPOSED" for e in events) and rich == []
+    assert s.acct is not None and s.acct.positions == {}
 
 
 def _proposal(**kw: Any) -> ap.Proposal:

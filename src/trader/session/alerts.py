@@ -126,12 +126,18 @@ class Alerter:
         """
         msg = f"{self.prefix} {text}"
         log.warning(msg, extra={"event_type": "ALERT"})
-        sent = False
+        sent = self._ntfy(msg, title, actions) if self.url else False
         if self.telegram is not None:
+            # Reason: after ntfy, so a slow Telegram never delays the existing alert channel.
             head = f"{self.prefix} {title}\n" if title else f"{self.prefix} "
-            sent = self.telegram.send(head + text, buttons)
-        if not self.url:
-            return sent
+            sent = self.telegram.send(head + text, buttons) or sent
+        return sent
+
+    def _ntfy(
+        self, msg: str, title: str | None, actions: list[tuple[str, str, str]] | None
+    ) -> bool:
+        """POST to the webhook; True if delivered."""
+        assert self.url is not None
         if self.kind == "slack":
             body, ctype = json.dumps({"text": msg}).encode(), "application/json"
         elif self.kind == "discord":
@@ -153,7 +159,7 @@ class Alerter:
             return True
         except Exception as exc:  # noqa: BLE001 - alerts must never stop trading controls
             log.error(f"alert delivery failed: {exc}")
-            return sent
+            return False
 
     def on_event(self, event: EventType, payload: Any) -> None:
         """

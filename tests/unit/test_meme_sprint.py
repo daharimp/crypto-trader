@@ -135,3 +135,13 @@ def test_an_unheld_coin_is_not_watched(tmp_path: Path) -> None:
     (tmp_path / "state" / "moonbot-summary.json").write_text(json.dumps({"open": []}))
     rec.run_once(NOW + timedelta(minutes=2))
     assert not [u for u in feeds.urls if u.endswith("/trades")]
+
+
+def test_a_bad_spike_sells_at_the_target_not_the_spike(tmp_path: Path) -> None:
+    bot = _bot(tmp_path)
+    _run(bot, _unsafe_launch())
+    _run(bot, [_snap("P1", "T1", 26, 1.0), _snap("P1", "T1", 27, 50000.0)])
+    two = _rows(bot.sprint)["tp2x_stop35_max30m"]
+    assert two["ends"] == {"take_profit": 1}
+    assert 90 < two["avg_return_pct"] < 100  # 2x less impact and fees, never 50,000x
+    assert two["median_return_pct"] == two["avg_return_pct"]

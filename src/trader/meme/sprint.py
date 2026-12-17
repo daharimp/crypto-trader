@@ -184,7 +184,11 @@ class SprintStudy:
             return self._close(pool, s, "stop", now)
         start_tokens = SHADOW_USD / s.entry
         while s.step < len(v.ladder) and price >= s.entry * v.ladder[s.step][0]:
-            self._sell(s, start_tokens * v.ladder[s.step][1] / 100, price, liquidity)
+            # Reason: a resting sell at the target fills at the target. Selling at the snapshot
+            # price let a few bad prices (a coin "up" 10,000x for one snapshot) swamp the
+            # averages: the first results (2026-12-17) averaged +500,000% on a 40% win rate.
+            target = s.entry * v.ladder[s.step][0]
+            self._sell(s, start_tokens * v.ladder[s.step][1] / 100, target, liquidity)
             s.step += 1
         if s.tokens <= 1e-12:
             return self._close(pool, s, "take_profit", now)
@@ -224,6 +228,7 @@ class SprintStudy:
                     "trades": len(mine),
                     "win_rate": round(sum(p > 0 for p in pnl) / len(mine), 3),
                     "avg_return_pct": round(sum(pnl) / len(mine) / SHADOW_USD * 100, 2),
+                    "median_return_pct": round(median(pnl) / SHADOW_USD * 100, 2),
                     "net_usd_per_100": round(sum(pnl), 2),
                     "median_min_held": round(median(s.held_min for s in mine), 1),
                     "ends": dict(sorted(ends.items())),

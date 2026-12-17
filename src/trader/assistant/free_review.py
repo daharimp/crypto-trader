@@ -174,7 +174,8 @@ class FreeReviewer:
                         None,
                         model,
                         calls,
-                        "paid models blocked after an OpenRouter key-limit refusal; no free model",
+                        (f"{reason}; " if calls else "")
+                        + "paid models blocked after an OpenRouter limit refusal; no free model",
                     )
             calls += 1
             body = {

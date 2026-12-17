@@ -44,3 +44,12 @@ Prices on OpenRouter (Dec 17 2026, USD per million tokens in/out): `anthropic/cl
 - Set `paid_ai.enabled: false` and restore `:free` lists to go back to free models only.
 - Grading (ADR-060/083) now compares paid answers with the earlier free ones; split at the
   deploy's model change (the `model` field of each AI_DECISION / TA_READ).
+
+## Amendment (2026-12-17 20:30 UTC): key-limit refusals fall back to free at once
+
+The first deploy showed OpenRouter refusing every request with HTTP 403 "Key limit exceeded"
+(the owner's key had a $0 per-key spend limit). OpenRouter rejects the whole request then, so
+the free model in the `models` list never ran and every AI call was skipped. Now a 402, or a
+403 that names a limit or credit, blocks paid models in that process for an hour: the same
+call is sent again at once with only the `:free` models (without using a retry), and later
+calls send only the free models until the hour passes, then paid models are tried again.

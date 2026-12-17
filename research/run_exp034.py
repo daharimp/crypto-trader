@@ -48,6 +48,26 @@ COINBASE = {"BTC": D("0.01"), "ETH": D("0.1"), "SOL": D(5), "XRP": D(500)}
 # Not listed on Coinbase US perps: a what-if only, with the twins' contract sizes.
 EXTRA = {"DOGE": D(5000), "LINK": D(50)}
 ACCOUNTS = {"main": ("main-500.yaml", "4h"), "degen": ("degen-500.yaml", "1h")}
+# Accounts replayed as their own config stands (balance, costs, contracts); only the coin list
+# and the cap on open positions change (owner 2026-12-17: BTC/ETH/SOL on every perps bot).
+NATIVE = {
+    "main10k": ("jupiter.yaml", "4h"),
+    "degen10k": ("jupiter-degen.yaml", "1h"),
+    "spotperps10k": ("jupiter-spot-perps.yaml", "4h"),
+    "main500": ("main-500.yaml", "4h"),
+    "degen500": ("degen-500.yaml", "1h"),
+    "spotperps500": ("spot-perps-500.yaml", "4h"),
+}
+SIX_10K = ("BTC", "ETH", "SOL", "XRP", "ZEC", "HYPE")
+SIX_TWIN = ("BTC", "ETH", "SOL", "XRP", "DOGE", "LINK")
+THREE = ("BTC", "ETH", "SOL")
+NATIVE_CELLS: dict[str, tuple[tuple[str, ...] | None, int | None]] = {
+    "NOW": (None, None),  # the account's own six coins
+    "C3": (THREE, None),
+    "C3_MAX2": (THREE, 2),
+    "C3_MAX1": (THREE, 1),
+    "C2": (("BTC", "ETH"), None),
+}
 WINDOWS = {
     "dev": (datetime(2020, 10, 1, tzinfo=UTC), datetime(2024, 1, 1, tzinfo=UTC)),
     "hold": (datetime(2024, 1, 1, tzinfo=UTC), datetime(2026, 11, 24, tzinfo=UTC)),
@@ -96,6 +116,9 @@ CELLS: dict[str, tuple[tuple[str, ...], dict[str, Any]]] = {
     "COINS2_S36": (("BTC", "ETH"), rng(9, 36)),
     "COINS2_HALF": (("BTC", "ETH"), rng(3, 12)),
     "COINS2_MAX1": (("BTC", "ETH"), {"max_open_positions": 1}),
+    # owner 2026-12-17: "add solana but don't trade them at the same time"
+    "COINS3_MAX1": (("BTC", "ETH", "SOL"), {"max_open_positions": 1}),
+    "COINS3_MAX2": (("BTC", "ETH", "SOL"), {"max_open_positions": 2}),
     # "rags to riches": most of the account on the 1-2 best setups at full 10x
     "CONC2": (FOUR, fixed(10, max_open_positions=2, **rng(30, 48))),
     "ALLIN1": (FOUR, fixed(10, max_open_positions=1, **rng(90, 90))),
@@ -180,7 +203,7 @@ def score(s: Scores, at: datetime, side: PerpSide, others: list[PerpSide | None]
 
 def run(
     params: PerpsParams, feed: lib.Feed, scores: dict[str, Scores], start: datetime, end: datetime
-) -> tuple[dict[str, float], dict[date, float]]:
+) -> tuple[dict[str, float], dict[date, float], list[dict[str, Any]]]:
     """The EXP-2026-033 loop (BASE exits) with the live setup score sizing each open."""
     coins = feed.coins
     sig, mov, step = feed.signals(), feed.moves(), base.STEP[feed.tf]
@@ -264,7 +287,7 @@ def run(
     eq = np.array([v for _, v in sorted(daily.items())])
     s0 = float(params.starting_collateral_usd)
     stats["min_equity"] = float(eq.min()) if len(eq) else s0
-    return stats, daily
+    return stats, daily, acct.events
 
 
 def params_for(account: str, coins: tuple[str, ...], over: dict[str, Any]) -> PerpsParams:
@@ -289,7 +312,45 @@ def params_for(account: str, coins: tuple[str, ...], over: dict[str, Any]) -> Pe
     return dataclasses.replace(p, **over)
 
 
+def native_params(account: str, coins: tuple[str, ...], cap: int | None) -> PerpsParams:
+    p = load_perps_params(None, NATIVE[account][0])
+    sizes = {m: v for m, v in (p.contract_sizes or {}).items() if m in coins} or None
+    return dataclasses.replace(
+        p,
+        markets={m: "" for m in coins},
+        contract_sizes=sizes,
+        max_open_positions=cap or len(coins),
+    )
+
+
+def main_native(data: Path, cache: Path, account: str, window: str, cells: list[str]) -> None:
+    """Replay a live account's own config with another coin list or open-position cap."""
+    tf = NATIVE[account][1]
+    start, end = WINDOWS[window]
+    six = SIX_10K if account.endswith("10k") else SIX_TWIN
+    feeds: dict[tuple[str, ...], lib.Feed] = {}
+    sc: dict[str, Scores] = {}
+    for cell in cells:
+        coins, cap = NATIVE_CELLS[cell]
+        coins = coins or six
+        if coins not in feeds:
+            feeds[coins] = lib.build_feed(data, tf, coins, cache)
+        for m in coins:
+            if m not in sc:
+                sc[m] = build_scores(base.load(data, m, "4h"))
+        stats, daily, _ = run(native_params(account, coins, cap), feeds[coins], sc, start, end)
+        out = {"account": account, "window": window, "cell": cell}
+        out |= {k: round(float(v), 3) for k, v in stats.items()}
+        print(json.dumps(out), flush=True)
+        (cache / f"daily-{account}-{window}-{cell}.json").write_text(
+            json.dumps({str(k): v for k, v in sorted(daily.items())})
+        )
+
+
 def main(data: Path, cache: Path, account: str, window: str, cells: list[str]) -> None:
+    if account in NATIVE:
+        main_native(data, cache, account, window, cells)
+        return
     _, tf = ACCOUNTS[account]
     start, end = WINDOWS[window]
     feeds: dict[tuple[str, ...], lib.Feed] = {}
@@ -304,7 +365,7 @@ def main(data: Path, cache: Path, account: str, window: str, cells: list[str]) -
         for m in coins:
             if m not in sc:
                 sc[m] = build_scores(base.load(data, m, "4h"))
-        stats, daily = run(params_for(account, coins, over), feeds[coins], sc, start, end)
+        stats, daily, _ = run(params_for(account, coins, over), feeds[coins], sc, start, end)
         out = {"account": account, "window": window, "cell": cell}
         out |= {k: round(float(v), 3) for k, v in stats.items()}
         print(json.dumps(out), flush=True)

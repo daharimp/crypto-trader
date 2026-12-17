@@ -71,10 +71,10 @@ def test_hourly_sweep_trades_only_with_the_4h_trend(tmp_path: Path) -> None:
     hybrid = _session(tmp_path / "b", "4h")
     events = hybrid.cycle(NOW)
     opened = [e for e in events if e["event"] == "OPENED"]
-    assert len(opened) == 6  # UD-42: six coins
+    assert len(opened) == 3  # UD-46: BTC, ETH, SOL
     assert all(e["side"] == "short" for e in opened)
     assert hybrid.meta["trend_timeframe"] == "4h" and hybrid.meta["timeframe"] == "1h"
-    assert all(m in hybrid.acct.daily_moves for m in ("BTC", "ETH", "SOL", "XRP", "HYPE", "ZEC"))  # type: ignore[union-attr]
+    assert all(m in hybrid.acct.daily_moves for m in ("BTC", "ETH", "SOL"))  # type: ignore[union-attr]
 
 
 def test_trend_timeframe_must_be_longer(tmp_path: Path) -> None:

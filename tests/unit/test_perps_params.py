@@ -24,7 +24,8 @@ TOP10 = ["BTC", "ETH", "BNB", "XRP", "SOL", "TRX", "HYPE", "ZEC", "DOGE", "LINK"
 def test_shipped_config_is_fully_approved() -> None:
     """UD-23 values (v2-v5), UD-26 assessed leverage (v7), UD-27 25x ceiling (v8), stop (v10)."""
     p = load_perps_params(ROOT / "configs")
-    assert p.version == 16  # v16: UD-45 chart TP1 (ADR-079); v15 UD-44 slow reversal flip (ADR-077)
+    # v17: UD-46 BTC/ETH/SOL (ADR-080); v16: UD-45 chart TP1 (ADR-079); v15: UD-44 flip (ADR-077)
+    assert p.version == 17
     assert p.ai_decisions == "act"
     assert p.stop_loss_pct_of_collateral == Decimal(30)  # UD-32, ADR-045
     assert (p.open_fee_bps, p.close_fee_bps, p.maintenance_bps) == (
@@ -39,7 +40,7 @@ def test_shipped_config_is_fully_approved() -> None:
     assert p.max_total_size_pct_of_equity == Decimal(2400)  # UD-41
     assert p.min_liquidation_distance_pct == Decimal("3.5") and p.max_open_positions == 6
     assert p.daily_loss_limit_pct == Decimal(50) and p.starting_collateral_usd == Decimal(10000)
-    assert list(p.markets) == ["BTC", "ETH", "XRP", "SOL", "HYPE", "ZEC"]  # UD-42: six coins
+    assert list(p.markets) == ["BTC", "ETH", "SOL"]  # UD-46: three coins (was six, UD-42)
 
 
 def test_frozen_fixture_config_is_all_tbd() -> None:

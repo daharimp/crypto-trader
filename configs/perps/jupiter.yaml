@@ -39,9 +39,14 @@
 # front of the nearest confirmed 4h swing level (support for a short, resistance for a long) between
 # 1R and 2.1R, else at 2R; it still closes 25% and moves the stop to breakeven. TP2/TP3 unchanged
 # (ADR-079, EXP-2026-033). The run continues; the change is journaled as SETTINGS_CHANGED.
+# v17 (2026-12-17): owner decision UD-46 (card, 2026-12-17 04:15 UTC, "Main + degen to 3 coins, no
+# cap"; owner: "only 3 coins since they all move off btc basically"): BTC, ETH and SOL only, no cap
+# on open positions (max_open_positions stays 6 and never binds). EXP-2026-035: three coins beat the
+# six on main and degen in both windows; four coins stopping together made the worst days. Sizes,
+# stops, leverage and ladder unchanged. A new coin list needs a new run, archived first (ADR-080).
 schema_version: "1.0.0"
 kind: PerpsConfig
-version: 16
+version: 17
 venue: generic_perps
 mode: paper
 starting_collateral_usd: {value: 10000, status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-15", note: 'owner: "I want 10,000 in each account" (was $2,500)'}
@@ -49,10 +54,7 @@ markets:
   # Token mints used only to read public USD prices (verify against Jupiter's token list).
   - {market: BTC, price_mint: 3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh}
   - {market: ETH, price_mint: 7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs}
-  - {market: XRP}
   - {market: SOL, price_mint: So11111111111111111111111111111111111111112}
-  - {market: HYPE}
-  - {market: ZEC}
 costs:
   open_fee_bps: {value: 7, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-10", note: "0.06% base + 0.01% minimum price impact (docs.jup.ag fees, 2026-11-10)"}
   close_fee_bps: {value: 7, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-10", note: "0.06% base + 0.01% minimum price impact (docs.jup.ag fees, 2026-11-10)"}

@@ -468,6 +468,25 @@ The range and the cooldown were also replayed together on the ten-coin account: 
 helped beside the other, the cooldown more, and the range still made the largest fall
 deeper (`research/EXP-2026-028-results.txt`; a simulation of past prices, not a forecast).
 
+## 2i. Main, degen and their twins on BTC/ETH/SOL (ADR-080, 2026-12-17)
+
+Run this once on the server **before** the pull request that carries ADR-080 merges (the new
+settings refuse to load over a run with other coins). From `/home/trader/crypto-trader`:
+
+```bash
+bash scripts/ops/hold.sh on "three coins (ADR-080)"
+docker compose stop perps perps-degen perps-main-500 perps-degen-500
+for a in main degen main-500 degen-500; do
+  docker compose run --rm cli perps paper close-all --account $a --reason "UD-46 BTC/ETH/SOL only"
+  docker compose run --rm cli perps paper reset --account $a --reason "UD-46 BTC/ETH/SOL only"
+done
+```
+
+Then merge the pull request and release the hold (`bash scripts/ops/hold.sh off`); the next
+auto-deploy (within 5 minutes) starts the four accounts on new runs ($10,000 and $500). Check
+with `docker compose run --rm cli perps paper status --account main` (and the others):
+markets BTC ETH SOL.
+
 ## 3. Create the Kraken API key (owner, on kraken.com)
 
 Kraken Pro → Settings → API → Create key. Grant **only**:

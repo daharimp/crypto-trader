@@ -38,6 +38,7 @@ ALL = (
     "perps-degen-500",
     "perps-spot-perps-500",
     "perps-main-rules",
+    "perps-main-hybrid",
     "perps-degen-rules",
     "meme-recorder",
     "moonbot",
@@ -46,6 +47,7 @@ ALL = (
     "follow",
     "review",
     "dashboard",
+    "approvals",
 )
 
 

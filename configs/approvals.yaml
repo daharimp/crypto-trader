@@ -1,0 +1,19 @@
+# One-tap trade approval (ADR-088), PAPER ONLY. Owner, 2026-12-17 19:58 UTC: the AI proposes
+# each trade with a quick rundown and the user decides "in the touch of a button" whether to
+# take it. An account listed here proposes every new entry instead of opening it; closes,
+# take-profits and stop moves never wait. The code still sizes every trade and gives it the
+# account's stop and ladder; a tap only takes or skips.
+#
+# wait_minutes: how long a proposal waits for a tap (never past the next bar's close).
+# auto_take_min_confidence: owner, 2026-12-17 20:00 UTC: "let ai take it if confidence level
+#   is at a certain level which user can adjust". An unanswered proposal opens when the AI's
+#   confidence (0-100) is at least this; else it is skipped. The approval page overrides it
+#   (data/approvals/settings/<account>.json); 101 means never.
+# max_drift_r: a proposal is dropped, even after Take, once the price is more than this many
+#   stop distances from the proposed entry (the setup is gone).
+# These decide whether a trade happens, not its size, stop or leverage.
+accounts:
+  main-hybrid:
+    wait_minutes: 20
+    auto_take_min_confidence: 70
+    max_drift_r: 0.5

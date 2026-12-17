@@ -47,6 +47,8 @@ ACCOUNTS = {
     # Same config file, with the AI step taken out at load (RULES_ONLY), so they never drift.
     "main-rules": ("jupiter.yaml", "perps-main-rules", "[main rules-only]"),
     "degen-rules": ("jupiter-degen.yaml", "perps-degen-rules", "[degen rules-only]"),
+    # ADR-088: main's config, every new entry waits for the owner's one-tap approval.
+    "main-hybrid": ("jupiter.yaml", "perps-main-hybrid", "[main hybrid]"),
 }
 RULES_ONLY = frozenset({"main-rules", "degen-rules"})
 # Reason: a retired account keeps its entry so its archived runs stay listable, but nothing
@@ -56,7 +58,7 @@ ACCOUNT_HELP = (
     "Paper account: main (the running one), degen (ADR-038), spot-perps (spot's trend "
     "rule long and short at 1x, ADR-044), top10 (retired, ADR-063: kept for its runs), or a "
     "$500 twin: main-500, degen-500, spot-perps-500 (ADR-075), or a rules-only copy: "
-    "main-rules, degen-rules (ADR-087)."
+    "main-rules, degen-rules (ADR-087), or main-hybrid (one-tap approval, ADR-088)."
 )
 # Reason: spot code is long-only by the safety rules, so spot's trend rule runs both ways in
 # this paper perps account (ADR-044); it must always run that rule, whatever --signal says.
@@ -82,6 +84,7 @@ PACING: dict[str, tuple[float, int]] = {
     # ADR-087: the rules-only copies ask last.
     "main-rules": (1.0, 270),
     "degen-rules": (1.0, 300),
+    "main-hybrid": (1.0, 330),  # ADR-088
 }
 
 
@@ -251,6 +254,61 @@ def _traded_coins(params: PerpsParams) -> list[str]:
         except Exception:  # noqa: BLE001 - an unloadable account just adds no coins
             continue
     return list(dict.fromkeys(coins))
+
+
+def _approval_for(account: str, alerter: Any, step: Any) -> tuple[Any, Any]:
+    """
+    One-tap approval for ``account`` (ADR-088): its gate, and a sender with Take/Skip buttons.
+
+    Off (``(None, None)``) unless ``configs/approvals.yaml`` lists the account. Telegram gets
+    Take/Skip buttons whenever the bot is set up; ntfy gets them when ``APPROVALS_BASE_URL``
+    (the approval page on the owner's tailnet) is set.
+    """
+    import os
+    from urllib.parse import urlencode
+
+    from trader.common.paths import configs_root
+    from trader.perps.approval_gate import Gate
+    from trader.perps.approvals import ApprovalStore, Proposal, load_settings
+    from trader.session.telegram import tap_data
+
+    try:
+        settings = load_settings(configs_root() / "approvals.yaml", account)
+    except ValueError as exc:
+        typer.echo(f"perps session not started: {exc}", err=True)
+        raise typer.Exit(EXIT_INVALID) from None
+    if settings is None:
+        return None, None
+    try:
+        gate = Gate(settings, ApprovalStore(data_root() / "approvals", account), step)
+    except ValueError as exc:
+        typer.echo(f"perps session not started: {exc}", err=True)
+        raise typer.Exit(EXIT_INVALID) from None
+    base = os.environ.get("APPROVALS_BASE_URL", "").strip().rstrip("/")
+
+    def send(p: Proposal, text: str) -> None:
+        def url(action: str) -> str:
+            q = {"account": account, "id": p.id, "token": p.token, "action": action}
+            return f"{base}/api/answer?{urlencode(q)}"
+
+        # Reason: ntfy buttons call the page on the tailnet; Telegram buttons come back through
+        # the bot (the approvals service reads them), so they need no address at all.
+        actions = (
+            [
+                ("http", "Take", url("take")),
+                ("http", "Skip", url("skip")),
+                ("view", "Details", f"{base}/"),
+            ]
+            if base
+            else None
+        )
+        buttons = [
+            ("Take", tap_data(account, p.id, "take")),
+            ("Skip", tap_data(account, p.id, "skip")),
+        ]
+        alerter.send(text, title=f"Approve {p.side} {p.market}?", actions=actions, buttons=buttons)
+
+    return gate, send
 
 
 def _params_or_exit(account: str = "main") -> PerpsParams:
@@ -443,6 +501,12 @@ def paper_run(
     except (SessionStateError, ValueError) as exc:
         typer.echo(f"perps session not started: {exc}", err=True)
         raise typer.Exit(EXIT_INVALID) from None
+    from trader.perps.session import TIMEFRAMES
+
+    session.approval, session.approval_notify = _approval_for(
+        account, alerter, TIMEFRAMES[timeframe]
+    )
+    session.once = once
     resumed = session.acct is not None
     typer.echo(f"perps paper session {'resumed' if resumed else 'starting'}; state: {state_path}")
     if once:
@@ -458,9 +522,18 @@ def paper_run(
     signal.signal(signal.SIGINT, _stop)
     alerter.send(f"session {'resumed' if resumed else 'started'} (simulated money); {ai_status}")
     refresh_intel = _intel_refresher(params)
-    failing = False
+    failing = tend_failing = False
     while not stop["flag"]:
         now = datetime.now(UTC)
+        try:
+            session.tend(now)  # ADR-088: taps and expiries between bars
+            tend_failing = False
+        except SessionStateError:
+            pass  # Reason: the cycle below reports an archived run and exits.
+        except Exception as exc:  # noqa: BLE001 - approval must never stop the session
+            if not tend_failing:  # Reason: alert once per outage, not every minute.
+                alerter.send(f"approval check failed: {type(exc).__name__}: {exc}")
+            tend_failing = True
         if session.due(now):
             try:
                 session.cycle(now)

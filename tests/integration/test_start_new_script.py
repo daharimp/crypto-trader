@@ -24,6 +24,7 @@ OLD = (
     "perps-degen-500",
     "perps-spot-perps-500",
     "perps-main-rules",
+    "perps-main-hybrid",
     "perps-degen-rules",
     "meme-recorder",
     "moonbot",
@@ -32,6 +33,7 @@ OLD = (
     "follow",
     "review",
     "dashboard",
+    "approvals",
 )
 # Reason: Moonbot's $500 twin (ADR-075) is a service the latest deploy adds; these tests treat
 # it as the one with no container yet.

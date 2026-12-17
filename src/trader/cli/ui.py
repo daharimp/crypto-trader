@@ -1,4 +1,7 @@
-"""``trader ui serve``: read-only phone dashboard (ADR-026)."""
+"""``trader ui serve``: read-only phone dashboard (ADR-026).
+
+``trader ui approvals``: the one-tap trade approval page (ADR-088, paper only).
+"""
 
 from __future__ import annotations
 
@@ -186,6 +189,50 @@ def serve_cmd(
         )
     httpd = serve(src, host, port)
     typer.echo(f"dashboard: http://{host}:{httpd.server_address[1]}/  (Ctrl-C to stop)")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+def _start_telegram(root: Any) -> None:
+    """Read Take/Skip presses from the Telegram bot in a thread, when it is set up (ADR-088)."""
+    import threading
+
+    from trader.session.telegram import CHAT_ENV, TelegramClient, poll_answers
+
+    client = TelegramClient.from_env()
+    if client is None:
+        typer.echo("telegram: off (no bot token in the environment)")
+        return
+    if client.chat_id is None:
+        typer.echo(f"telegram: send /start to the bot to get your chat id, then set {CHAT_ENV}")
+    threading.Thread(target=poll_answers, args=(client, root), daemon=True).start()
+    typer.echo("telegram: reading button presses")
+
+
+@app.command("approvals")
+def approvals_cmd(
+    host: str = typer.Option(
+        "127.0.0.1", "--host", help="Bind address; keep localhost unless behind a private network"
+    ),
+    port: int = typer.Option(8788, "--port"),
+) -> None:
+    """Serve the one-tap trade approval page (ADR-088, paper only).
+
+    It writes only taps and the auto-take threshold under data/approvals.
+    """
+    from trader.ui.approvals_server import serve as serve_approvals
+
+    in_container = os.environ.get("TRADER_IN_CONTAINER") == "1"
+    if host not in ("127.0.0.1", "localhost", "::1") and not in_container:
+        typer.echo(
+            "warning: serving beyond this machine; put it behind a VPN or SSH tunnel", err=True
+        )
+    root = data_root() / "approvals"
+    httpd = serve_approvals(root, host, port)
+    typer.echo(f"approvals: http://{host}:{httpd.server_address[1]}/  (Ctrl-C to stop)")
+    _start_telegram(root)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

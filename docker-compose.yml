@@ -70,6 +70,12 @@ services:
     <<: *trader
     command: ["perps", "paper", "run", "--account", "main-rules"]
 
+  # ADR-088: a copy of main whose new entries wait for the owner's tap on the approval page
+  # (or open on their own when the AI's confidence reaches the owner's threshold). Paper only.
+  perps-main-hybrid:
+    <<: *trader
+    command: ["perps", "paper", "run", "--account", "main-hybrid"]
+
   perps-degen-rules:
     <<: *trader
     command: ["perps", "paper", "run", "--account", "degen-rules", "--timeframe", "1h"]
@@ -136,6 +142,17 @@ services:
       start_period: 30s
     volumes:
       - ./data:/app/data:ro
+      - ./configs:/app/configs:ro
+
+  # One-tap trade approval page (ADR-088): the only writer of taps and the auto-take
+  # threshold, and it can write nothing else (it sees only data/approvals). Paper only.
+  approvals:
+    <<: *trader
+    command: ["ui", "approvals", "--host", "0.0.0.0", "--port", "8788"]
+    # Reason: published on the server's localhost only; Tailscale serves it under /approve.
+    ports: ["127.0.0.1:8788:8788"]
+    volumes:
+      - ./data/approvals:/app/data/approvals
       - ./configs:/app/configs:ro
 
   cli:

@@ -26,9 +26,9 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import ai_lessons, ai_ta
+from . import ai_lessons, ai_ta, entry_review
 from .backtest import Bar
 from .math import PerpSide, fee_usd, pnl_usd
 from .simulator import PaperPerpsAccount
@@ -101,7 +101,16 @@ class AiCall(BaseModel):
     action: Literal["hold", "take_profit", "tighten_stop", "close", "enter", "skip"]
     close_pct: Decimal | None = Field(default=None, ge=10, le=100)
     stop_price: Decimal | None = Field(default=None, gt=0)
+    # ADR-082: why an entry is skipped; ``trend`` is refused (the rule owns the direction).
+    skip_basis: entry_review.SkipBasis | None = None
     reason: str = Field(default="", max_length=400)
+
+    @field_validator("skip_basis", mode="before")
+    @classmethod
+    def _known_basis(cls, v: object) -> object:
+        # Reason: one odd word from a free model must not void the whole answer (its exits
+        # too); an unknown basis is treated as none and the reason check still applies.
+        return v if v in entry_review.BASES else None
 
 
 class AiAnswer(BaseModel):
@@ -113,7 +122,8 @@ class AiAnswer(BaseModel):
 # (system prompt, payload) -> (answer or None, model, requests made, why skipped)
 Ask = Callable[[str, dict[str, Any]], tuple[AiAnswer | None, str, int, str]]
 
-SYSTEM = """You manage the exits and re-entries of a PAPER crypto perpetuals account (no real
+SYSTEM = (
+    """You manage the exits and re-entries of a PAPER crypto perpetuals account (no real
 money). A fixed trend rule (50/200-bar averages, 10/30 while ranging) picks the direction;
 every trade has a stop-loss and a take-profit ladder (TP1/TP2/TP3 at the R multiples given;
 R is the distance from entry to the first stop). The owner wants gains secured and more
@@ -123,15 +133,15 @@ for no reason.
 For every coin in `questions` answer one call:
 - open positions: hold | take_profit (close_pct 10-100 of what is left) | tighten_stop
   (stop_price between the current stop and the price) | close
-- `entry` coins (the rule will open this side now): hold (let it open) | skip
+- `entry` coins (the rule will open this side now): hold (let it open) | skip (with
+  skip_basis; see ENTRY QUESTIONS below)
 - `reentry` coins (a winning trade ended today; the rule still points this way): enter |
   hold (wait for the next UTC day)
 You cannot open anything else, size a trade, widen a stop or change the ladder; such calls
 are ignored. Give a short concrete reason from the numbers (momentum, distance to the next
 TP, giveback from the best price, volatility).
-`ta_read`, when present, is the panel technical analyst's advisory read per coin (regime,
-bias, conviction, levels it trusts): weigh it like any other fact; it never allows a bigger
-position or a looser stop.
+`ta_read`, when present, is a technical analyst's advisory read per coin: weigh it like any
+other fact; it never allows a bigger position or a looser stop.
 If `your_track_record` is present, it grades your own past calls against what the price did
 next: lean toward the kinds of call that have been right and away from those that have not.
 Calls of one bar that one market move decided count once. Learn from it; do not repeat a
@@ -140,7 +150,11 @@ call pattern that keeps being graded wrong.
 banked part, let the ladder and the stop manage the rest unless the trade has clearly
 turned; many small banks shrink the runner that the trend pays on.
 A position with `may_act: false` is shown so you see the whole account; answer hold for it:
-its stop and ladder manage it, and any other call on it is ignored."""
+its stop and ladder manage it, and any other call on it is ignored.
+
+"""
+    + entry_review.PROMPT
+)
 
 
 @dataclass
@@ -329,6 +343,7 @@ def apply(
             action=c.action,
             close_pct=None if c.close_pct is None else str(c.close_pct),
             stop_price=None if c.stop_price is None else str(c.stop_price),
+            skip_basis=c.skip_basis,
             applied=done,
             refused=why,
             mode=mode,
@@ -354,6 +369,10 @@ def _refuse(
     }[q.kind]
     if c.action not in allowed:
         return f"{c.action} is not allowed for a {q.kind} question"
+    if c.action == "skip":
+        why = entry_review.skip_refusal(q.side.value, c.skip_basis, c.reason)
+        if why is not None:
+            return why
     if not q.may_act and c.action != "hold":
         return "position is below act_from_r: its stop and ladder manage it (ADR-076)"
     p = acct.positions.get(c.market)
@@ -450,17 +469,11 @@ def step(
     used = meta.get("ai_calls") or {}
     calls = int(used.get("calls", 0)) if used.get("day") == day else 0
     budget = cfg.daily_call_budget.get(account, 0)
-    # Reason: the analyst never eats the decider's last fifth of the day's budget (ADR-083).
-    room = calls < budget * ai_ta.BUDGET_SHARE
+    room = calls < budget * ai_ta.BUDGET_SHARE  # Reason: last fifth stays the decider's
+
     run_ta = ta is not None and ta_cfg.mode != "off" and room and (bool(qs) or ta_cfg.every_bar)
-    if not qs and not run_ta:
-        return set()
-    if calls >= budget:
-        acct._log(now, "AI_DECISION_SKIPPED", reason=f"daily budget of {budget} used")
-        return set()
     ta_read = None
-    if run_ta:
-        assert ta is not None
+    if run_ta and ta is not None:
         ta_read, n_ta = ai_ta.step(acct, ta, ta_cfg.mode, meta, bars, follow, timeframe, now)
         calls += n_ta
         meta["ai_calls"] = {"day": day, "calls": calls}

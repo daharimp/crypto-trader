@@ -1,0 +1,2 @@
+### Fixed
+- Wallet watch fell ~25 minutes behind on its first night (3,171 reads queued): it now reads only trade-like transactions, mutes bot-like wallets (over 60 trades an hour, kept off the follow list), drops reads older than 20 s, and records each trade's lag; the follow lane skips buys seen more than 30 s late (ADR-085).

@@ -7,7 +7,7 @@ rpc_ws: wss://api.mainnet-beta.solana.com
 # Reason: one logsSubscribe per wallet; the public endpoint is shared, so stay modest.
 max_wallets: 100
 # getTransaction reads a second (public RPC allows about 4 a second per method).
-tx_reads_per_s: 2
+tx_reads_per_s: 3
 # DexScreener prices of coins a followed wallet bought within the last hour, every 20 s.
 price_every_s: 20
 price_for_min: 60
@@ -20,3 +20,8 @@ reconnect_max_s: 120
 # Wallets you want followed whatever their record (KOLs, players you trust). Public
 # addresses only; they come first and count toward max_wallets.
 extra_wallets: []
+# Lag guards (2026-12-17: the first night queued 3,171 reads, about 25 minutes behind).
+# A read waiting longer than this (seconds) is dropped: a late copy trade is worse than none.
+max_queue_s: 20
+# A wallet with more trades than this in an hour is a bot and is muted (and left off the list).
+max_swaps_per_hour: 60

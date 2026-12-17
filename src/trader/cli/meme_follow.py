@@ -27,6 +27,7 @@ follow_app = typer.Typer(help="Wallet-follow lane: copy proven meme wallets, PAP
 WATCH_DIR = ("meme", "watch")
 FOLLOW_LIST = ("state", "meme-follow-wallets.json")
 BANNED = ("state", "meme-follow-banned.json")
+MUTED = ("state", "meme-watch-muted.json")
 EXPORT_EVERY_S = 300.0
 
 
@@ -69,9 +70,9 @@ def export_follow_list(bot: Any, root: Path, last: dict[str, float]) -> None:
     except (OSError, ValueError, KeyError, TypeError):
         return  # Reason: no lane settings, no list; Moonbot itself must keep running
     today = datetime.now(UTC).date().isoformat()
-    wallets = follow_candidates(
-        bot.wallets, bot.scams, f, today, read_banned(root.joinpath(*BANNED))
-    )
+    # Reason: wallets the lane dropped (losing follows) and the watch muted (bots) stay off.
+    skip = read_banned(root.joinpath(*BANNED)) | read_banned(root.joinpath(*MUTED))
+    wallets = follow_candidates(bot.wallets, bot.scams, f, today, skip)
     _write_json(
         root.joinpath(*FOLLOW_LIST),
         {"updated_utc": datetime.now(UTC).isoformat(), "wallets": wallets},

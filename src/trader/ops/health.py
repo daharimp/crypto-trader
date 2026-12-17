@@ -24,6 +24,8 @@ EXPECTED_SERVICES = (
     "perps-main-500",
     "perps-degen-500",
     "perps-spot-perps-500",
+    "perps-main-rules",
+    "perps-degen-rules",
     "meme-recorder",
     "moonbot",
     "moonbot-500",

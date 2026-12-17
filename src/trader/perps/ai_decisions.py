@@ -11,6 +11,9 @@ open positions and the coins about to open, and may answer for each:
   points that way; without it such a coin waits for the next UTC day, as before),
 * ``hold``.
 
+With ``ai_authority: full`` (ADR-086) it may also cut at any R and ``open`` on a confirmed
+setup; see ``ai_authority``.
+
 Deterministic code has the last word (CLAUDE.md): every answer is checked here and only
 actions that lower or keep risk are applied. The model can never open a position the rule
 does not want, choose a size, widen or remove a stop, or touch the take-profit ladder. Any
@@ -28,7 +31,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import ai_lessons, ai_ta, entry_review
+from . import ai_authority, ai_lessons, ai_ta, entry_review
 from .backtest import Bar
 from .math import PerpSide, fee_usd, pnl_usd
 from .simulator import PaperPerpsAccount
@@ -98,7 +101,9 @@ class AiCall(BaseModel):
     """The model's answer for one coin."""
 
     market: str
-    action: Literal["hold", "take_profit", "tighten_stop", "close", "enter", "skip"]
+    action: Literal["hold", "take_profit", "tighten_stop", "close", "enter", "skip", "open"]
+    # ADR-086: the side for ``open`` (full authority only).
+    side: Literal["long", "short"] | None = None
     close_pct: Decimal | None = Field(default=None, ge=10, le=100)
     stop_price: Decimal | None = Field(default=None, gt=0)
     # ADR-082: why an entry is skipped; ``trend`` is refused (the rule owns the direction).
@@ -137,9 +142,10 @@ For every coin in `questions` answer one call:
   skip_basis; see ENTRY QUESTIONS below)
 - `reentry` coins (a winning trade ended today; the rule still points this way): enter |
   hold (wait for the next UTC day)
-You cannot open anything else, size a trade, widen a stop or change the ladder; such calls
-are ignored. Give a short concrete reason from the numbers (momentum, distance to the next
-TP, giveback from the best price, volatility).
+Unless `your_authority` in the facts says otherwise, you cannot open anything else, size a
+trade, widen a stop or change the ladder; such calls are ignored. Give a short concrete
+reason from the numbers (momentum, distance to the next TP, giveback from the best price,
+volatility).
 `ta_read`, when present, is a technical analyst's advisory read per coin: weigh it like any
 other fact; it never allows a bigger position or a looser stop.
 If `your_track_record` is present, it grades your own past calls against what the price did
@@ -162,7 +168,7 @@ class Question:
     """What one coin is asked about."""
 
     market: str
-    kind: Literal["position", "entry", "reentry"]
+    kind: Literal["position", "entry", "reentry", "flat"]
     side: PerpSide
     # ADR-076: False for a position below ``act_from_r``: context only, hold is the only call.
     may_act: bool = True
@@ -200,6 +206,7 @@ def questions(
     ask_from_r: Decimal,
     clock: datetime,
     act_from_r: Decimal | None = None,
+    full: bool = False,
 ) -> list[Question]:
     """
     The coins worth a question this bar; empty when nothing needs the model.
@@ -207,6 +214,8 @@ def questions(
     A position is asked about once it is ``ask_from_r`` R in profit. When anything is
     asked, every open position is included so the model sees the whole account; with
     ``act_from_r`` set, one below that many R comes with ``may_act`` False (ADR-076).
+    With ``full`` (ADR-086) every bar is asked, every position may be acted on, and each
+    coin with no position and no entry due comes as a ``flat`` question.
     """
     entries: list[Question] = []
     trigger = False
@@ -223,16 +232,34 @@ def questions(
         r = r_now(acct, m, fills[m])
         if r is not None and r >= ask_from_r:
             trigger = True
-    if not trigger and not entries:
+    if not trigger and not entries and not full:
         return []
     held_q = []
     for m, p in acct.positions.items():
         r = r_now(acct, m, fills[m])
         # Reason: Dec 14-15 calls on positions near break-even (asked only because another
         # coin triggered) tightened stops into noise and cut trades the rules kept (ADR-076).
-        may_act = act_from_r is None or r is None or r >= act_from_r
+        # Full authority (ADR-086) lifts that limit; the shadow account measures the cost.
+        may_act = full or act_from_r is None or r is None or r >= act_from_r
         held_q.append(Question(m, "position", p.side, may_act))
-    return [*held_q, *entries]
+    flat_q = []
+    if full:
+        asked = {q.market for q in entries}
+        for m, side in targets.items():
+            if m in acct.positions or m in asked or m not in fills:
+                continue
+            flat_q.append(Question(m, "flat", side if side is not None else PerpSide.LONG))
+    return [*held_q, *entries, *flat_q]
+
+
+def _at(e: dict[str, Any]) -> datetime | None:
+    raw = e.get("at_utc")
+    if isinstance(raw, datetime):
+        return raw
+    try:
+        return datetime.fromisoformat(str(raw))
+    except ValueError:
+        return None
 
 
 def _num(x: Decimal) -> float:
@@ -289,7 +316,11 @@ def payload(
                 open_pnl_usd=_num(pnl_usd(p.side, p.size_usd, p.entry_price, px)),
             )
         out.append(item)
+    extra: dict[str, Any] = {}
+    if acct.params.ai_authority == "full":
+        extra["your_authority"] = ai_authority.PROMPT
     return {
+        **extra,
         "ladder_r": [_num(r) for r, _ in ladder],
         "equity_usd": _num(acct.equity(fills)),
         "questions": out,
@@ -305,9 +336,16 @@ def apply(
     clock: datetime,
     mode: str,
     model: str,
+    steer: dict[str, PerpSide] | None = None,
+    setups: dict[str, dict[str, str]] | None = None,
+    exited: set[str] | None = None,
 ) -> set[str]:
     """
     Check every call, apply the allowed ones (``act``), journal each; return skipped entries.
+
+    ``open`` (ADR-086) records the side it wants in ``steer``; the session points the coin's
+    target there before the rule moves any position. It needs that side "ok" in ``setups``
+    and the coin not in ``exited`` (closed this bar).
 
     Args:
         acct (PaperPerpsAccount): The account.
@@ -327,7 +365,9 @@ def apply(
     seen: set[str] = set()
     for c in answer.calls:
         q = asked.get(c.market)
-        why = _refuse(acct, c, q, fills) if c.market not in seen else "repeated coin"
+        why = (
+            _refuse(acct, c, q, fills, setups, exited) if c.market not in seen else "repeated coin"
+        )
         seen.add(c.market)
         held = acct.positions.get(c.market)
         # Reason: R is read before the call can close the position; the grade needs it.
@@ -335,7 +375,7 @@ def apply(
         done = why is None and mode == "act" and c.action != "hold"
         if done:
             assert q is not None
-            _do(acct, c, q, fills, now, clock, skipped)
+            _do(acct, c, q, fills, now, clock, skipped, steer)
         acct._log(
             now,
             "AI_DECISION",
@@ -350,6 +390,7 @@ def apply(
             model=model,
             reason=c.reason,
             side=None if q is None else q.side.value,
+            open_side=c.side,
             price=None if c.market not in fills else str(fills[c.market]),
             r_unit=None if unit is None else str(unit),
         )
@@ -357,7 +398,12 @@ def apply(
 
 
 def _refuse(
-    acct: PaperPerpsAccount, c: AiCall, q: Question | None, fills: dict[str, Decimal]
+    acct: PaperPerpsAccount,
+    c: AiCall,
+    q: Question | None,
+    fills: dict[str, Decimal],
+    setups: dict[str, dict[str, str]] | None = None,
+    exited: set[str] | None = None,
 ) -> str | None:
     """Why a call may not be applied, or None when it is allowed."""
     if q is None:
@@ -366,7 +412,10 @@ def _refuse(
         "position": {"hold", "take_profit", "tighten_stop", "close"},
         "entry": {"hold", "skip"},
         "reentry": {"hold", "enter"},
+        "flat": {"hold"},
     }[q.kind]
+    if acct.params.ai_authority == "full":
+        allowed = allowed | {"entry": {"open"}, "flat": {"open"}}.get(q.kind, set())
     if c.action not in allowed:
         return f"{c.action} is not allowed for a {q.kind} question"
     if c.action == "skip":
@@ -375,6 +424,12 @@ def _refuse(
             return why
     if not q.may_act and c.action != "hold":
         return "position is below act_from_r: its stop and ladder manage it (ADR-076)"
+    if c.action == "open":
+        why = ai_authority.refusal(
+            acct, c.side, q.kind, q.side.value, c.market, fills, setups or {}, exited or set()
+        )
+        if why is not None:
+            return why
     p = acct.positions.get(c.market)
     if q.kind == "position" and p is None:
         return "position already closed"
@@ -405,9 +460,16 @@ def _do(
     now: datetime,
     clock: datetime,
     skipped: set[str],
+    steer: dict[str, PerpSide] | None = None,
 ) -> None:
     """Apply one allowed call."""
     m = c.market
+    if c.action == "open":
+        assert c.side is not None
+        want = ai_authority.do(acct, c.side, m)
+        if steer is not None:
+            steer[m] = want
+        return
     if c.action == "skip":
         skipped.add(m)
     elif c.action == "enter":
@@ -463,7 +525,8 @@ def step(
     follow = cfg.bars_to_follow(timeframe)
     ai_lessons.grade_due(acct, meta, bars, follow, now)
     ai_ta.safe_grade_due(acct, meta, bars, follow, now)  # ADR-083; no request
-    qs = questions(acct, targets, fills, cfg.ask_from_r, clock, cfg.act_from_r)
+    full = mode == "act" and acct.params.ai_authority == "full"
+    qs = questions(acct, targets, fills, cfg.ask_from_r, clock, cfg.act_from_r, full)
     ta_cfg = cfg.panel.ta_analyst
     day = clock.date().isoformat()
     used = meta.get("ai_calls") or {}
@@ -483,6 +546,19 @@ def step(
         acct._log(now, "AI_DECISION_SKIPPED", reason=f"daily budget of {budget} used")
         return set()
     body = payload(acct, qs, fills, bars, trend_closes, cfg.candles, timeframe, now)
+    setups: dict[str, dict[str, str]] = {}
+    exited: set[str] = set()
+    if full:
+        # ADR-086: what a reposition needs (volume, RSI, momentum) and no quick flips.
+        setups = {m: ai_authority.setup_check(bars[m]) for m in fills if bars.get(m)}
+        bar_open = min((b[-1].open_time_utc for b in bars.values() if b), default=clock)
+        exited = {
+            e["market"]
+            for e in acct.events
+            if e.get("event") == "CLOSED" and (t := _at(e)) is not None and t >= bar_open
+        }
+        for item in body["questions"]:
+            item["setup_check"] = setups.get(item["market"])
     if ta_read is not None:
         body["ta_read"] = ta_read
     if (record := ai_lessons.track_record(meta, follow, timeframe)) is not None:
@@ -496,7 +572,12 @@ def step(
         acct._log(now, "AI_DECISION_SKIPPED", reason=why or "no answer", model=model)
         return set()
     first = len(acct.events)
-    skipped = apply(acct, answer, qs, fills, now, clock, mode, model)
+    steer: dict[str, PerpSide] = {}
+    skipped = apply(acct, answer, qs, fills, now, clock, mode, model, steer, setups, exited)
+    if steer:
+        saved = meta.setdefault("ai_steer", {})
+        for m, side in steer.items():
+            saved[m] = {"side": side.value, "opened": False}
     for e in acct.events[first:]:
         if e["event"] == "AI_DECISION" and bars.get(e["market"]):
             ai_lessons.remember(meta, e, bars[e["market"]][-1].open_time_utc)

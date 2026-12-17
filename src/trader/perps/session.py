@@ -28,6 +28,9 @@ from .account_state import dump_account as _dump_account
 from .account_state import iso as _iso
 from .account_state import load_account as _load_account
 from .account_state import settings_change, settings_record
+from .ai_authority import after_orders as steer_after_orders
+from .ai_authority import apply_steer
+from .ai_authority import guard as authority_guard
 from .ai_decisions import AiTradeDecisions, Ask
 from .ai_decisions import step as ai_step
 from .ai_ta import TaAnalyst
@@ -362,6 +365,8 @@ class PerpsSession:
             if new and (change := settings_change(self.meta, self.params)) is not None:
                 self.acct._log(now, "SETTINGS_CHANGED", **change)
         acct = self.acct
+        # ADR-086: full AI authority is pulled back when it trails its rules-only copy.
+        authority_guard(acct, self.meta, self.account, self.state_path.parent, now)
         equity_points: list[dict[str, Any]] = []
         for t in new:
             closes_at = t + step
@@ -420,6 +425,9 @@ class PerpsSession:
                         targets, fills, done_bars, views, self.timeframe, at, closes_at,
                         self.meta, self.ai_ta,
                     )  # fmt: skip
+                # ADR-086: a side the AI chose (flip/open) holds until its trade ends.
+                steered = apply_steer(acct, self.meta, targets, at)
+                skipped -= steered
                 # Reason: every market's signal is read before any position moves, so
                 # the score of one can count how many of the others agree (ADR-054).
                 acct.confidence = {}
@@ -437,6 +445,8 @@ class PerpsSession:
                             acct.close(m, fills, at, reason="SIGNAL_CHANGED", clock=closes_at)
                         continue
                     acct.apply_signal(m, side, fills, at, closes_at)
+                if steered:
+                    steer_after_orders(acct, self.meta, at)
                 acct.check_day_loss(fills, at)
                 equity = acct.equity(fills)
                 peak = max(Decimal(self.meta["peak_equity_usd"]), equity)

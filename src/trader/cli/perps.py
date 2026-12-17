@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import signal
 import time
@@ -40,14 +41,20 @@ ACCOUNTS = {
     "main-500": ("main-500.yaml", "perps-main-500", "[main $500]"),
     "degen-500": ("degen-500.yaml", "perps-degen-500", "[degen $500]"),
     "spot-perps-500": ("spot-perps-500.yaml", "perps-spot-perps-500", "[spot perps $500]"),
+    # ADR-086: rules-only copies that full AI authority on main and degen is graded against.
+    # Same config file, with the AI step taken out at load (RULES_ONLY), so they never drift.
+    "main-rules": ("jupiter.yaml", "perps-main-rules", "[main rules-only]"),
+    "degen-rules": ("jupiter-degen.yaml", "perps-degen-rules", "[degen rules-only]"),
 }
+RULES_ONLY = frozenset({"main-rules", "degen-rules"})
 # Reason: a retired account keeps its entry so its archived runs stay listable, but nothing
 # runs it any more, so the watchdog must not report its missing state (ADR-063).
 RETIRED = frozenset({"top10"})
 ACCOUNT_HELP = (
     "Paper account: main (the running one), degen (ADR-038), spot-perps (spot's trend "
     "rule long and short at 1x, ADR-044), top10 (retired, ADR-063: kept for its runs), or a "
-    "$500 twin: main-500, degen-500, spot-perps-500 (ADR-075)."
+    "$500 twin: main-500, degen-500, spot-perps-500 (ADR-075), or a rules-only copy: "
+    "main-rules, degen-rules (ADR-086)."
 )
 # Reason: spot code is long-only by the safety rules, so spot's trend rule runs both ways in
 # this paper perps account (ADR-044); it must always run that rule, whatever --signal says.
@@ -70,6 +77,9 @@ PACING: dict[str, tuple[float, int]] = {
     "main-500": (1.0, 180),
     "spot-perps-500": (1.0, 210),
     "degen-500": (1.0, 240),
+    # ADR-086: the rules-only copies ask last.
+    "main-rules": (1.0, 270),
+    "degen-rules": (1.0, 300),
 }
 
 
@@ -183,6 +193,8 @@ def _ai_for(
         analyst = make_analyst(raw, ta_cfg, intel_numbers(root), root / "state")
         panel += f" + TA analyst ({ta_cfg.mode})"
     status = f"AI decisions {params.ai_decisions} ({panel}), up to {budget} requests a day"
+    if params.ai_authority == "full":
+        status += ", full authority (ADR-086)"
     return ask, cfg, status, analyst
 
 
@@ -202,7 +214,11 @@ def _traded_coins(params: PerpsParams) -> list[str]:
 def _params_or_exit(account: str = "main") -> PerpsParams:
     """Load an account's perps parameters or exit 3 (unresolved) / 2 (invalid)."""
     try:
-        return load_perps_params(file_name=ACCOUNTS[_account_or_exit(account)][0])
+        params = load_perps_params(file_name=ACCOUNTS[_account_or_exit(account)][0])
+        if account in RULES_ONLY:
+            # Reason: the copy must run the same rules with no AI step at all (ADR-086).
+            params = dataclasses.replace(params, ai_decisions=None, ai_authority=None)
+        return params
     except PerpsConfigUnresolvedError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(EXIT_BLOCKED) from None
@@ -238,6 +254,7 @@ def validate(account: str = typer.Option("main", "--account", help=ACCOUNT_HELP)
         f"daily loss limit {params.daily_loss_limit_pct}%, take-profit ladder {ladder}, "
         f"cooldown after a losing trade {f'{rest} hours' if rest else 'off'}, "
         f"AI decisions {params.ai_decisions or 'off'}"
+        + (", AI authority full (ADR-086)" if params.ai_authority == "full" else "")
     )
 
 

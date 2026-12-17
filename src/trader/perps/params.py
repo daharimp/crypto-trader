@@ -76,6 +76,10 @@ class PerpsConfigFile(BaseModel):
     # ADR-059 (UD-36): the AI step that may bank profit, tighten a stop, exit, skip an entry
     # or allow a re-entry after a win; "shadow" journals its calls only. Absent means off.
     ai_decisions: Literal["shadow", "act"] | None = None
+    # ADR-086: with ai_decisions act, "full" also lets the AI cut a trade at any R, flip it
+    # or open one either way; every such trade still gets the account's stop, size and
+    # ladder. Absent means the ADR-059/076 limits.
+    ai_authority: Literal["full"] | None = None
     # ADR-077: flip small when a coin breaks out against the trend: the close beyond the
     # extreme of this many trend-timeframe closes (4h). The flip posts the account's smallest
     # size, so it needs min_collateral_per_position_pct. Absent means off.
@@ -157,6 +161,8 @@ class PerpsParams:
     min_collateral_per_position_pct: Decimal | None = None
     # Optional (ADR-059): "shadow" or "act" turns the AI step on; None means rules only.
     ai_decisions: str | None = None
+    # Optional (ADR-086): "full" widens the AI step (cut at any R, flip, open); None = off.
+    ai_authority: str | None = None
     # Optional (ADR-075): coins per contract for markets that trade in whole contracts.
     contract_sizes: dict[str, Decimal] | None = None
     # Optional (ADR-077): breakout length, in 4h closes, that flips a coin small against its
@@ -312,6 +318,7 @@ def resolve(cfg: PerpsConfigFile) -> PerpsParams:
         max_open_positions=int(values.pop("max_open_positions")),
         take_profits=ladder,
         ai_decisions=cfg.ai_decisions,
+        ai_authority=cfg.ai_authority,
         reversal_breakout_bars=cfg.reversal_breakout_bars,
         contract_sizes={m.market: m.contract_size for m in cfg.markets if m.contract_size} or None,
         **values,
@@ -436,6 +443,7 @@ def settings_summary(p: PerpsParams) -> dict[str, Any]:
         "cooldown_after_loss_hours": None if cooldown is None else str(cooldown),
         "min_collateral_pct": None if low is None else str(low),
         "ai_decisions": p.ai_decisions,
+        "ai_authority": p.ai_authority,
         "reversal_breakout_bars": p.reversal_breakout_bars,
         "breakeven_at_r": None if p.breakeven_at_r is None else str(p.breakeven_at_r),
         "take_profit_1_chart_max_r": None

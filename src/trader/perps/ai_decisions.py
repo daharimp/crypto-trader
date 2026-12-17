@@ -389,7 +389,8 @@ def apply(
             mode=mode,
             model=model,
             reason=c.reason,
-            side=None if q is None else q.side.value,
+            # Reason: an open is graded on the side the AI chose, not the question's (ADR-086).
+            side=c.side if c.action == "open" and c.side else (None if q is None else q.side.value),
             open_side=c.side,
             price=None if c.market not in fills else str(fills[c.market]),
             r_unit=None if unit is None else str(unit),

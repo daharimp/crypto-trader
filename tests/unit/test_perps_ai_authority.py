@@ -86,6 +86,7 @@ def test_open_on_a_flat_coin_needs_a_side_a_confirmed_setup_and_full_authority()
     assert a.events[-1]["refused"] == "setup not confirmed: RSI 62 outside 25-50"
     ai.apply(a, _answer(call), qs, M, T0, T0, "act", "m", steer, OK)
     assert steer == {"ETH": PerpSide.SHORT}
+    assert a.events[-1]["side"] == "short"  # graded on the side the AI chose
 
     limited = _acct(full=False)
     q = [ai.Question("ETH", "flat", PerpSide.LONG)]
@@ -151,6 +152,7 @@ def test_a_refused_open_drops_the_steer() -> None:
     meta: dict[str, Any] = {"ai_steer": {"ETH": {"side": "short", "opened": False}}}
     auth.after_orders(a, meta, T0)
     assert "ai_steer" not in meta and a.events[-1]["why"] == "open refused"
+    assert "ETH" in a.stopped_today
 
 
 def test_steer_is_ignored_without_full_authority() -> None:

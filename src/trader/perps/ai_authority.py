@@ -189,6 +189,9 @@ def after_orders(acct: PaperPerpsAccount, meta: dict[str, Any], at: datetime) ->
         elif not state[m].get("opened"):
             acct._log(at, "AI_STEER_ENDED", market=m, side=side.value, why="open refused")
             state.pop(m)
+            # Reason: do() lifted the day's wait for this open; it did not happen, so the
+            # rule waits for the next UTC day as it would have.
+            acct.stopped_today.add(m)
     if not state:
         meta.pop("ai_steer", None)
 

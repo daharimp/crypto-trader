@@ -63,7 +63,9 @@ class MacroView(BaseModel):
 CHALLENGER = """You are the CHALLENGER on a paper crypto trading panel (no real money). Another
 model proposed the calls in `proposal`. For every call that is not `hold`, make the strongest
 honest case AGAINST it from the facts (trend, R, distance to the next take-profit, recent
-bars, volatility): what does it give up, what is it reacting to that may be noise? Rate each
+bars, volatility): what does it give up, what is it reacting to that may be noise? A skip of
+an entry that argues with the trend rule's direction (longer trend, 200-bar average, macro
+regime) gives up a trade the rule takes on purpose: rate that objection 3. Rate each
 objection 0 (none) to 3 (decisive). Do not invent facts; if a call is sound, say so with 0."""
 
 MACRO = """You are the MACRO ANALYST on a paper crypto trading panel (no real money). From the
@@ -81,10 +83,12 @@ ORCHESTRATOR = (
 give the FINAL calls. You have the decider's `proposal`, the challenger's `objections`, and the
 `macro` view. Keep a proposed call when its reasoning survives the objections and fits the
 macro backdrop; change it (usually to hold) when a real objection (2-3) stands. Macro
-risk_off argues for banking profit on longs and against new longs; risk_on the reverse.
-`intel`, when present, is advisory market context (volume, funding, open interest, depth,
-regime, bounce risk, upcoming events): it may support banking profit, tightening a stop or
-skipping an entry, never a bigger position or a looser stop. The same rules bind you as the
+risk_off argues for banking profit on longs; risk_on the same for shorts. Neither the macro
+regime nor the longer trend is a reason to skip an entry: the trend rule owns the direction
+(ADR-079), so turn such a skip into hold. `intel`, when present, is advisory market context
+(volume, funding, open interest, depth, regime, bounce risk, upcoming events): it may support
+banking profit, tightening a stop or skipping an entry for its location, an imminent event
+or thin liquidity, never a bigger position or a looser stop. The same rules bind you as the
 decider:
 
 """

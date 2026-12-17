@@ -28,7 +28,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import ai_lessons
+from . import ai_lessons, entry_review
 from .backtest import Bar
 from .math import PerpSide, fee_usd, pnl_usd
 from .simulator import PaperPerpsAccount
@@ -99,6 +99,8 @@ class AiCall(BaseModel):
     action: Literal["hold", "take_profit", "tighten_stop", "close", "enter", "skip"]
     close_pct: Decimal | None = Field(default=None, ge=10, le=100)
     stop_price: Decimal | None = Field(default=None, gt=0)
+    # ADR-079: why an entry is skipped; ``trend`` is refused (the rule owns the direction).
+    skip_basis: entry_review.SkipBasis | None = None
     reason: str = Field(default="", max_length=400)
 
 
@@ -111,7 +113,8 @@ class AiAnswer(BaseModel):
 # (system prompt, payload) -> (answer or None, model, requests made, why skipped)
 Ask = Callable[[str, dict[str, Any]], tuple[AiAnswer | None, str, int, str]]
 
-SYSTEM = """You manage the exits and re-entries of a PAPER crypto perpetuals account (no real
+SYSTEM = (
+    """You manage the exits and re-entries of a PAPER crypto perpetuals account (no real
 money). A fixed trend rule (50/200-bar averages, 10/30 while ranging) picks the direction;
 every trade has a stop-loss and a take-profit ladder (TP1/TP2/TP3 at the R multiples given;
 R is the distance from entry to the first stop). The owner wants gains secured and more
@@ -121,7 +124,8 @@ for no reason.
 For every coin in `questions` answer one call:
 - open positions: hold | take_profit (close_pct 10-100 of what is left) | tighten_stop
   (stop_price between the current stop and the price) | close
-- `entry` coins (the rule will open this side now): hold (let it open) | skip
+- `entry` coins (the rule will open this side now): hold (let it open) | skip (with
+  skip_basis; see ENTRY QUESTIONS below)
 - `reentry` coins (a winning trade ended today; the rule still points this way): enter |
   hold (wait for the next UTC day)
 You cannot open anything else, size a trade, widen a stop or change the ladder; such calls
@@ -135,7 +139,11 @@ call pattern that keeps being graded wrong.
 banked part, let the ladder and the stop manage the rest unless the trade has clearly
 turned; many small banks shrink the runner that the trend pays on.
 A position with `may_act: false` is shown so you see the whole account; answer hold for it:
-its stop and ladder manage it, and any other call on it is ignored."""
+its stop and ladder manage it, and any other call on it is ignored.
+
+"""
+    + entry_review.PROMPT
+)
 
 
 @dataclass
@@ -324,6 +332,7 @@ def apply(
             action=c.action,
             close_pct=None if c.close_pct is None else str(c.close_pct),
             stop_price=None if c.stop_price is None else str(c.stop_price),
+            skip_basis=c.skip_basis,
             applied=done,
             refused=why,
             mode=mode,
@@ -349,6 +358,10 @@ def _refuse(
     }[q.kind]
     if c.action not in allowed:
         return f"{c.action} is not allowed for a {q.kind} question"
+    if c.action == "skip":
+        why = entry_review.skip_refusal(q.side.value, c.skip_basis, c.reason)
+        if why is not None:
+            return why
     if not q.may_act and c.action != "hold":
         return "position is below act_from_r: its stop and ladder manage it (ADR-076)"
     p = acct.positions.get(c.market)

@@ -6,6 +6,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -120,8 +121,17 @@ def test_spot_unreadable_state(tmp_path: Path) -> None:
     assert check_spot(tmp_path, NOW)[0][0].key == "spot:x:state"
 
 
-def _perps_state(path: Path, *, equity: str, peak: str, last: datetime, positions: bool) -> None:
-    pos = {"BTC": {"side": "short", "tps_hit": 1}} if positions else {}
+def _perps_state(
+    path: Path,
+    *,
+    equity: str,
+    peak: str,
+    last: datetime,
+    positions: bool,
+    pos: dict[str, Any] | None = None,
+) -> None:
+    if pos is None:
+        pos = {"BTC": {"side": "short", "tps_hit": 1, "stop_price": "48000"}} if positions else {}
     path.write_text(
         json.dumps(
             {
@@ -145,6 +155,27 @@ def test_perps_healthy_and_summary(tmp_path: Path) -> None:
     problems, summaries = check_perps({"degen": (state, "d.yaml")}, lambda _: Decimal("30"), NOW)
     assert problems == []
     assert summaries[0]["return_pct"] == 5.0 and summaries[0]["positions"][0]["tps_hit"] == 1
+    assert summaries[0]["positions"][0]["stop_price"] == "48000"
+
+
+def test_perps_position_saved_without_stop_is_critical(tmp_path: Path) -> None:
+    """A position the account saved with ``stop_price: null`` breaks the every-trade rule."""
+    state = tmp_path / "sp.json"
+    pos = {"ETH": {"side": "short", "stop_price": None}, "SOL": {"side": "short"}}
+    _perps_state(state, equity="1000", peak="1000", last=NOW, positions=True, pos=pos)
+    problems, summaries = check_perps({"sp": (state, "s.yaml")}, lambda _: Decimal("6"), NOW)
+    sev = {p.key: p.severity for p in problems}
+    # Reason: SOL comes from state written before stop_price was saved: a warning only.
+    assert sev == {"perps:sp:stop:ETH": "critical", "perps:sp:stop:SOL": "warn"}
+    assert summaries[0]["positions"][0]["stop_price"] is None
+
+
+def test_perps_ladder_stop_fields_count_as_a_stop(tmp_path: Path) -> None:
+    state = tmp_path / "m.json"
+    pos = {"BTC": {"side": "short", "initial_stop": "47317"}, "SOL": {"moved_stop": "55"}}
+    _perps_state(state, equity="1000", peak="1000", last=NOW, positions=True, pos=pos)
+    problems, _ = check_perps({"m": (state, "m.yaml")}, lambda _: Decimal("30"), NOW)
+    assert problems == []
 
 
 def test_perps_no_stop_with_positions_is_critical(tmp_path: Path) -> None:

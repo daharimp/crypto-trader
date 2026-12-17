@@ -187,6 +187,51 @@ def check_spot(root: Path, now: datetime) -> tuple[list[Problem], list[dict[str,
     return problems, summaries
 
 
+def _saved_stop(p: dict[str, Any]) -> str | None:
+    """The stop a saved position is checked against, or None when the state names none."""
+    stop = p.get("stop_price") or p.get("moved_stop") or p.get("initial_stop")
+    return None if stop is None else str(stop)
+
+
+def _position_stop_problems(name: str, positions: dict[str, Any]) -> list[Problem]:
+    """
+    One problem per open position that the saved state shows without a stop.
+
+    Args:
+        name (str): Account name.
+        positions (dict[str, Any]): The state's ``account.positions``.
+
+    Returns:
+        list[Problem]: Critical when the state says the position has no stop at all;
+        a warning when the state predates the saved ``stop_price`` and names none.
+    """
+    out: list[Problem] = []
+    for market, p in positions.items():
+        if not isinstance(p, dict) or _saved_stop(p) is not None:
+            continue
+        if "stop_price" in p:
+            # Reason: the account itself wrote "no stop" for this position (owner rule:
+            # every trade always has a stop-loss).
+            out.append(
+                Problem(
+                    f"perps:{name}:stop:{market}",
+                    "critical",
+                    f"perps {name}: {market} position has no stop",
+                )
+            )
+        else:
+            # Reason: state written before the stop was saved; the config stop still
+            # applies, so this clears at the account's next cycle.
+            out.append(
+                Problem(
+                    f"perps:{name}:stop:{market}",
+                    "warn",
+                    f"perps {name}: {market} stop not in saved state yet",
+                )
+            )
+    return out
+
+
 def check_perps(
     accounts: dict[str, tuple[Path, str]],
     stop_pct: Callable[[str], Any],
@@ -231,6 +276,7 @@ def check_perps(
             problems.append(
                 Problem(f"perps:{name}:stop", "critical", f"perps {name}: open positions, no stop")
             )
+        problems.extend(_position_stop_problems(name, positions))
         step = TIMEFRAMES.get(str(meta.get("timeframe")), timedelta(hours=4))
         last = _ts(meta.get("last_cycle_utc"))
         if last is None or now - last > step * 2 + timedelta(minutes=30):
@@ -248,7 +294,12 @@ def check_perps(
                 "drawdown_pct": round(dd, 2),
                 "max_drawdown_pct": float(meta.get("max_drawdown_pct", 0)),
                 "positions": [
-                    {"market": m, "side": p.get("side"), "tps_hit": p.get("tps_hit", 0)}
+                    {
+                        "market": m,
+                        "side": p.get("side"),
+                        "tps_hit": p.get("tps_hit", 0),
+                        "stop_price": _saved_stop(p),
+                    }
                     for m, p in positions.items()
                 ],
                 "stop_pct_of_collateral": None if stop is None else str(stop),

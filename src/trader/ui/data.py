@@ -354,9 +354,10 @@ def position_stops(state_path: Path) -> dict[str, dict[str, Any]]:
     """
     The stop each open paper perps position carries now, for display only (ADR-067).
 
-    The stop is the moved stop once a take-profit has moved it, else the initial stop. An
-    account whose stop is computed every candle (spot-perps, ADR-044) stores none, so its
-    positions get ``stop_price: None`` here, which is not a missing stop.
+    The stop is the live stop the account saved (``stop_price``), else the moved or initial
+    stop. State written before ``stop_price`` was saved has none for an account whose stop
+    is computed every candle (spot-perps, ADR-044), so its positions get ``stop_price:
+    None`` here until its next cycle, which is not a missing stop.
 
     Args:
         state_path (Path): ``state/<stem>.json`` of the account.
@@ -374,7 +375,7 @@ def position_stops(state_path: Path) -> dict[str, dict[str, Any]]:
     for market, p in positions.items() if isinstance(positions, dict) else []:
         if not isinstance(p, dict):
             continue
-        stop = p.get("moved_stop") or p.get("initial_stop")
+        stop = p.get("stop_price") or p.get("moved_stop") or p.get("initial_stop")
         out[str(market)] = {
             "stop_price": None if stop is None else str(stop),
             "tps_hit": p.get("tps_hit", 0),

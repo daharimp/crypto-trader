@@ -22,8 +22,19 @@ def iso(t: datetime) -> str:
     return t.astimezone(UTC).isoformat()
 
 
+def _live_stop(acct: PaperPerpsAccount, p: PerpPosition) -> str | None:
+    """The stop ``p`` is checked against on the next bar, as text (None when none is set)."""
+    stop = acct.stop_price(p)
+    return None if stop is None else str(stop)
+
+
 def dump_account(acct: PaperPerpsAccount) -> dict[str, Any]:
-    """The account as plain JSON-ready values."""
+    """
+    The account as plain JSON-ready values.
+
+    Each position also carries ``stop_price``, the live stop it is checked against. It is
+    written for readers only (health check, dashboard, intel report) and never read back.
+    """
     return {
         "cash_usd": str(acct.cash_usd),
         "day_start_equity_usd": str(acct.day_start_equity_usd),
@@ -49,6 +60,9 @@ def dump_account(acct: PaperPerpsAccount) -> dict[str, Any]:
                 "realized_usd": str(p.realized_usd),
                 "ai_banks": p.ai_banks,
                 "chart_tp1": None if p.chart_tp1 is None else str(p.chart_tp1),
+                # Reason: without a ladder ``initial_stop`` stays empty and the stop is worked
+                # out from the config each bar, so the saved state looked stopless (Dec 17).
+                "stop_price": _live_stop(acct, p),
             }
             for m, p in acct.positions.items()
         },

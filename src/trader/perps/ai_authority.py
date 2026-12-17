@@ -1,4 +1,4 @@
-"""Full AI authority on a paper perps account (ADR-086, owner 2026-12-17). Paper only.
+"""Full AI authority on a paper perps account (ADR-087, owner 2026-12-17). Paper only.
 
 With ``ai_authority: full`` (and ``ai_decisions: act``) the AI step may also ``close`` a
 position at any R when the trend turns, and ``open`` a coin either way, but only on a
@@ -27,7 +27,7 @@ from .backtest import Bar
 from .math import PerpSide
 from .simulator import PaperPerpsAccount
 
-PROMPT = """FULL (owner, ADR-086). You trade this account together with the trend rule.
+PROMPT = """FULL (owner, ADR-087). You trade this account together with the trend rule.
 Besides the calls above you may:
 - close any open position at any R, winning or losing, when the trend has turned against it;
 - on an `entry` coin, open the other side instead (open, side);
@@ -196,7 +196,7 @@ def after_orders(acct: PaperPerpsAccount, meta: dict[str, Any], at: datetime) ->
         meta.pop("ai_steer", None)
 
 
-# ADR-086: each full-authority account and the rules-only copy it is graded against (the
+# ADR-087: each full-authority account and the rules-only copy it is graded against (the
 # copy runs the same config without the AI step). Owner's card, 2026-12-17: authority is
 # pulled back once the account's return trails its copy's by this many percentage points.
 SHADOWS = {"main": "perps-main-rules", "degen": "perps-degen-rules"}
@@ -215,7 +215,7 @@ def guard(
     acct: PaperPerpsAccount, meta: dict[str, Any], account: str, state_dir: Path, at: datetime
 ) -> None:
     """
-    Pull full authority back when the account trails its rules-only copy (ADR-086).
+    Pull full authority back when the account trails its rules-only copy (ADR-087).
 
     The first time both equities are known, each is recorded as the baseline
     (``meta["ai_authority"]``). From then on, when the account's return since the baseline

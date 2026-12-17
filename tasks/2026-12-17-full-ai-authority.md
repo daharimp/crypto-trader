@@ -1,4 +1,4 @@
-# Full AI authority graded against rules-only copies (ADR-086)
+# Full AI authority graded against rules-only copies (ADR-087)
 
 - Status: done
 - Owner decision UD-47 (2026-12-17 18:34 UTC); thread "Find why bots missed today's rally".

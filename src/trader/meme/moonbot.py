@@ -24,7 +24,9 @@ from typing import Any
 from trader.meme import ai
 from trader.meme.params import MoonbotParams
 from trader.meme.signals import PoolSignals
+from trader.meme.sprint import SprintStudy
 from trader.meme.wallets import ScamBook, WalletBook
+from trader.meme.watch import wallet_alert
 
 
 def _ts(value: Any) -> datetime:
@@ -110,6 +112,8 @@ class Moonbot:
         self.ai_pending: list[dict[str, Any]] = []
         self.ai_graded: list[dict[str, str]] = []
         self.ai_counts: dict[str, int] = {}
+        # Reason: shadow study only (ADR-079); it never moves money or changes a decision.
+        self.sprint = SprintStudy(self._fill, float(params.network_fee_usd))
 
     # -- money -----------------------------------------------------------------------------
 
@@ -173,7 +177,9 @@ class Moonbot:
                 out += ai.grade_due(self, pool_addr, now, rugged)
                 if self._trading(now):
                     out += ai.review_positions(self, pool_addr, now)
-        elif kind == "POOL_DONE" and pool_addr in self.positions:
+        elif kind == "POOL_DONE":
+            self.sprint.forget(pool_addr)
+        if kind == "POOL_DONE" and pool_addr in self.positions:
             out.append(self._close_all(pool_addr, pool.price or 0.0, pool, now, "tracking_ended"))
         return out
 
@@ -230,20 +236,21 @@ class Moonbot:
     ) -> list[dict[str, Any]]:
         trades = e.get("trades") or []
         pos = self.positions.get(addr)
+        out: list[dict[str, Any]] = []
         if pos is not None:
+            creator = (pool.safety or {}).get("creator")
+            if alert := wallet_alert(addr, pool.token, trades, creator, self.scams.reasons, now):
+                out.append(alert)
             sellers = {t["wallet"] for t in trades if t.get("kind") == "sell"}
             # Reason: these proven wallets added weight to the buy; when half of them sell,
             # that part of the reason for holding is gone.
             if pos.wallets and len(sellers & set(pos.wallets)) * 2 >= len(pos.wallets):
                 pos.exit_reason = pos.exit_reason or "smart_wallets_sold"
-            return []
-        smart_buys = [
-            t
-            for t in trades
-            if t.get("kind") == "buy" and t.get("wallet") and self.wallets.is_smart(t["wallet"])
-        ]
-        pool.sig.note_smart_buys(smart_buys, pool.created, self.p.signals)
-        return []
+            return out
+        smart = self.wallets.is_smart
+        buys = [t for t in trades if t.get("kind") == "buy" and smart(t.get("wallet") or "")]
+        pool.sig.note_smart_buys(buys, pool.created, self.p.signals)
+        return out
 
     def _consider(self, addr: str, pool: _Pool, now: str) -> list[dict[str, Any]]:
         """Score the coin on this snapshot; a qualifying coin waits for the next snapshot."""
@@ -259,6 +266,7 @@ class Moonbot:
         if reason is None and self.halted_day == now[:10]:
             reason = "daily_loss_limit"
         if reason is not None:
+            self.sprint.candidate(addr, reason)
             if reason in pool.skipped:
                 return []
             pool.skipped.add(reason)
@@ -402,6 +410,8 @@ class Moonbot:
         )
         if rug:
             self.scams.mark_rugged(pool.token)
+        price = None if e.get("missing") else pool.price
+        self.sprint.on_snapshot(addr, pool.created, price, pool.liquidity, rug, now)
         out: list[dict[str, Any]] = []
         pos = self.positions.get(addr)
         if pos is None:
@@ -417,8 +427,7 @@ class Moonbot:
             return out
         if rug:
             return [self._close_all(addr, 0.0, pool, now, "rug")]
-        price = pool.price
-        if e.get("missing") or not price:
+        if not price:
             return out
         pos.peak_price = max(pos.peak_price, price)
         if price <= pos.stop_price:
@@ -485,4 +494,5 @@ class Moonbot:
             "rugged_coins": len(self.scams.rugged_tokens),
             "ai_applied": dict(sorted(self.ai_counts.items())),
             "ai_record": ai.track_record(self),
+            "sprint_study": self.sprint.summary(),
         }

@@ -307,6 +307,11 @@ widen a stop or add size. Its answers are saved in `data/state/moonbot[-500]-ai.
 restart replays them; settings are `meme_ai_decisions` in `configs/assistant.yaml` (set an
 account's mode to `off` or `shadow` to stop it acting). When the settings `version`
 changes, the next start archives the old run under `data/archive/moonbot/` and begins anew.
+The summary's `sprint_study` (ADR-079) shows how quick shadow trades on coins skipped for
+safety would have done (24 variants, $100 each, nothing traded) and how high and fast rugs
+went. The recorder reads held coins' trades every 3 minutes (`watch_trades_every_s` in
+`configs/meme/recorder.yaml`, 0 = off); a creator or scam-wallet sell writes `WALLET_ALERT`
+to the Moonbot journal, without closing anything.
 
 ```bash
 docker compose run --rm cli meme moonbot status                 # balance, open positions

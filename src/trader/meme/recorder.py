@@ -8,7 +8,7 @@ Every cycle it may:
 4. read the pool's recent trades with buyer wallets at set ages (``TRADES``);
 5. stop tracking coins older than the tracking window (``POOL_DONE``);
 6. read the trades of coins a Moonbot account holds every couple of minutes (wallet watch,
-   ADR-079), from the open positions in ``data/state/moonbot*-summary.json``.
+   ADR-081), from the open positions in ``data/state/moonbot*-summary.json``.
 
 Events go to ``data/meme/recorder/<YYYY-MM-DD>.jsonl`` (older days gzipped); the working state
 (tracked pools, cursors, heartbeat) goes to ``data/state/meme-recorder.json``. A failing
@@ -63,7 +63,7 @@ class RecorderSettings(BaseModel):
     # A rugged pool stops being tracked this long after the rug (its post-rug reads done), so
     # dead coins do not hold tracking slots that new coins need (ADR-071).
     rug_keep_min: float = Field(ge=0)
-    # Wallet watch (ADR-079): coins a Moonbot account holds get their trades read this often
+    # Wallet watch (ADR-081): coins a Moonbot account holds get their trades read this often
     # (seconds), so a creator or scam-wallet sell shows up within minutes. 0 turns it off.
     watch_trades_every_s: float = Field(default=0, ge=0)
 

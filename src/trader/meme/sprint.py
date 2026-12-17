@@ -1,4 +1,4 @@
-"""Rug sprint study (ADR-079): would quick in-and-out trades on risky coins pay? SHADOW ONLY.
+"""Rug sprint study (ADR-081): would quick in-and-out trades on risky coins pay? SHADOW ONLY.
 
 The owner asked (2026-12-17) whether coins that look like rugs can still be traded if the trade
 is quick: get in early, take 2x-3x, get out. Moonbot skips those coins (they fail a safety

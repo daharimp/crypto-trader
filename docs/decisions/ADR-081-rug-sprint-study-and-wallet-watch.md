@@ -1,4 +1,4 @@
-# ADR-079: Rug sprint shadow study and wallet watch (Moonbot)
+# ADR-081: Rug sprint shadow study and wallet watch (Moonbot)
 
 Status: accepted (2026-12-17). Paper only, measurement and logging only.
 

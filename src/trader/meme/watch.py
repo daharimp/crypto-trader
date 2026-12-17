@@ -1,4 +1,4 @@
-"""Wallet watch (ADR-079): who is selling a coin Moonbot holds. LOGGING ONLY.
+"""Wallet watch (ADR-081): who is selling a coin Moonbot holds. LOGGING ONLY.
 
 The recorder reads a held coin's latest trades every couple of minutes (``watch_trades_every_s``
 in ``configs/meme/recorder.yaml``). When the coin's creator, or a wallet in the scam book

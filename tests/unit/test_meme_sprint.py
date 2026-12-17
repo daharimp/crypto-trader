@@ -1,4 +1,4 @@
-"""ADR-079: rug sprint shadow study, wallet watch alerts and the recorder's watch reads."""
+"""ADR-081: rug sprint shadow study, wallet watch alerts and the recorder's watch reads."""
 
 from __future__ import annotations
 

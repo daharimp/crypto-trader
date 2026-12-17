@@ -1,4 +1,4 @@
-# 2026-12-17: Rug sprint study and wallet watch (ADR-079)
+# 2026-12-17: Rug sprint study and wallet watch (ADR-081)
 
 Owner asked (Dec 17): better wallet monitoring, rug filtering, and a quick 2x-3x strategy for
 coins that look like rugs. Paper only.

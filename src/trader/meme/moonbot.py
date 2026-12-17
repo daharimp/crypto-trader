@@ -112,7 +112,7 @@ class Moonbot:
         self.ai_pending: list[dict[str, Any]] = []
         self.ai_graded: list[dict[str, str]] = []
         self.ai_counts: dict[str, int] = {}
-        # Reason: shadow study only (ADR-079); it never moves money or changes a decision.
+        # Reason: shadow study only (ADR-081); it never moves money or changes a decision.
         self.sprint = SprintStudy(self._fill, float(params.network_fee_usd))
 
     # -- money -----------------------------------------------------------------------------

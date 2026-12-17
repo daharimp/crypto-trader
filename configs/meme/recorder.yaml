@@ -40,7 +40,7 @@ rug_missing_snapshots: 2
 rug_read_attempts: 3
 # Stop tracking a rugged pool 30 minutes after the rug, once its post-rug reads are done.
 rug_keep_min: 30
-# Wallet watch (ADR-079): trades of coins a Moonbot account holds are read every 3 minutes, so
+# Wallet watch (ADR-081): trades of coins a Moonbot account holds are read every 3 minutes, so
 # Moonbot can journal a WALLET_ALERT when the creator or a scam-book wallet sells. Reason: up
 # to ~8 held coins across both accounts = ~2.7 GeckoTerminal calls a minute, which fits next
 # to ~3 new-pool and ~4 scheduled trades reads under the 10 a minute the 6-second gap allows.

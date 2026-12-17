@@ -242,7 +242,13 @@ def test_follow_run_cli_on_watch_files(_isolated_data: Path) -> None:
     now = datetime.now(UTC)
     later = [
         {**_buy(0), "ts": (now + timedelta(seconds=5)).isoformat()},
-        {**_price(0, 1.0), "ts": (now + timedelta(seconds=8)).isoformat()},
+        {
+            **_price(0, 1.0),
+            "ts": (now + timedelta(seconds=8)).isoformat(),
+            # Reason: the pair's age must follow the wall clock like the ts does, or the
+            # test turns into "not_early" two hours after T0.
+            "pair_created_ms": (now - timedelta(minutes=10)).timestamp() * 1000,
+        },
     ]
     (folder / f"{now.date().isoformat()}.jsonl").write_text(
         "".join(json.dumps(e) + "\n" for e in later)

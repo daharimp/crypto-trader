@@ -102,9 +102,12 @@ def test_a_reversal_length_outside_30_to_360_bars_is_refused(bars: int) -> None:
         _params(bars)
 
 
-def test_every_shipped_account_starts_with_reversals_off() -> None:
-    for name in ("jupiter.yaml", "jupiter-degen.yaml", "jupiter-spot-perps.yaml"):
-        assert load_perps_params(SHIPPED_CONFIGS, name).reversal_breakout_bars is None
+def test_owner_turned_the_slow_flip_on_for_main_and_spot_perps_only() -> None:
+    # UD-44 (card 2026-12-16): 180 bars on main and spot-perps; degen and the twins stay off.
+    on = {"jupiter.yaml", "jupiter-spot-perps.yaml"}
+    for name in (*on, "jupiter-degen.yaml", "main-500.yaml", "spot-perps-500.yaml"):
+        bars = load_perps_params(SHIPPED_CONFIGS, name).reversal_breakout_bars
+        assert bars == (180 if name in on else None)
 
 
 # --- the account and the session ------------------------------------------------------------

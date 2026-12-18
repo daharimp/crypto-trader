@@ -22,6 +22,10 @@ reload_services() {
 
 mkdir -p "$OPS_STATE"
 cd "$REPO"
+# Reason: a bind-mounted folder that does not exist yet is created by Docker as root, and the
+# bots (uid 1000) then cannot write it (data/approvals, 2026-12-17, ADR-088). Create the ones
+# that are mounted on their own as this user before any `docker compose up`.
+mkdir -p "$REPO/data/approvals"
 
 # Send one line to the owner's phone through the same webhook the bots use (.env).
 # Reason: reads $REPO/.env by full path, because callers may have cd-ed elsewhere.

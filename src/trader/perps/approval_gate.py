@@ -173,10 +173,32 @@ def propose(
     pending, recent = gate.store.load()
     pending = [q for q in pending if q.market != market]  # one per coin
     pending.append(p)
-    gate.store.save(pending, recent, gate.settings)
+    if not _saved(gate, acct, pending, recent, at):
+        return None  # Reason: fail closed; an entry nobody can approve is not opened.
     gate.made.append(p)
     acct._log(at, "APPROVAL_PROPOSED", **as_dict(p))
     return p
+
+
+def _saved(
+    gate: Gate,
+    acct: PaperPerpsAccount,
+    pending: list[Proposal],
+    recent: list[Proposal],
+    at: datetime,
+) -> bool:
+    """
+    Write the account's approval file; on failure journal ``APPROVAL_FAILED`` and go on.
+
+    Reason: 2026-12-17 the folder was created by Docker as root and every cycle of
+    main-hybrid failed on it; approval trouble must never stop the account's own cycle.
+    """
+    try:
+        gate.store.save(pending, recent, gate.settings)
+        return True
+    except OSError as exc:
+        acct._log(at, "APPROVAL_FAILED", error=f"{type(exc).__name__}: {exc}"[:300])
+        return False
 
 
 def expire_old(
@@ -193,7 +215,7 @@ def expire_old(
         else:
             keep.append(p)
     if len(keep) != len(pending):
-        gate.store.save(keep, recent, gate.settings)
+        _saved(gate, acct, keep, recent, at)
 
 
 def tend(
@@ -245,7 +267,7 @@ def tend(
         gate.store.forget_answer(p)
         done.append(p)
     if done:
-        gate.store.save(keep, recent + done, gate.settings)
+        _saved(gate, acct, keep, recent + done, now)
     return done
 
 

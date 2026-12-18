@@ -147,7 +147,7 @@ def handle_update(
     accounts: Callable[[], list[str]],
 ) -> None:
     """
-    Act on one update: a button press, ``/start``, or ``/threshold [N]``.
+    Act on one update: a button press, ``/start``, ``/threshold [N]``, ``/wait [N]``, ``/settings``.
 
     Args:
         client (TelegramClient): The bot.
@@ -155,7 +155,13 @@ def handle_update(
         root (Path): ``data/approvals``.
         accounts (Callable[[], list[str]]): Accounts with approval on (have a bot file).
     """
-    from trader.perps.approvals import ApprovalStore, write_answer, write_threshold
+    from trader.perps.approvals import (
+        MAX_WAIT,
+        ApprovalStore,
+        write_answer,
+        write_threshold,
+        write_wait,
+    )
 
     if (cq := update.get("callback_query")) is not None:
         chat = str(((cq.get("message") or {}).get("chat") or {}).get("id", ""))
@@ -191,6 +197,49 @@ def handle_update(
                f"Put {CHAT_ENV}={chat} in the server's .env and restart."})  # fmt: skip
         return
     if not client.chat_id or chat != client.chat_id:
+        return
+    if text.startswith("/wait"):
+        # Owner, 2026-12-18: "adjust how long it waits or if it waits at all".
+        arg = text.split()[1:2]
+        if arg and arg[0].lstrip("-").isdigit():
+            minutes = int(arg[0])
+            ok = [a for a in accounts() if write_wait(root, a, minutes)]
+            what = (
+                "no wait: you are told and the AI's confidence decides at once"
+                if minutes == 0
+                else f"{minutes} min for your tap (never past the next candle)"
+            )
+            client.send(
+                f"Wait set to {what} on {', '.join(ok)}"
+                if ok
+                else f"Wait must be 0-{MAX_WAIT} minutes (0 = no wait)"
+            )
+        else:
+            client.send(
+                "Usage: /wait 20 (minutes a proposal waits for your tap), /wait 0 (no wait: you "
+                "are told and the AI's confidence decides at once)."
+            )
+        return
+    if text.startswith("/settings"):
+        lines = []
+        for a in accounts():
+            try:
+                raw = json.loads((root / f"{a}.json").read_text(encoding="utf-8"))
+                st = raw.get("settings") or {}
+            except (OSError, ValueError):
+                raw, st = {}, {}
+            store = ApprovalStore(root, a)
+            wait = store.user_setting("wait_minutes")
+            conf = store.user_setting("auto_take_min_confidence")
+            wait = st.get("wait_minutes", "?") if wait is None else wait
+            conf = st.get("auto_take_min_confidence", "?") if conf is None else conf
+            lines.append(
+                f"{a}: wait {wait} min, auto-take at confidence "
+                f"{conf}+, pending {len(raw.get('pending', []))}"
+                if st
+                else f"{a}: no data yet"
+            )
+        client.send("\n".join(lines) or "No account has approval on.")
         return
     if text.startswith("/threshold"):
         arg = text.split()[1:2]

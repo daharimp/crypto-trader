@@ -48,3 +48,12 @@
   owner's call then.
 - `session.py` and `simulator.py` were already over 500 lines; the new logic lives in
   `approval_gate.py` and `approvals.py`.
+
+## Amendment 2026-12-18: adjustable wait
+
+Owner, 2026-12-18 04:47 UTC: "i dont think it should wait i should be able to adjust how long it
+waits or if it waits at all". Telegram `/wait N` stores the wait in `settings/<account>.json`
+(0 to 240 minutes, always kept under one bar). `/wait 0` means no wait: each proposal is decided
+in the same cycle by the confidence threshold, at that bar's fill price, and the owner gets one
+message saying whether it opened or was skipped, with the rundown. `/settings` shows the
+current wait, threshold and pending count. The config value (20) is the default.

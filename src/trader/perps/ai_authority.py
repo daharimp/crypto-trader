@@ -199,7 +199,17 @@ def after_orders(acct: PaperPerpsAccount, meta: dict[str, Any], at: datetime) ->
 # ADR-087: each full-authority account and the rules-only copy it is graded against (the
 # copy runs the same config without the AI step). Owner's card, 2026-12-17: authority is
 # pulled back once the account's return trails its copy's by this many percentage points.
-SHADOWS = {"main": "perps-main-rules", "degen": "perps-degen-rules"}
+# ADR-089: every other AI-run account gets one too (the copies run inside each account's own
+# container), and main-hybrid, which runs main's config, is graded against main's copy.
+SHADOWS = {
+    "main": "perps-main-rules",
+    "degen": "perps-degen-rules",
+    "main-hybrid": "perps-main-rules",
+    "spot-perps": "perps-spot-perps-rules",
+    "main-500": "perps-main-500-rules",
+    "degen-500": "perps-degen-500-rules",
+    "spot-perps-500": "perps-spot-perps-500-rules",
+}
 MAX_LAG_PTS = Decimal(5)
 
 
@@ -215,19 +225,22 @@ def guard(
     acct: PaperPerpsAccount, meta: dict[str, Any], account: str, state_dir: Path, at: datetime
 ) -> None:
     """
-    Pull full authority back when the account trails its rules-only copy (ADR-087).
+    Pull the AI back when the account trails its rules-only copy (ADR-087, ADR-089).
 
     The first time both equities are known, each is recorded as the baseline
     (``meta["ai_authority"]``). From then on, when the account's return since the baseline
     falls ``MAX_LAG_PTS`` points below the copy's, ``AI_AUTHORITY_REVOKED`` is journaled and
-    the account runs with the ADR-059/076 limits (``ai_authority`` None) for the rest of the
-    run. A missing or unreadable copy changes nothing.
+    for the rest of the run a full-authority account runs with the ADR-059/076 limits
+    (``ai_authority`` None), and any other acting account in shadow (``ai_decisions``
+    "shadow": it still asks and is graded, but changes nothing). A missing or unreadable
+    copy changes nothing.
     """
-    if acct.params.ai_authority != "full":
+    full = acct.params.ai_authority == "full"
+    if not full and acct.params.ai_decisions != "act":
         return
     rec: dict[str, Any] = meta.setdefault("ai_authority", {})
     if rec.get("revoked"):
-        acct.params = dataclasses.replace(acct.params, ai_authority=None)
+        _pull_back(acct, rec.get("to", "act"))
         return
     stem = SHADOWS.get(account)
     own = _equity(meta)
@@ -240,6 +253,10 @@ def guard(
         return
     if theirs is None or theirs <= 0:
         return
+    if meta.get("last_bar") != shadow_meta.get("last_bar"):
+        # Reason: compare equities of the same bar only; a copy that is a bar ahead or
+        # behind would turn one big candle into a gap that is not real.
+        return
     if "own_start" not in rec:
         rec.update(own_start=str(own), shadow_start=str(theirs), since=at.isoformat())
         acct._log(at, "AI_AUTHORITY_BASELINE", equity_usd=str(own), shadow_equity_usd=str(theirs))
@@ -248,12 +265,22 @@ def guard(
     copy = (theirs / Decimal(rec["shadow_start"]) - 1) * 100
     rec.update(last_own_pct=f"{mine:.2f}", last_shadow_pct=f"{copy:.2f}")
     if mine - copy <= -MAX_LAG_PTS:
-        rec.update(revoked=True, revoked_at=at.isoformat())
+        to = "act" if full else "shadow"
+        rec.update(revoked=True, revoked_at=at.isoformat(), to=to)
         acct._log(
             at,
             "AI_AUTHORITY_REVOKED",
             own_return_pct=f"{mine:.2f}",
             shadow_return_pct=f"{copy:.2f}",
             max_lag_pts=str(MAX_LAG_PTS),
+            ai_now=to,
         )
+        _pull_back(acct, to)
+
+
+def _pull_back(acct: PaperPerpsAccount, to: str) -> None:
+    """Full authority down to the ADR-059/076 limits ("act"), or acting down to "shadow"."""
+    if to == "shadow":
+        acct.params = dataclasses.replace(acct.params, ai_authority=None, ai_decisions="shadow")
+    else:
         acct.params = dataclasses.replace(acct.params, ai_authority=None)

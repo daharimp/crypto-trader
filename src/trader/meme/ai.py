@@ -45,6 +45,9 @@ MODES = ("off", "shadow", "act")
 # price would fire on noise, which is the AI cutting a trade, not protecting it.
 MIN_STOP_GAP = 0.03
 GRADE_MOVE = 0.05
+# ADR-089: the AI only shadows once its graded calls cost more than this share of the
+# starting balance (the same 5 points the perps accounts allow against their rules copy).
+MAX_AI_COST_PCT = 5.0
 
 
 class MemeAiSettings(BaseModel):
@@ -124,6 +127,8 @@ class Advisor:
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     live: bool = False
     say: Callable[[str], None] = field(default=lambda line: None)
+    # ADR-089: when the account fell behind its rules-only copy; from then on it only shadows.
+    act_until: str | None = None
     _saved: dict[tuple[str, str, str], dict[str, Any]] = field(default_factory=dict)
     _last_positions: datetime | None = None
     _day: str = ""
@@ -140,6 +145,10 @@ class Advisor:
                 self._saved[(e["kind"], e["ts"], e["pool"])] = e
                 if e["kind"] == "calls_used":
                     self._day, self._calls = e["day"], int(e["calls"])
+
+    def acting(self, ts: str) -> bool:
+        """Whether a call made at ``ts`` is applied (``act`` and before any pullback)."""
+        return self.mode == "act" and (self.act_until is None or _ts(ts) < _ts(self.act_until))
 
     def consult(
         self, kind: str, ts: str, pool: str, body: Callable[[], dict[str, Any]]
@@ -320,12 +329,12 @@ def review_positions(bot: Moonbot, trigger: str, now: str) -> list[dict[str, Any
         if c.action in ("hold", "skip"):
             row["action"] = "hold"
         elif c.action == "close":
-            if adv.mode == "act":
+            if adv.acting(now):
                 pos.exit_reason = pos.exit_reason or "ai_exit"
         elif c.action == "take_profit":
             if c.close_pct is None:
                 refused = "take_profit needs close_pct"
-            elif adv.mode == "act":
+            elif adv.acting(now):
                 pos.pending_sell_pct = c.close_pct
         elif c.action == "tighten_stop":
             sp = c.stop_price
@@ -333,16 +342,19 @@ def review_positions(bot: Moonbot, trigger: str, now: str) -> list[dict[str, Any
                 refused = "a stop may only move up"
             elif sp >= price * (1 - MIN_STOP_GAP):
                 refused = f"stop within {MIN_STOP_GAP:.0%} of the price"
-            elif adv.mode == "act":
+            elif adv.acting(now):
                 pos.stop_price = sp
             row["stop_price"] = sp
             if refused is None:
                 bot.ai_pending[-1]["stop_price"] = sp
-        row["applied"] = adv.mode == "act" and refused is None and row["action"] != "hold"
+        row["applied"] = adv.acting(now) and refused is None and row["action"] != "hold"
         if refused:
             row["refused"] = refused
         if row["applied"]:
             bot.ai_counts[c.action] = bot.ai_counts.get(c.action, 0) + 1
+            if c.action in ("close", "take_profit"):
+                share = 1.0 if c.action == "close" else (c.close_pct or 0) / 100
+                bot.ai_pending[-1]["usd"] = pos.tokens * price * share  # ADR-089 cost tally
         rows.append(row)
     return rows
 
@@ -373,9 +385,10 @@ def review_entry(bot: Moonbot, addr: str, now: str, signal: dict[str, Any]) -> l
     if c.action != "skip":
         row["action"] = "hold"
         return [row]
-    row["applied"] = adv.mode == "act"
+    row["applied"] = adv.acting(now)
     if row["applied"]:
         bot.ai_counts["skip"] = bot.ai_counts.get("skip", 0) + 1
+        bot.ai_pending[-1]["usd"] = bot.equity() * bot.size_pct(signal.get("score")) / 100
         pool.pending = None
         pool.traded = True  # Reason: a skipped coin is not offered again this run
     return [row]
@@ -423,6 +436,10 @@ def grade_due(bot: Moonbot, addr: str, now: str, rugged: bool) -> list[dict[str,
             verdict = "right" if down else "wrong" if up else "neutral"
         g = {"action": p["action"], "verdict": verdict}
         bot.ai_graded.append(g)
+        if p.get("usd"):
+            # Reason: an applied exit or skip gives up what the coin did next: a rise after
+            # selling (or skipping) cost money, a fall saved it (ADR-089).
+            bot.ai_cost_usd += move * p["usd"]
         rows.append(
             {
                 "type": "AI_DECISION_GRADED",
@@ -436,4 +453,32 @@ def grade_due(bot: Moonbot, addr: str, now: str, rugged: bool) -> list[dict[str,
             }
         )
     bot.ai_pending = keep
+    rows += _pull_back_if_behind(bot, now)
     return rows
+
+
+def _pull_back_if_behind(bot: Moonbot, now: str) -> list[dict[str, Any]]:
+    """
+    Switch the AI to shadow for the rest of the run once its applied calls cost too much.
+
+    The cost is worked out from the graded calls alone, so a replay of the run reaches the
+    same moment and no extra state is saved (ADR-089).
+    """
+    adv = bot.advisor
+    if adv is None or adv.mode != "act" or adv.act_until is not None:
+        return []
+    start = float(bot.p.starting_balance_usd)
+    cost_pct = bot.ai_cost_usd / start * 100 if start > 0 else 0.0
+    if cost_pct < MAX_AI_COST_PCT:
+        return []
+    adv.act_until = now
+    return [
+        {
+            "type": "AI_AUTHORITY_REVOKED",
+            "ts": now,
+            "ai_cost_usd": round(bot.ai_cost_usd, 2),
+            "ai_cost_pct_of_start": round(cost_pct, 2),
+            "max_cost_pct": MAX_AI_COST_PCT,
+            "ai_now": "shadow",
+        }
+    ]

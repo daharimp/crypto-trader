@@ -49,8 +49,24 @@ ACCOUNTS = {
     "degen-rules": ("jupiter-degen.yaml", "perps-degen-rules", "[degen rules-only]"),
     # ADR-088: main's config, every new entry waits for the owner's one-tap approval.
     "main-hybrid": ("jupiter.yaml", "perps-main-hybrid", "[main hybrid]"),
+    # ADR-089: rules-only copies of the other AI-run accounts. Each runs inside its account's
+    # own container (COMPANIONS), so the server needs no extra service or memory for it.
+    "spot-perps-rules": ("jupiter-spot-perps.yaml", "perps-spot-perps-rules", "[spot rules]"),
+    "main-500-rules": ("main-500.yaml", "perps-main-500-rules", "[main $500 rules]"),
+    "degen-500-rules": ("degen-500.yaml", "perps-degen-500-rules", "[degen $500 rules]"),
+    "spot-perps-500-rules": (
+        "spot-perps-500.yaml",
+        "perps-spot-perps-500-rules",
+        "[spot $500 rules]",
+    ),
 }
-RULES_ONLY = frozenset({"main-rules", "degen-rules"})
+COMPANIONS = {
+    "spot-perps": "spot-perps-rules",
+    "main-500": "main-500-rules",
+    "degen-500": "degen-500-rules",
+    "spot-perps-500": "spot-perps-500-rules",
+}
+RULES_ONLY = frozenset({"main-rules", "degen-rules", *COMPANIONS.values()})
 # Reason: a retired account keeps its entry so its archived runs stay listable, but nothing
 # runs it any more, so the watchdog must not report its missing state (ADR-063).
 RETIRED = frozenset({"top10"})
@@ -58,11 +74,15 @@ ACCOUNT_HELP = (
     "Paper account: main (the running one), degen (ADR-038), spot-perps (spot's trend "
     "rule long and short at 1x, ADR-044), top10 (retired, ADR-063: kept for its runs), or a "
     "$500 twin: main-500, degen-500, spot-perps-500 (ADR-075), or a rules-only copy: "
-    "main-rules, degen-rules (ADR-087), or main-hybrid (one-tap approval, ADR-088)."
+    "main-rules, degen-rules (ADR-087), spot-perps-rules, main-500-rules, degen-500-rules, "
+    "spot-perps-500-rules (ADR-089), or main-hybrid (one-tap approval, ADR-088)."
 )
 # Reason: spot code is long-only by the safety rules, so spot's trend rule runs both ways in
 # this paper perps account (ADR-044); it must always run that rule, whatever --signal says.
-FIXED_SIGNALS = {"spot-perps": DEFAULT_SIGNAL, "spot-perps-500": DEFAULT_SIGNAL}
+FIXED_SIGNALS = {
+    name: DEFAULT_SIGNAL
+    for name in ("spot-perps", "spot-perps-500", "spot-perps-rules", "spot-perps-500-rules")
+}
 DEFAULT_TIMEFRAME = "4h"
 # Reason: the owner chose hourly decisions for the ten-coin account (UD-33); a start on
 # another timeframe would begin a different run, so it is refused instead (ADR-051).
@@ -506,6 +526,7 @@ def paper_run(
     session.approval, session.approval_notify = _approval_for(
         account, alerter, TIMEFRAMES[timeframe]
     )
+    companions = _companions(account, session, alerter.send)
     session.once = once
     resumed = session.acct is not None
     typer.echo(f"perps paper session {'resumed' if resumed else 'starting'}; state: {state_path}")
@@ -534,6 +555,8 @@ def paper_run(
             if not tend_failing:  # Reason: alert once per outage, not every minute.
                 alerter.send(f"approval check failed: {type(exc).__name__}: {exc}")
             tend_failing = True
+        # Reason: the rules-only copy goes first, so the AI guard reads its newest equity.
+        companions = _cycle_companions(companions, now, alerter.send)
         if session.due(now):
             try:
                 session.cycle(now)
@@ -554,6 +577,74 @@ def paper_run(
         refresh_intel()
         time.sleep(60)
     typer.echo("perps paper session stopped")
+
+
+def _companions(account: str, host: Any, say: Callable[..., Any]) -> list[Any]:
+    """
+    The rules-only copy that runs inside ``account``'s process (ADR-089), if it has one.
+
+    It reads the same candles on the same timeframe and signal as its host, with the AI step
+    taken out, and sends no alerts of its own. A copy that cannot start is reported once and
+    left out; the host account runs either way.
+    """
+    from trader.perps.candles import PacedFetcher
+    from trader.perps.session import PerpsSession, SessionStateError
+    from trader.perps.signals import make_signal
+
+    name = COMPANIONS.get(account)
+    if name is None:
+        return []
+    # Reason: the copy doubles this process's candle requests, so an unpaced host's copy
+    # spaces its own out (the paced hosts' fetcher already does).
+    fetch = host.fetch if isinstance(host.fetch, PacedFetcher) else PacedFetcher(host.fetch, 1.0)
+    try:
+        params = _params_or_exit(name)
+        state_path, events_path = account_paths(data_root(), name)
+        copy = PerpsSession(
+            params,
+            fetch,
+            state_path,
+            events_path,
+            notify=lambda _line: None,
+            halted=host.halted,
+            signal=make_signal(host.signal_name, 6),
+            signal_name=host.signal_name,
+            timeframe=host.timeframe,
+            trend_timeframe=host.trend_timeframe,
+            equity_path=account_equity_path(data_root(), name),
+            settle_seconds=host.settle_seconds,
+            account=name,
+        )
+    except typer.Exit as exc:
+        say(f"rules-only copy {name} not started: its settings did not load (exit {exc.exit_code})")
+        return []
+    except (SessionStateError, ValueError) as exc:
+        say(f"rules-only copy {name} not started: {exc}")
+        return []
+    return [copy]
+
+
+def _cycle_companions(copies: list[Any], now: datetime, say: Callable[..., Any]) -> list[Any]:
+    """Cycle each due copy; a copy whose run was archived is dropped, any error reported."""
+    from trader.perps.session import SessionStateError
+
+    kept: list[Any] = []
+    for c in copies:
+        if not c.due(now):
+            kept.append(c)
+            continue
+        try:
+            c.cycle(now)
+            c.failing = False
+            kept.append(c)
+        except SessionStateError as exc:
+            say(f"rules-only copy {c.account} stopped: {exc}")
+        except Exception as exc:  # noqa: BLE001 - a copy must never stop its host account
+            if not getattr(c, "failing", False):
+                say(f"rules-only copy {c.account} cycle failed: {type(exc).__name__}: {exc}")
+            c.failing = True
+            kept.append(c)
+    return kept
 
 
 @paper_app.command("status")

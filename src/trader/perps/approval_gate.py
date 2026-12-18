@@ -128,7 +128,7 @@ def propose(
         at (datetime): Wall time.
         bar_close (datetime): Close of the decision bar.
         step (timedelta): One bar.
-        source (str): ``rule``, ``flip`` or ``ai_open``.
+        source (str): ``rule``, ``flip``, ``turn`` (ADR-089) or ``ai_open``.
         why (Why | None): The AI's words for this coin this bar.
 
     Returns:

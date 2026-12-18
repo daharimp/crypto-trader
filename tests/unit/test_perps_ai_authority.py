@@ -204,4 +204,7 @@ def test_the_rules_only_copies_load_without_any_ai(monkeypatch: Any) -> None:
     for name in RULES_ONLY:
         p = _params_or_exit(name)
         assert p.ai_decisions is None and p.ai_authority is None
-    assert set(auth.SHADOWS.values()) == {"perps-main-rules", "perps-degen-rules"}
+    from trader.cli.perps import ACCOUNTS
+
+    # Reason: every account the guard grades has a rules-only copy that loads without AI.
+    assert set(auth.SHADOWS.values()) == {ACCOUNTS[n][1] for n in RULES_ONLY}

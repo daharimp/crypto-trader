@@ -84,6 +84,10 @@ class PerpsConfigFile(BaseModel):
     # extreme of this many trend-timeframe closes (4h). The flip posts the account's smallest
     # size, so it needs min_collateral_per_position_pct. Absent means off.
     reversal_breakout_bars: int | None = Field(default=None, ge=30, le=360)
+    # ADR-089: "stage" exits a trade when volume, RSI and momentum confirm a turn against
+    # it, and opens the turn side at the smallest size only on a later good setup. Absent
+    # means off. Needs min_collateral_per_position_pct, like a reversal.
+    turn_exit: Literal["stage"] | None = None
 
     @model_validator(mode="after")
     def _markets_fit_venue(self) -> PerpsConfigFile:
@@ -168,6 +172,8 @@ class PerpsParams:
     # Optional (ADR-077): breakout length, in 4h closes, that flips a coin small against its
     # trend; None means off.
     reversal_breakout_bars: int | None = None
+    # Optional (ADR-089): "stage" turns the coded market-turned exit on; None means off.
+    turn_exit: str | None = None
     # Optional (ADR-079): once a trade is this many R in profit (on a bar's extreme), its stop
     # moves to the entry price, fees covered, before TP1; None means off.
     breakeven_at_r: Decimal | None = None
@@ -311,6 +317,8 @@ def resolve(cfg: PerpsConfigFile) -> PerpsParams:
         # Reason: a reversal posts the smallest size of the owner's range (ADR-077); without a
         # range there is no approved smaller size, so refuse rather than flip at full size.
         raise ValueError(f"reversal_breakout_bars needs risk.{MIN_SIZE_KEY}")
+    if cfg.turn_exit is not None and MIN_SIZE_KEY not in values:
+        raise ValueError(f"turn_exit needs risk.{MIN_SIZE_KEY}")  # same reason (ADR-089)
     return PerpsParams(
         version=cfg.version,
         starting_collateral_usd=Decimal(start.value),
@@ -320,6 +328,7 @@ def resolve(cfg: PerpsConfigFile) -> PerpsParams:
         ai_decisions=cfg.ai_decisions,
         ai_authority=cfg.ai_authority,
         reversal_breakout_bars=cfg.reversal_breakout_bars,
+        turn_exit=cfg.turn_exit,
         contract_sizes={m.market: m.contract_size for m in cfg.markets if m.contract_size} or None,
         **values,
     )
@@ -445,6 +454,7 @@ def settings_summary(p: PerpsParams) -> dict[str, Any]:
         "ai_decisions": p.ai_decisions,
         "ai_authority": p.ai_authority,
         "reversal_breakout_bars": p.reversal_breakout_bars,
+        "turn_exit": p.turn_exit,
         "breakeven_at_r": None if p.breakeven_at_r is None else str(p.breakeven_at_r),
         "take_profit_1_chart_max_r": None
         if p.take_profit_1_chart_max_r is None

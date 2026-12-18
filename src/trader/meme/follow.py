@@ -52,7 +52,7 @@ class FollowFilters(BaseModel):
     # A buy seen more than this long after it landed on chain is not copied.
     max_signal_lag_s: float = Field(default=30, gt=0)
     # A price more than this many times the last one is held until the next price confirms
-    # it (within 2x). A single bad quote cannot fill the take-profit ladder or open a trade.
+    # it (within 2x). A single bad quote cannot fill the take-profit ladder.
     max_tick_jump_x: float = Field(default=20, gt=1)
 
 
@@ -347,6 +347,9 @@ class FollowLane:
             # Reason: a collapsing pool is still a rug; sell at the last good price.
             coin.liquidity = liq
             rows.append(self._close(mint, coin, last, now, "rug"))
+        elif pos is not None:
+            # Reason: a wallet sale or the time limit must not wait for a confirmed quote.
+            rows += self._manage(mint, coin, now)  # at the last accepted price
         return rows
 
     def _open(self, mint: str, coin: _Coin, now: str) -> list[dict[str, Any]]:

@@ -88,6 +88,11 @@ steps at once and booked +$52,883 on a $189 position, which is the whole of the 
 - A held quote whose pool has collapsed below the rug threshold still closes the position as
   a rug, at the last accepted price.
 - Only upward jumps are held. A falling price still triggers stops and rugs at once.
+- While a quote is held, a wallet sale and the time limit still close the position, at the last
+  accepted price.
+- Limits: a bad pair that keeps quoting about the same wrong price confirms itself on its
+  second quote, and a real pump that more than doubles on every quote is not acted on until
+  it slows down. The first quote after a buy signal has nothing to compare against.
 
 No risk value changes and the version stays 1, so the run is not reset. Its next restart
 replays it with the guard, and the summary drops the fake win. Rows already in the journal

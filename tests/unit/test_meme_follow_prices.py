@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from tests.unit.test_meme_follow import ROOT, _buy, _lane, _price, _run
+from tests.unit.test_meme_follow import ROOT, _buy, _lane, _price, _run, _sell
 from trader.meme.sources import TRUSTED_QUOTES, parse_pairs
 from trader.meme.walletwatch import WSOL, WatchState, load_watch_settings
 
@@ -139,6 +139,16 @@ def test_a_held_quote_with_a_collapsed_pool_is_still_a_rug() -> None:
     assert [r["type"] for r in rows] == ["PRICE_HELD", "CLOSED"]
     assert rows[1]["reason"] == "rug" and rows[1]["price"] == pytest.approx(1.0)
     assert rows[1]["pnl_usd"] < 0
+
+
+def test_a_wallet_sale_exits_while_quotes_are_held() -> None:
+    lane = _lane()
+    _run(lane, [_buy(0), _price(3, 1.0), _price(30, 1.4)])
+    _run(lane, [_sell(40)])
+    # Bad quotes more than 2x apart never confirm; the exit goes out at the last good price.
+    rows = _run(lane, [_price(45, 100.0), _price(65, 900.0)])
+    closed = [r for r in rows if r["type"] == "CLOSED"]
+    assert closed[0]["reason"] == "wallet_sold" and closed[0]["price"] == pytest.approx(1.4)
 
 
 def test_the_shipped_guard_is_20x() -> None:

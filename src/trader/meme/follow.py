@@ -11,7 +11,8 @@ top. Exits, checked on every price: the owner's 30% stop, a third sold at each o
 5x, a 30-minute time limit, a rug (liquidity below 10% of its peak: whatever is left is sold),
 and, first of all, any followed wallet in the position selling: the lane sells everything on
 the next price. A wallet whose last ``drop_after_losses`` followed trades all lost is no longer
-followed in this run (wash and decoy wallets fall out this way).
+followed in this run (wash and decoy wallets fall out this way). A price more than
+``max_tick_jump_x`` times the last one is held until the next price confirms it.
 """
 
 from __future__ import annotations
@@ -50,6 +51,9 @@ class FollowFilters(BaseModel):
     list_max_wallets: int = Field(gt=0)
     # A buy seen more than this long after it landed on chain is not copied.
     max_signal_lag_s: float = Field(default=30, gt=0)
+    # A price more than this many times the last one is held until the next price confirms
+    # it (within 2x). A single bad quote cannot fill the take-profit ladder or open a trade.
+    max_tick_jump_x: float = Field(default=20, gt=1)
 
 
 class FollowParams(BaseModel):
@@ -179,6 +183,7 @@ class FollowPosition:
 class _Coin:
     price: float | None = None
     prev_price: float | None = None
+    held_price: float | None = None
     liquidity: float = 0.0
     pair_created_ms: float | None = None
     signal: dict[str, Any] | None = None
@@ -275,6 +280,9 @@ class FollowLane:
     def _on_price(
         self, mint: str, coin: _Coin, e: dict[str, Any], now: str
     ) -> list[dict[str, Any]]:
+        held = self._hold_jump(mint, coin, e, now)
+        if held is not None:
+            return held
         coin.prev_price = coin.price
         coin.price = float(e.get("price_usd") or 0.0) or coin.price
         coin.liquidity = float(e.get("liquidity_usd") or 0.0)
@@ -299,6 +307,47 @@ class FollowLane:
         if coin.liquidity <= 0:
             return self._skip(mint, coin, now, "no_liquidity")  # nothing to buy from
         return self._open(mint, coin, now)
+
+    def _hold_jump(
+        self, mint: str, coin: _Coin, e: dict[str, Any], now: str
+    ) -> list[dict[str, Any]] | None:
+        """
+        Hold a price that jumps more than ``max_tick_jump_x`` above the last one.
+
+        Returns journal rows when the price is held (the tick is otherwise ignored), or
+        None when the price is accepted (no jump, or the next price confirmed it).
+        """
+        # Reason: on Dec 17 19:30 one quote said $433.95 for a coin bought at $0.0000129
+        # (33.7 million x). It filled all three take-profit steps at once and booked
+        # +$52,883 on a $189 position. Real prices arrive every 20 s and do not move like
+        # that between two quotes, so a jump must show up twice before the lane acts on it.
+        new = float(e.get("price_usd") or 0.0)
+        last, held = coin.price, coin.held_price
+        if not last or not new or new <= last * self.p.filters.max_tick_jump_x:
+            coin.held_price = None
+            return None
+        if held is not None and held / 2 <= new <= held * 2:
+            coin.held_price = None
+            return None  # confirmed by a second price
+        coin.held_price = new
+        rows: list[dict[str, Any]] = [
+            {
+                "type": "PRICE_HELD",
+                "ts": now,
+                "mint": mint,
+                "price": new,
+                "last_price": last,
+                "pair": e.get("pair"),
+            }
+        ]
+        pos = self.positions.get(mint)
+        liq = float(e.get("liquidity_usd") or 0.0)
+        frac = self.p.filters.rug_liquidity_fraction
+        if pos is not None and pos.peak_liquidity and liq < pos.peak_liquidity * frac:
+            # Reason: a collapsing pool is still a rug; sell at the last good price.
+            coin.liquidity = liq
+            rows.append(self._close(mint, coin, last, now, "rug"))
+        return rows
 
     def _open(self, mint: str, coin: _Coin, now: str) -> list[dict[str, Any]]:
         sig, coin.signal = coin.signal or {}, None

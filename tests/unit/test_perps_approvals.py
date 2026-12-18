@@ -279,3 +279,22 @@ def _end(p: ap.Proposal) -> Any:
     from datetime import datetime
 
     return datetime.fromisoformat(p.expires_at)
+
+
+def test_unwritable_approval_files_skip_the_entry_but_the_cycle_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 2026-12-17: Docker created data/approvals as root; every main-hybrid cycle then failed.
+    feed = Feed(DOWN)
+    s, sent, rich = _gated(tmp_path, feed)
+
+    def denied(*a: Any, **k: Any) -> None:
+        raise PermissionError("Permission denied: 'main-hybrid.tmp'")
+
+    monkeypatch.setattr(ap.ApprovalStore, "save", denied)
+    events = s.cycle(feed.now())
+    kinds = [e["event"] for e in events]
+    assert "APPROVAL_FAILED" in kinds and "APPROVAL_PROPOSED" not in kinds
+    assert s.acct is not None and s.acct.positions == {}  # fail closed: no trade
+    assert s.state_path.exists()  # the account itself still saved its cycle
+    assert rich == [] and any("not writable" in t for t in sent)

@@ -50,7 +50,15 @@ STATE_VERSION = 1
 TIMEFRAMES = {"1h": timedelta(hours=1), "4h": timedelta(hours=4)}
 # Seconds the exchange gets to publish a bar after it closes, before the session reads it.
 SETTLE_SECONDS = 90
-NOTIFY = {"OPENED", "CLOSED", "LIQUIDATED", "DAY_HALTED", "TAKE_PROFIT", "SETTINGS_CHANGED"}
+NOTIFY = {
+    "OPENED",
+    "CLOSED",
+    "LIQUIDATED",
+    "DAY_HALTED",
+    "TAKE_PROFIT",
+    "SETTINGS_CHANGED",
+    "APPROVAL_FAILED",  # ADR-088
+}
 
 # (symbol, timeframe) -> [[open_time_ms, open, high, low, close, volume], ...] oldest first;
 # the last row is the still-forming candle.
@@ -121,6 +129,8 @@ def describe(event: dict[str, Any]) -> str:
             f"{' to ' + str(event['stop_price']) if event.get('stop_price') else ''}; "
             f"{event.get('reason') or 'no reason given'}"
         )
+    if kind == "APPROVAL_FAILED":
+        return f"approval files not writable, so no trade was proposed or opened: {event['error']}"
     if kind == "SETTINGS_CHANGED":
         changed = event.get("changed")
         what = "this run did not record its earlier values"

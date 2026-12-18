@@ -73,3 +73,27 @@ every later position to $10k-$40k, which lost ~95% a trade in small pools.
 No risk value changes (UD-40 is untouched) and the version stays 1, so the running paper run
 is not reset: its next restart replays it from its start with the corrected pricing. Journal
 rows already written stay as they were; the summary reflects the replay.
+
+## Amendment (2026-12-18): hold one-quote price jumps
+
+The daily review of Dec 17 found that a fake win was still booked after the pricing fix above.
+At 19:30 UTC one quote priced coin `9fcbiLbT…` at $433.95. The lane had bought it at
+$0.0000129, so that quote was 33.7 million times the entry. It filled all three take-profit
+steps at once and booked +$52,883 on a $189 position, which is the whole of the run's profit.
+
+- A price more than ``filters.max_tick_jump_x`` (default 20) times the coin's last price is
+  held: it is journaled as ``PRICE_HELD`` and otherwise ignored. If the next price is within
+  2x of the held one, it is accepted as a real move; if not, the held price is dropped.
+  Prices come every 20 s, so a real jump costs one quote of delay.
+- A held quote whose pool has collapsed below the rug threshold still closes the position as
+  a rug, at the last accepted price.
+- Only upward jumps are held. A falling price still triggers stops and rugs at once.
+- While a quote is held, a wallet sale and the time limit still close the position, at the last
+  accepted price.
+- Limits: a bad pair that keeps quoting about the same wrong price confirms itself on its
+  second quote, and a real pump that more than doubles on every quote is not acted on until
+  it slows down. The first quote after a buy signal has nothing to compare against.
+
+No risk value changes and the version stays 1, so the run is not reset. Its next restart
+replays it with the guard, and the summary drops the fake win. Rows already in the journal
+stay as they were.

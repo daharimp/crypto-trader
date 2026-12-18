@@ -31,7 +31,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import ai_authority, ai_lessons, ai_ta, entry_review
+from . import ai_authority, ai_lessons, ai_ta, entry_review, position_check
 from .backtest import Bar
 from .math import PerpSide, fee_usd, pnl_usd
 from .simulator import PaperPerpsAccount
@@ -168,6 +168,13 @@ call pattern that keeps being graded wrong.
 `times_you_banked` says how often you already took part of a position. Once you have
 banked part, let the ladder and the stop manage the rest unless the trade has clearly
 turned; many small banks shrink the runner that the trend pays on.
+RE-CHECK EVERY OPEN TRADE (owner): do not just wait for the stop. Each position carries
+`position_check`: the setup it opened on (`entry`: sizing confidence and setup_check), the same
+volume/RSI/momentum check `now` with and against the trade, `volume_against_vs_with` (volume of
+the last candles that closed against the trade over those that closed with it), and `flags`
+when the trade's reason looks gone. Several flags together, or a confirmed setup the other way
+with volume building against you, mean the trade is invalidated: close it (or bank and
+tighten) where you may act. One flag alone in a trade that is still working is not enough.
 A position with `may_act: false` is shown so you see the whole account; answer hold for it:
 its stop and ladder manage it, and any other call on it is ignored.
 CONFIDENCE: for every `entry` coin you let open (hold) and every `open`, also give
@@ -579,6 +586,11 @@ def step(
         }
         for item in body["questions"]:
             item["setup_check"] = setups.get(item["market"])
+    for item in body["questions"]:
+        if item["kind"] == "position":  # ADR-089: re-check against the entry and the market now
+            item["position_check"] = position_check.facts(
+                meta, item["market"], PerpSide(item["side"]), bars
+            )
     if ta_read is not None:
         body["ta_read"] = ta_read
     if (record := ai_lessons.track_record(meta, follow, timeframe)) is not None:

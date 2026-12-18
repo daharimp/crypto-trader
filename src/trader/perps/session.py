@@ -43,8 +43,10 @@ from .chart_levels import swing_levels
 from .confidence import confidence_at
 from .math import PerpSide, typical_daily_move
 from .params import PerpsParams
+from .position_check import record_entries
 from .reversal import apply_reversals
 from .simulator import PaperPerpsAccount
+from .turn_exit import apply_turns
 
 STATE_VERSION = 1
 TIMEFRAMES = {"1h": timedelta(hours=1), "4h": timedelta(hours=4)}
@@ -443,14 +445,21 @@ class PerpsSession:
                         acct.daily_moves[m] = move
                     targets[m] = self.signal(closes)
                     views[m] = closes
+                trends = dict(targets)
                 flips = apply_reversals(acct, self.meta, targets, views, at)
+                done_bars = {m: [b for b in bars[m] if b.open_time_utc <= t] for m in bars}
+                # ADR-089: a confirmed turn exits; the turn side opens small on a later setup.
+                turned = apply_turns(
+                    acct, self.meta, targets, trends, done_bars, set(flips), _iso(t), at
+                )
+                flips |= turned
                 if charted and four:  # Reason: TP1 at a chart level known by this close.
                     acct.chart_levels = {m: swing_levels(four[m], closes_at) for m in bars}
                 skipped: set[str] = set()
-                if newest and self.ai_ask and self.ai_cfg and self.params.ai_decisions:
-                    done_bars = {m: [b for b in bars[m] if b.open_time_utc <= t] for m in bars}
+                # Reason: acct.params, so a pullback to shadow (ADR-089) takes effect here.
+                if newest and self.ai_ask and self.ai_cfg and acct.params.ai_decisions:
                     skipped = ai_step(
-                        acct, self.ai_ask, self.ai_cfg, self.params.ai_decisions, self.account,
+                        acct, self.ai_ask, self.ai_cfg, acct.params.ai_decisions, self.account,
                         targets, fills, done_bars, views, self.timeframe, at, closes_at,
                         self.meta, self.ai_ta,
                     )  # fmt: skip
@@ -485,7 +494,10 @@ class PerpsSession:
                         if held is not None:
                             acct.close(m, fills, at, reason="SIGNAL_CHANGED", clock=closes_at)
                         if newest and not self.once and acct.may_open(m, closes_at):
-                            src = "ai_open" if m in steered else "flip" if m in flips else "rule"
+                            src = (
+                                "ai_open" if m in steered else "turn" if m in turned
+                                else "flip" if m in flips else "rule"
+                            )  # fmt: skip
                             if propose_entry(
                                 gate, acct, self.account, m, side, fills, at, closes_at, step,
                                 src, whys.get((m, side.value)),
@@ -495,6 +507,7 @@ class PerpsSession:
                     acct.apply_signal(m, side, fills, at, closes_at)
                 if steered:
                     steer_after_orders(acct, self.meta, at)
+                record_entries(acct, self.meta, done_bars)  # ADR-089: for the AI's re-checks
                 if proposed_steers:
                     # Reason: an AI open waiting for a tap is neither opened nor refused yet.
                     self.meta.setdefault("ai_steer", {}).update(proposed_steers)
@@ -522,6 +535,8 @@ class PerpsSession:
             first = False
         if not new:
             return []
+        # Reason: a copy cycling in this process is already on this bar; compare again now.
+        authority_guard(acct, self.meta, self.account, self.state_path.parent, now)
         self.meta["last_cycle_utc"] = _iso(now)
         events = self._flush_events()
         self._save()

@@ -112,6 +112,7 @@ class Moonbot:
         self.ai_pending: list[dict[str, Any]] = []
         self.ai_graded: list[dict[str, str]] = []
         self.ai_counts: dict[str, int] = {}
+        self.ai_cost_usd = 0.0  # ADR-089: what the applied AI exits and skips gave up
         # Reason: shadow study only (ADR-081); it never moves money or changes a decision.
         self.sprint = SprintStudy(self._fill, float(params.network_fee_usd))
 
@@ -493,6 +494,10 @@ class Moonbot:
             "scam_wallet_reasons": self.scams.counts(),
             "rugged_coins": len(self.scams.rugged_tokens),
             "ai_applied": dict(sorted(self.ai_counts.items())),
+            "ai_cost_usd": round(self.ai_cost_usd, 2),
+            "ai_acting": self.advisor is not None
+            and self.advisor.mode == "act"
+            and self.advisor.act_until is None,
             "ai_record": ai.track_record(self),
             "sprint_study": self.sprint.summary(),
         }

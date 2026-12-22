@@ -129,6 +129,12 @@ def do(acct: PaperPerpsAccount, side: str, market: str) -> PerpSide:
     return PerpSide(side)
 
 
+def keeps(acct: PaperPerpsAccount, meta: dict[str, Any], market: str) -> bool:
+    """Whether the AI's steer holds ``market``'s open position against the rule (ADR-090)."""
+    steer, held = (meta.get("ai_steer") or {}).get(market), acct.positions.get(market)
+    return steer is not None and held is not None and held.side.value == steer["side"]
+
+
 def apply_steer(
     acct: PaperPerpsAccount,
     meta: dict[str, Any],

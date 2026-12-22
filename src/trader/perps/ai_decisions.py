@@ -31,7 +31,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import ai_authority, ai_lessons, ai_ta, entry_review, position_check
+from . import ai_authority, ai_lessons, ai_pairing, ai_ta, entry_review, position_check
 from .backtest import Bar
 from .math import PerpSide, fee_usd, pnl_usd
 from .simulator import PaperPerpsAccount
@@ -175,6 +175,9 @@ the last candles that closed against the trade over those that closed with it), 
 when the trade's reason looks gone. Several flags together, or a confirmed setup the other way
 with volume building against you, mean the trade is invalidated: close it (or bank and
 tighten) where you may act. One flag alone in a trade that is still working is not enough.
+A coin listed twice (`position` and `entry`) is flipping: the rule closes that position on
+this bar. Answer both, in the order listed: hold for the position, then judge the
+`entry` on its own.
 A position with `may_act: false` is shown so you see the whole account; answer hold for it:
 its stop and ladder manage it, and any other call on it is ignored.
 CONFIDENCE: for every `entry` coin you let open (hold) and every `open`, also give
@@ -385,15 +388,9 @@ def apply(
     Returns:
         set[str]: Coins whose entry the model skipped (only in ``act`` mode).
     """
-    asked = {q.market: q for q in qs}
     skipped: set[str] = set()
-    seen: set[str] = set()
-    for c in answer.calls:
-        q = asked.get(c.market)
-        why = (
-            _refuse(acct, c, q, fills, setups, exited) if c.market not in seen else "repeated coin"
-        )
-        seen.add(c.market)
+    for c, q, why in ai_pairing.pair(answer.calls, qs):
+        why = why or _refuse(acct, c, q, fills, setups, exited)
         held = acct.positions.get(c.market)
         # Reason: R is read before the call can close the position; the grade needs it.
         unit = None if held is None else r_unit(acct, c.market)
@@ -435,12 +432,7 @@ def _refuse(
     """Why a call may not be applied, or None when it is allowed."""
     if q is None:
         return "coin was not asked about"
-    allowed = {
-        "position": {"hold", "take_profit", "tighten_stop", "close"},
-        "entry": {"hold", "skip"},
-        "reentry": {"hold", "enter"},
-        "flat": {"hold"},
-    }[q.kind]
+    allowed = ai_pairing.ALLOWED[q.kind]
     if acct.params.ai_authority == "full":
         allowed = allowed | {"entry": {"open"}, "flat": {"open"}}.get(q.kind, set())
     if c.action not in allowed:
@@ -554,6 +546,8 @@ def step(
     ai_ta.safe_grade_due(acct, meta, bars, follow, now)  # ADR-083; no request
     full = mode == "act" and acct.params.ai_authority == "full"
     qs = questions(acct, targets, fills, cfg.ask_from_r, clock, cfg.act_from_r, full)
+    if full:  # Reason: a position the AI steered stays open, so it is not a flip (ADR-090).
+        qs = [q for q in qs if q.kind != "entry" or not ai_authority.keeps(acct, meta, q.market)]
     ta_cfg = cfg.panel.ta_analyst
     day = clock.date().isoformat()
     used = meta.get("ai_calls") or {}

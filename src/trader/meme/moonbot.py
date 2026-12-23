@@ -65,7 +65,7 @@ class _Pool:
     safety: dict[str, Any] | None = None
     missing: int = 0
     pending: dict[str, Any] | None = None  # a buy signal waiting for the next snapshot
-    traded: bool = False  # Moonbot already bought this coin once
+    traded: bool = False  # Moonbot already bought in this pool once
     sig: PoolSignals = field(default_factory=PoolSignals)
     skipped: set[str] = field(default_factory=set)  # skip reasons already journaled
 
@@ -79,6 +79,7 @@ class Moonbot:
         trade_from: str | None = None,
         advisor: ai.Advisor | None = None,
         ai_grade_min: int = 60,
+        one_buy_per_coin_from: str | None = None,
     ) -> None:
         """
         Create the engine.
@@ -89,6 +90,8 @@ class Moonbot:
                 wallet and scam books. ``None`` trades from the first event.
             advisor (ai.Advisor | None): The AI step (ADR-078); None runs on the rules alone.
             ai_grade_min (int): Minutes after which an AI call is graded.
+            one_buy_per_coin_from (str | None): ISO time the one-buy-per-coin rule starts
+                (ADR-092); earlier buys replay as they happened. ``None`` applies it throughout.
         """
         self.p = params
         f = params.filters
@@ -102,6 +105,8 @@ class Moonbot:
         self.scams = ScamBook(f.scam_early_min, f.scam_min_dump_usd)
         self.pools: dict[str, _Pool] = {}
         self.positions: dict[str, Position] = {}
+        self.bought: set[str] = set()  # tokens bought in this run, through any pool
+        self.one_buy_from = _ts(one_buy_per_coin_from) if one_buy_per_coin_from else None
         self.cash = float(params.starting_balance_usd)
         self.day: str | None = None
         self.day_start_equity = self.cash
@@ -232,6 +237,11 @@ class Moonbot:
             return "ran_up"
         return None
 
+    def _bought_before(self, token: str, now: str) -> bool:
+        """Whether this run already bought the coin, in any of its pools (ADR-092)."""
+        on = self.one_buy_from is None or _ts(now) >= self.one_buy_from
+        return on and token in self.bought
+
     def _on_trades(
         self, addr: str, pool: _Pool, e: dict[str, Any], now: str
     ) -> list[dict[str, Any]]:
@@ -262,6 +272,8 @@ class Moonbot:
             return []
         total, market, passed = pool.sig.score(s)
         reason = self._gate(pool, now)
+        if reason is None and self._bought_before(pool.token, now):
+            reason = "coin_already_bought"
         if reason is None and len(self.positions) >= self.p.max_open_positions:
             reason = "max_open_positions"
         if reason is None and self.halted_day == now[:10]:
@@ -320,6 +332,8 @@ class Moonbot:
         wallets = list(signal.get("wallets") or [])
         if self._gate(pool, now) is not None or len(self.positions) >= self.p.max_open_positions:
             return None  # Reason: the coin changed between the signal and the fill
+        if self._bought_before(pool.token, now):
+            return None  # Reason: two pools of one coin can signal before either buy fills
         usd = self.equity() * self.size_pct(signal.get("score")) / 100
         fee = float(self.p.network_fee_usd)
         if usd <= fee or usd + fee > self.cash:
@@ -341,6 +355,7 @@ class Moonbot:
         self.cash -= usd + fee
         self.positions[addr] = pos
         pool.traded = True
+        self.bought.add(pool.token)
         return {
             "type": "OPENED",
             "ts": now,

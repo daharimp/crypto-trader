@@ -88,3 +88,29 @@ def test_a_restart_keeps_the_run_and_its_duplicate_positions(
         assert [p["pool"] for p in summary["open"]] == ["P1", "P2"]
     assert starts[0] == starts[1] > _t(26)
     assert not (_isolated_data / "archive").exists()
+
+
+def test_the_running_bot_applies_the_saved_start_time(_isolated_data: Path, tmp_path: Path) -> None:
+    state = _isolated_data / "state" / "moonbot.json"
+    state.parent.mkdir(parents=True)
+    run = {"run_start": _t(0), "journaled_until": "", "version": 4}
+    state.write_text(json.dumps(run | {"one_buy_per_coin_from": _t(1)}))
+    feed = _isolated_data / "meme" / "recorder"
+    feed.mkdir(parents=True)
+    rows = _two_pools() + [_snap("P1", "T1", 26, 1.2), _hot("P2", "T1", 26, 1.2)]
+    rows.append(_hot("P2", "T1", 27, 1.2))
+    (feed / "2026-12-15.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    cmd = ["meme", "moonbot", "run", "--config", str(_resolved(tmp_path))]
+    assert CliRunner().invoke(app, [*cmd, "--polls", "1", "--poll-s", "0"]).exit_code == 0
+    log = (_isolated_data / "logs" / "moonbot-events.jsonl").read_text().splitlines()
+    journal = [json.loads(line) for line in log]
+    assert [r["pool"] for r in journal if r["type"] == "OPENED"] == ["P1"]
+    assert "coin_already_bought" in _reasons(journal)
+
+
+def test_a_new_run_starts_with_the_rule_on(_isolated_data: Path, tmp_path: Path) -> None:
+    (_isolated_data / "meme" / "recorder").mkdir(parents=True)
+    cmd = ["meme", "moonbot", "run", "--config", str(_resolved(tmp_path))]
+    assert CliRunner().invoke(app, [*cmd, "--polls", "1", "--poll-s", "0"]).exit_code == 0
+    state = json.loads((_isolated_data / "state" / "moonbot.json").read_text())
+    assert state["one_buy_per_coin_from"] == state["run_start"]

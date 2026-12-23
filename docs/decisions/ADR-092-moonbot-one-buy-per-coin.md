@@ -26,6 +26,7 @@ other coins were bought three times each earlier in the run.
 
 - No stop, size, slot count, take-profit or settings file changes, and no run is reset. Duplicate
   positions already open run to their own exits.
+- A coin the AI skipped was not bought, so it can still be offered through another pool.
 - Fewer Moonbot trades, spread over different coins.
 - Research replays (`meme moonbot replay`) use the rule throughout, so they no longer match the
   live run's trades from before the start time.

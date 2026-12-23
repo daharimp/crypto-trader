@@ -332,6 +332,24 @@ class PerpsSession:
             closes = [*closes, latest]
         return closes, move
 
+    def _signal_closes(self, closes: list[Decimal], decided_at: datetime) -> list[Decimal]:
+        """
+        The closes the signal reads: without the forming trend candle under ADR-091.
+
+        Args:
+            closes (list[Decimal]): Output of ``_trend_view``, or the account's own closes.
+            decided_at (datetime): Close time of the decision bar.
+
+        Returns:
+            list[Decimal]: ``closes``, less the last one while a trend candle is forming.
+        """
+        if self.trend_timeframe is None or self.params.trend_read is None:
+            return closes
+        # Reason: when a trend candle closes, the hourly close is its close, even if the
+        # exchange has not published that candle yet, so it is read at once.
+        forming = decided_at.timestamp() % TIMEFRAMES[self.trend_timeframe].total_seconds()
+        return closes[:-1] if forming else closes
+
     def cycle(self, now: datetime) -> list[dict[str, Any]]:
         """
         Process every completed bar not yet seen and return the new account events.
@@ -443,6 +461,8 @@ class PerpsSession:
                         acct.daily_moves.pop(m, None)
                     else:
                         acct.daily_moves[m] = move
+                    # Reason: the AI's trend averages (views) must be the ones the rule read.
+                    closes = self._signal_closes(closes, closes_at)
                     targets[m] = self.signal(closes)
                     views[m] = closes
                 trends = dict(targets)

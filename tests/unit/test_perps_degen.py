@@ -169,7 +169,7 @@ def test_cli_validates_each_account_and_rejects_unknown(
     monkeypatch.setenv("TRADER_DATA_DIR", str(tmp_path))
     r = CliRunner().invoke(app, ["perps", "validate", "--account", "degen"])
     assert r.exit_code == 0, r.output
-    assert "jupiter-degen.yaml v8" in r.output and "stop 30% of collateral" in r.output
+    assert "jupiter-degen.yaml v9" in r.output and "stop 30% of collateral" in r.output
     r = CliRunner().invoke(app, ["perps", "validate"])
     assert (
         r.exit_code == 0 and "jupiter.yaml v18" in r.output and "stop 30% of collateral" in r.output

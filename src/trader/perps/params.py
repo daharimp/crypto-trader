@@ -88,6 +88,9 @@ class PerpsConfigFile(BaseModel):
     # it, and opens the turn side at the smallest size only on a later good setup. Absent
     # means off. Needs min_collateral_per_position_pct, like a reversal.
     turn_exit: Literal["stage"] | None = None
+    # ADR-091: "closed" makes an hourly account read its 4h trend only from closed 4h candles.
+    # Absent also counts the forming candle at its latest hourly close. 4h accounts ignore it.
+    trend_read: Literal["closed"] | None = None
 
     @model_validator(mode="after")
     def _markets_fit_venue(self) -> PerpsConfigFile:
@@ -174,6 +177,8 @@ class PerpsParams:
     reversal_breakout_bars: int | None = None
     # Optional (ADR-089): "stage" turns the coded market-turned exit on; None means off.
     turn_exit: str | None = None
+    # Optional (ADR-091): "closed" reads the trend from closed 4h candles only; None = off.
+    trend_read: str | None = None
     # Optional (ADR-079): once a trade is this many R in profit (on a bar's extreme), its stop
     # moves to the entry price, fees covered, before TP1; None means off.
     breakeven_at_r: Decimal | None = None
@@ -329,6 +334,7 @@ def resolve(cfg: PerpsConfigFile) -> PerpsParams:
         ai_authority=cfg.ai_authority,
         reversal_breakout_bars=cfg.reversal_breakout_bars,
         turn_exit=cfg.turn_exit,
+        trend_read=cfg.trend_read,
         contract_sizes={m.market: m.contract_size for m in cfg.markets if m.contract_size} or None,
         **values,
     )
@@ -455,6 +461,7 @@ def settings_summary(p: PerpsParams) -> dict[str, Any]:
         "ai_authority": p.ai_authority,
         "reversal_breakout_bars": p.reversal_breakout_bars,
         "turn_exit": p.turn_exit,
+        "trend_read": p.trend_read,
         "breakeven_at_r": None if p.breakeven_at_r is None else str(p.breakeven_at_r),
         "take_profit_1_chart_max_r": None
         if p.take_profit_1_chart_max_r is None

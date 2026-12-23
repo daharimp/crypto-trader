@@ -1,0 +1,54 @@
+EXP-2026-039 results (2026-12-23). Fewer trend flips, and no entries on the weakest setups.
+Coins BTC ETH SOL; real PaperPerpsAccount; live configs with the 8-16% size range set by the setup
+score; AI step, chart TP1, slow 30-day flip and funding not modelled. Candles: Binance spot klines
+(public archive). Past data, not a forecast.
+Cells: H4 = trend from closed 4h candles only; C2/C3 = follow a new side after 2/3 bars agree;
+F15/F30 = skip entries with a setup score under 0.15/0.30; "+" combines.
+Columns: dev 2020-10..2023 | hold 2024..2026-11-23 (return % a year) | recent = $ on 2026-12-22 from
+$10,000 on 2026-11-24; dd = max drawdown %, sh = Sharpe, n = trades, fl = closes on a trend flip.
+== main
+C2       |     134.8 dd 72.3 sh 1.31 n  969 fl 442 |      72.6 dd 82.8 sh 1.03 n  888 fl 424 |   12105.4 dd 35.0 sh 2.25 n   18 fl   1
+C3       |     115.5 dd 73.1 sh 1.23 n  921 fl 390 |      60.1 dd 77.4 sh 0.97 n  813 fl 343 |   12186.9 dd 35.0 sh 2.30 n   18 fl   1
+F15      |     145.4 dd 71.8 sh 1.34 n 1152 fl 644 |     104.6 dd 77.9 sh 1.17 n 1054 fl 625 |   12486.0 dd 35.0 sh 2.49 n   18 fl   1
+F30      |     159.6 dd 77.7 sh 1.39 n 1045 fl 562 |      94.1 dd 82.6 sh 1.13 n  954 fl 530 |   12486.0 dd 35.0 sh 2.49 n   18 fl   1
+BASE     |     162.5 dd 70.5 sh 1.40 n 1178 fl 668 |     105.7 dd 79.8 sh 1.17 n 1075 fl 645 |   12292.2 dd 35.0 sh 2.37 n   19 fl   2
+C2+F15   |     130.0 dd 71.6 sh 1.29 n  959 fl 438 |      76.7 dd 82.3 sh 1.05 n  878 fl 419 |   12328.0 dd 35.0 sh 2.39 n   18 fl   1
+   dev {'<.15': 'n57 win42% avg+3.1%', '<.30': 'n167 win38% avg-1.6%', '<.60': 'n500 win40% avg+1.2%', '>=.60': 'n454 win44% avg+7.7%'}
+   hold {'<.15': 'n60 win43% avg+5.9%', '<.30': 'n158 win39% avg+2.9%', '<.60': 'n460 win36% avg-1.1%', '>=.60': 'n397 win44% avg+6.9%'}
+   recent {'<.15': 'n1 win0% avg-19.3%', '<.60': 'n1 win100% avg+12.7%', '>=.60': 'n17 win41% avg+13.4%'}
+== degen
+C2       |     116.1 dd 94.3 sh 1.23 n 1535 fl 608 |       4.5 dd 94.5 sh 0.77 n 1484 fl 630 |   12172.5 dd 37.9 sh 2.15 n   30 fl   1
+C3       |     154.4 dd 89.6 sh 1.34 n 1432 fl 490 |       2.8 dd 94.5 sh 0.77 n 1403 fl 528 |   12452.8 dd 37.9 sh 2.29 n   31 fl   2
+H4       |     161.2 dd 90.4 sh 1.36 n 1495 fl 564 |       2.7 dd 95.1 sh 0.76 n 1429 fl 557 |   12389.2 dd 37.9 sh 2.26 n   30 fl   1
+F15      |      83.3 dd 94.3 sh 1.11 n 1845 fl 936 |     -39.3 dd 98.4 sh 0.43 n 1784 fl 942 |   12189.2 dd 37.9 sh 2.16 n   30 fl   1
+F30      |     104.2 dd 92.7 sh 1.19 n 1690 fl 818 |     -35.3 dd 98.4 sh 0.49 n 1620 fl 804 |   12512.4 dd 37.9 sh 2.31 n   30 fl   1
+BASE     |      96.4 dd 94.1 sh 1.16 n 1888 fl 969 |     -37.0 dd 98.3 sh 0.45 n 1831 fl 986 |   12228.0 dd 37.9 sh 2.18 n   30 fl   1
+H4+F15   |     157.3 dd 89.8 sh 1.35 n 1460 fl 540 |      -5.9 dd 95.8 sh 0.71 n 1410 fl 541 |   12621.7 dd 37.9 sh 2.37 n   30 fl   1
+H4+F30   |     111.8 dd 90.0 sh 1.22 n 1366 fl 479 |     -17.9 dd 97.2 sh 0.64 n 1302 fl 461 |   12621.7 dd 37.9 sh 2.37 n   30 fl   1
+   dev {'<.15': 'n89 win29% avg+0.6%', '<.30': 'n249 win37% avg-0.5%', '<.60': 'n791 win37% avg+1.6%', '>=.60': 'n759 win37% avg+3.9%'}
+   hold {'<.15': 'n89 win31% avg-0.8%', '<.30': 'n248 win36% avg+1.5%', '<.60': 'n756 win33% avg-1.8%', '>=.60': 'n738 win34% avg+3.2%'}
+   recent {'<.15': 'n1 win0% avg-30.0%', '<.60': 'n1 win100% avg+16.8%', '>=.60': 'n28 win50% avg+9.1%'}
+== spot-perps
+C2       |      62.3 dd 25.5 sh 1.67 n  674 fl 476 |      12.8 dd 17.0 sh 0.73 n  588 fl 502 |   10699.1 dd  5.6 sh 3.13 n    5 fl   2
+C3       |      76.3 dd 24.3 sh 1.85 n  611 fl 429 |      15.0 dd 16.7 sh 0.82 n  496 fl 404 |   10734.6 dd  5.6 sh 3.28 n    4 fl   1
+F15      |      71.9 dd 25.5 sh 1.86 n  873 fl 688 |      11.2 dd 20.1 sh 0.64 n  802 fl 716 |   10766.4 dd  5.6 sh 3.40 n    4 fl   1
+F30      |      88.1 dd 26.9 sh 2.04 n  770 fl 613 |      12.2 dd 20.9 sh 0.68 n  700 fl 620 |   10766.4 dd  5.6 sh 3.40 n    4 fl   1
+BASE     |      72.7 dd 25.5 sh 1.88 n  908 fl 718 |      11.3 dd 19.9 sh 0.65 n  820 fl 735 |   10734.6 dd  5.6 sh 3.27 n    5 fl   2
+C2+F15   |      63.1 dd 25.8 sh 1.68 n  659 fl 468 |      13.4 dd 16.9 sh 0.75 n  579 fl 496 |   10743.8 dd  5.6 sh 3.31 n    4 fl   1
+   dev {'<.15': 'n65 win35% avg-0.0%', '<.30': 'n175 win38% avg-0.7%', '<.60': 'n457 win39% avg+1.1%', '>=.60': 'n211 win42% avg+5.7%'}
+   hold {'<.15': 'n54 win48% avg+1.7%', '<.30': 'n159 win35% avg+0.2%', '<.60': 'n398 win32% avg+0.1%', '>=.60': 'n209 win37% avg+0.8%'}
+   recent {'<.15': 'n1 win0% avg-3.6%', '>=.60': 'n4 win75% avg+12.4%'}
+
+degen by calendar year, each from a fresh account: (return %, max drawdown %, trades); 2020 = Oct-Dec,
+2026 = to Dec 21
+BASE  2020 (133.3, 43, 154)  2021 (230.5, 63, 568)  2022 (-2.1, 79, 556)  2023 (21.7, 83, 619)
+      2024 (21.6, 77, 622)   2025 (-88.5, 94, 711)  2026 (116.6, 87, 533)
+H4    2020 (117.7, 44, 116)  2021 (338.0, 66, 441)  2022 (34.3, 75, 454)  2023 (61.7, 82, 492)
+      2024 (65.7, 80, 490)   2025 (-77.0, 92, 524)  2026 (235.7, 84, 448)
+
+Cross-check with the production session (trader.perps.audit_replay, hourly cycles, rules only):
+end equity / max drawdown % / opens / flips (run_exp039.py --session), off -> trend_read: closed
+degen     2026-11-24..12-22  11,619 / 40.5 / 31 / 1    -> 11,772 / 40.5 / 31 / 1
+degen     2026-06-01..08-01   9,732 / 65.1 / 104 / 51  -> 12,896 / 53.8 / 88 / 36
+degen     2025-02-01..04-01  20,752 / 30.5 / 64 / 34   -> 22,910 / 30.7 / 48 / 18
+degen-500 2026-11-24..12-22     629 / 52.0 / 21 / 1    ->    640 / 52.0 / 21 / 1

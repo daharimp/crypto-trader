@@ -16,9 +16,13 @@
 # on open positions (max_open_positions stays 6 and never binds). EXP-2026-035: three coins beat the
 # six on main and degen in both windows; four coins stopping together made the worst days. Sizes,
 # stops, leverage and ladder unchanged. A new coin list needs a new run, archived first (ADR-080).
+# v3 (proposed 2026-12-23, ADR-091, EXP-2026-039; merging the pull request approves it): the 4h
+# trend is read from closed 4h candles only, so the side can change at 00, 04, 08, 12, 16 and 20
+# UTC instead of every hour. Stops, take-profits, entries and the AI step still run every hour.
+# Sizes, stops, leverage and ladder unchanged; the run continues.
 schema_version: "1.0.0"
 kind: PerpsConfig
-version: 2
+version: 3
 venue: generic_perps
 mode: paper
 starting_collateral_usd: {value: 500, status: approved, ref: UD-43, approved_by: owner, approved_on: "2026-12-15", note: "owner: going live with about $500, aiming to grow it; this twin rehearses that on paper"}
@@ -52,3 +56,5 @@ risk:
 # ADR-059 (UD-36): the AI step may bank profit, tighten a stop, exit early, skip an entry or
 # allow a re-entry after a winning exit; it cannot open, size, or widen a stop. shadow = journal only.
 ai_decisions: act
+# ADR-091: read the 4h trend from closed 4h candles only; absent = also the forming one.
+trend_read: closed

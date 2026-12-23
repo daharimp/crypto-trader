@@ -50,9 +50,13 @@
 # file's stop, size range and ladder. A rules-only copy (account degen-rules, this file without the
 # AI) runs next to it; authority is pulled back for the rest of the run once this account trails
 # the copy by 5 points of return. Sizes, stops, leverage and ladder unchanged; the run continues.
+# v9 (proposed 2026-12-23, ADR-091, EXP-2026-039; merging the pull request approves it): the 4h
+# trend is read from closed 4h candles only, so the side can change at 00, 04, 08, 12, 16 and 20
+# UTC instead of every hour. Stops, take-profits, entries and the AI step still run every hour.
+# Sizes, stops, leverage and ladder unchanged; the run continues.
 schema_version: "1.0.0"
 kind: PerpsConfig
-version: 8
+version: 9
 venue: generic_perps
 mode: paper
 starting_collateral_usd: {value: 10000, status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-15", note: 'owner: "I want 10,000 in each account" (was $2,500)'}
@@ -90,3 +94,5 @@ risk:
 ai_decisions: act
 # ADR-087 (UD-47): with act, also cut at any R and open on a confirmed setup; absent = ADR-059.
 ai_authority: full
+# ADR-091: read the 4h trend from closed 4h candles only; absent = also the forming one.
+trend_read: closed

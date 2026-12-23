@@ -350,6 +350,7 @@ weight, ADR-070) when the coin passes the safety gates, and it simulates fills o
 side. Settings are in `configs/meme/moonbot.yaml` (risk values owner-approved 2026-12-15). The
 `moonbot` service refuses to run (exit 3) if a risk value is ever `TBD`. Trades, with the
 checks that passed, are in `data/logs/moonbot-events.jsonl`.
+Each coin is bought at most once per run, whichever pool it trades in (ADR-092).
 A free model reviews the open positions every 30 minutes (60 on the $500 twin) and each buy
 just before it fills (ADR-078): it may close, bank part, tighten a stop or skip a buy, never
 widen a stop or add size. Its answers are saved in `data/state/moonbot[-500]-ai.jsonl` so a

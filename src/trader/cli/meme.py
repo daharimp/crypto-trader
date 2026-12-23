@@ -255,16 +255,29 @@ def moonbot_run(
         )
         state = {}
     if "run_start" not in state:
+        started = datetime.now(UTC).isoformat()
         state = {
-            "run_start": datetime.now(UTC).isoformat(),
+            "run_start": started,
             "journaled_until": "",
             "version": params.version,
+            "one_buy_per_coin_from": started,
         }
+        _write_json(state_file, state)
+    elif "one_buy_per_coin_from" not in state:
+        # Reason: a restart replays the run, so a rule added mid-run must start now (ADR-092);
+        # applied from the run's start it would erase past trades and open positions.
+        state["one_buy_per_coin_from"] = datetime.now(UTC).isoformat()
         _write_json(state_file, state)
     advisor, grade_min, ai_status = _moonbot_advisor(
         account, root, lambda line: typer.echo(f"{tag} {line}")
     )
-    bot = Moonbot(params, trade_from=state["run_start"], advisor=advisor, ai_grade_min=grade_min)
+    bot = Moonbot(
+        params,
+        trade_from=state["run_start"],
+        advisor=advisor,
+        ai_grade_min=grade_min,
+        one_buy_per_coin_from=state["one_buy_per_coin_from"],
+    )
     tail = Tail(root.joinpath(*EVENTS_DIR))
     stop = {"now": False}
 

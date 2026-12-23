@@ -49,7 +49,7 @@ class PaperPerpsAccount:
     cooldown_until: dict[str, datetime] = field(default_factory=dict)
     # ADR-054: each market's confidence at this decision (0 to 1), set by the caller.
     confidence: dict[str, Decimal] = field(default_factory=dict)
-    # ADR-059: markets whose trade closed with a net gain today (the AI may re-enter them).
+    # ADR-059: markets whose last trade today closed with a net gain (the AI may re-enter them).
     won_today: set[str] = field(default_factory=set)
     # ADR-079: each market's confirmed 4h swing (highs, lows), set by the caller before
     # signals are applied; read only when TP1 is placed from the chart.
@@ -182,6 +182,7 @@ class PaperPerpsAccount:
                 # Reason: conservative paper model, the whole collateral is lost on liquidation.
                 self.realized_pnl_usd -= p.collateral_usd
                 del self.positions[m]
+                self.won_today.discard(m)  # ADR-090
                 self._log(
                     now,
                     "LIQUIDATED",
@@ -509,6 +510,8 @@ class PaperPerpsAccount:
         )
         if (net := p.realized_usd + pnl - close_fee - borrow) > 0:
             self.won_today.add(market)
+        else:  # Reason: a re-entry follows the last trade, not an earlier win (ADR-090).
+            self.won_today.discard(market)
         self._rest(market, net, clock or now, now)
         return True
 

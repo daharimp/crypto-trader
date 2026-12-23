@@ -1,0 +1,7 @@
+1. Entry skips on flip bars that were dropped as 'repeated coin'
+  paper           2026-12-21T16:02 ETH   short 24h move     n/a  trade -4.80 USD (still open)
+  spot-perps      2026-12-20T16:02 ETH   long  24h move  -3.57%  trade -33.72 USD (SIGNAL_CHANGED)
+   {'flip bars': 22, 'skips that now count': 2, 'skips still refused (ADR-082)': 5, 'closed trades': 1, 'losers': 1, 'net cents': -3372, 'repeated without a flip': 1}
+2. Applied re-entries and the coin's previous trade that UTC day
+  degen           2026-12-20T20:02 ETH   earlier today: short +50.88, long -194.93  re-entry: long -182.76 USD
+  degen-500       2026-12-20T18:04 ETH   earlier today: short +4.20, long -23.34  re-entry: long -23.17 USD

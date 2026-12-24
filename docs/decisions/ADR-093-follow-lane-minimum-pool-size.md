@@ -12,22 +12,25 @@ holder's sale does the same.
 
 ## Evidence (EXP-2026-040, `research/run_exp040.py`, `research/EXP-2026-040-results.txt`)
 
-The lane's own closed paper trades, grouped by the pool's liquidity at the buy. Only the 730 trades
-opened from 2026-12-18 02:00 to 2026-12-23 count, because fake prices were still booked before.
+The lane's own closed paper trades, grouped by the pool's liquidity at the buy: 729 trades opened
+from 2026-12-18 02:00 to 2026-12-23, after the fake-price guard of PR 139. One more trade is left
+out, because a repeated bad quote still passed that guard (coin D8Mhy3sn, a false +$1,215).
 
 | Pool at the buy | Trades | Mean per trade | Winners | Booked |
 |---|---|---|---|---|
 | Under $16,000 | 348 | -6.31% | 45% | -$3,370 |
-| $16,000 or more | 382 | +7.56% | 50% | +$3,359 |
+| $16,000 or more | 381 | +5.54% | 50% | +$2,144 |
 
-- The gap has the same sign in both halves of the period, and every floor from $14,000 to $20,000
-  gives a mean of +5% to +8% against +0.95% for all trades.
-- On Dec 20 the smaller pools did better, and on Dec 23 the two groups were about equal.
+- The larger pools did better in both halves of the period, and every floor from $14,000 to $20,000
+  gives a mean of +3.5% to +5.6% against -0.11% for all trades.
+- On Dec 20 the smaller pools did better.
 
-Limits. This is six days of one paper lane. The floor was chosen on the same trades it is measured
-on. Without its five best trades the kept group averages +2.98%, and its 95% range runs from +0.2%
-to +15.4%, so the lane may still lose money with the floor. The slots and wallet drops that a
-skipped buy would change are not modelled.
+What this does and does not show. Skipping small pools avoids trades that lost money in both halves.
+It does not show that the lane makes money with the floor: the 95% range of the kept trades is -1.2%
+to +12.2%, they lost 3.85% a trade in the first half, and without Dec 22 they average -0.97%.
+Without the best wallet they booked -$121. This is six days of one paper lane, the floor was chosen
+on the trades it is measured on, and the slots and wallet drops that a skipped buy would change are
+not modelled.
 
 ## Decision
 

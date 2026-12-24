@@ -2,13 +2,14 @@
 
 Reads the lane's own journal (``follow-events.jsonl`` in the ops repo) and groups its closed
 paper trades by the pool's liquidity at the buy. Only trades opened after ``FROM`` count: PR 139
-(merged 2026-12-18 01:12 UTC) removed the last known fake prices, so earlier rows are not usable.
+(merged 2026-12-18 01:12 UTC) stopped most fake prices. A trade closed at over ``MAX_X`` times its
+buy price is dropped and printed: a bad quote that repeats still passes that guard.
 
 Prints, per minimum pool size: trades kept, mean return per trade with a bootstrap 95% range
 (whole UTC hours resampled, because trades close together are not independent), the mean without
 the five best trades, the rug share, and the mean per day. Then, for the chosen floor, a
 permutation test (it treats trades as independent, so its p is too small), the dollars the lane
-booked on each side, and both halves of the period.
+booked on each side, the result without the best day and the best wallet, and both halves.
 
 Not modelled: a skipped buy frees a slot that another coin could have used, and changes which
 wallets are dropped after three losses. Past data, not a forecast.
@@ -27,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 FROM = "2026-12-18T02:00"
+MAX_X = 1000.0
 FLOORS = (0, 10_000, 12_000, 14_000, 15_000, 16_000, 18_000, 20_000, 25_000)
 Trade = dict[str, Any]
 
@@ -40,6 +42,10 @@ def trades(path: Path) -> list[Trade]:
             opened[(e["mint"], e["ts"])] = e
         elif e["type"] == "CLOSED" and e["opened"] >= FROM:
             o = opened[(e["mint"], e["opened"])]
+            if e["price"] > MAX_X * o["price"]:
+                print(f"dropped, fake price: {e['mint'][:8]} bought {o['price']}, closed "
+                      f"{e['price']}, booked ${e['pnl_usd']:+,.0f}")  # fmt: skip
+                continue
             out.append({**e, "liq": float(o["liquidity_usd"]), "wallet": o["wallet"]})
     return sorted(out, key=lambda t: t["opened"])
 
@@ -93,6 +99,20 @@ def main(path: Path, floor: float) -> None:
     for name, part in (("under", [t for t in rows if t["liq"] < floor]),
                        ("at or over", [t for t in rows if t["liq"] >= floor])):  # fmt: skip
         print(f"booked by the lane, {name}: ${sum(t['pnl_usd'] for t in part):+,.0f}")
+    best_day = max(days, key=lambda d: sum(t["pnl_usd"] for t in rows if t["opened"][:10] == d))
+    totals = defaultdict(float)
+    for t in rows:
+        totals[t["wallet"]] += t["pnl_usd"]
+    top = max(totals, key=lambda w: totals[w])
+    for name, part in (
+        (f"without {best_day}", [t for t in rows if t["opened"][:10] != best_day]),
+        (f"without wallet {top[:8]}", [t for t in rows if t["wallet"] != top]),
+    ):
+        for side, q in (("under", [t for t in part if t["liq"] < floor]),
+                        ("at or over", [t for t in part if t["liq"] >= floor])):  # fmt: skip
+            print(f"{name}, {side}: n {len(q)} mean "
+                  f"{statistics.mean(t['pnl_pct'] for t in q):+.2f}% "
+                  f"${sum(t['pnl_usd'] for t in q):+,.0f}")  # fmt: skip
     half = len(rows) // 2
     for name, part in (("first half", rows[:half]), ("second half", rows[half:])):
         a = [t["pnl_pct"] for t in part if t["liq"] < floor]

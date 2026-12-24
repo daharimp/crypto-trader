@@ -166,13 +166,22 @@ def follow_run(
         )
         state = {}
     if "run_start" not in state:
+        started = datetime.now(UTC).isoformat()
         state = {
-            "run_start": datetime.now(UTC).isoformat(),
+            "run_start": started,
             "journaled_until": "",
             "version": params.version,
+            "min_liquidity_from": started,
         }
         _write_json(state_file, state)
-    lane = FollowLane(params, trade_from=state["run_start"])
+    elif "min_liquidity_from" not in state:
+        # Reason: a restart replays the run, so a filter added mid-run must start now (ADR-093);
+        # applied from the run's start it would erase past trades and open positions.
+        state["min_liquidity_from"] = datetime.now(UTC).isoformat()
+        _write_json(state_file, state)
+    lane = FollowLane(
+        params, trade_from=state["run_start"], min_liquidity_from=state["min_liquidity_from"]
+    )
     tail = Tail(root.joinpath(*WATCH_DIR))
     stop = {"now": False}
 

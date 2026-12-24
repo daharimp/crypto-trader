@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from tests.unit.test_meme_follow import ROOT, _buy, _lane, _price, _run, _sell
+from tests.unit.test_meme_follow import ROOT, _buy, _lane, _price, _run, _sell, _t
 from trader.meme.sources import TRUSTED_QUOTES, parse_pairs
 from trader.meme.walletwatch import WSOL, WatchState, load_watch_settings
 
@@ -106,6 +106,7 @@ def test_price_rows_name_their_pair() -> None:
 def test_one_absurd_quote_does_not_fill_the_ladder() -> None:
     # The Dec 17 case: bought at about $0.0000129, then one quote said $433.95.
     lane = _lane()
+    lane.min_liquidity_from = _t(60)  # bought before the pool floor existed (ADR-093)
     _run(lane, [_buy(0), _price(3, 1.245e-05, liq=15_669.73)])
     rows = _run(lane, [_price(20, 433.95, liq=200_000.0)])
     assert [r["type"] for r in rows] == ["PRICE_HELD"]

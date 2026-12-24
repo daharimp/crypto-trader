@@ -42,3 +42,5 @@ filters:
   list_max_wallets: 100
   # A buy seen more than 30 s after it landed on chain is not copied (the watch logs lag_s).
   max_signal_lag_s: 30
+  # ADR-093 (2026-12-24): min_liquidity_usd defaults to 16000 in code, so the version stays 1
+  # and the running paper run is not reset. A coin in a smaller pool is skipped.

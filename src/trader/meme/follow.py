@@ -12,7 +12,8 @@ top. Exits, checked on every price: the owner's 30% stop, a third sold at each o
 and, first of all, any followed wallet in the position selling: the lane sells everything on
 the next price. A wallet whose last ``drop_after_losses`` followed trades all lost is no longer
 followed in this run (wash and decoy wallets fall out this way). A price more than
-``max_tick_jump_x`` times the last one is held until the next price confirms it.
+``max_tick_jump_x`` times the last one is held until the next price confirms it. A coin whose
+pool holds less than ``min_liquidity_usd`` at the buy is skipped (ADR-093).
 """
 
 from __future__ import annotations
@@ -54,6 +55,8 @@ class FollowFilters(BaseModel):
     # A price more than this many times the last one is held until the next price confirms
     # it (within 2x). A single bad quote cannot fill the take-profit ladder.
     max_tick_jump_x: float = Field(default=20, gt=1)
+    # ADR-093: a coin whose pool holds less than this at the buy is skipped.
+    min_liquidity_usd: float = Field(default=16_000, ge=0)
 
 
 class FollowParams(BaseModel):
@@ -196,6 +199,9 @@ class FollowLane:
 
     p: FollowParams
     trade_from: str | None = None
+    # When ``min_liquidity_usd`` starts (ADR-093); earlier buys replay as they happened.
+    # None applies it throughout.
+    min_liquidity_from: str | None = None
     cash: float = 0.0
     coins: dict[str, _Coin] = field(default_factory=dict)
     positions: dict[str, FollowPosition] = field(default_factory=dict)
@@ -306,6 +312,9 @@ class FollowLane:
             return self._skip(mint, coin, now, "max_open_positions")
         if coin.liquidity <= 0:
             return self._skip(mint, coin, now, "no_liquidity")  # nothing to buy from
+        floor_on = self.min_liquidity_from is None or now >= self.min_liquidity_from
+        if floor_on and coin.liquidity < f.min_liquidity_usd:
+            return self._skip(mint, coin, now, "small_pool")
         return self._open(mint, coin, now)
 
     def _hold_jump(

@@ -13,8 +13,9 @@ no working stop or time limit.
 
 ## Evidence (`follow-events.jsonl`, run since 2026-12-17)
 
-The journal holds 1,173 closes and the time limit is 30 minutes. Three positions outlived it
-by more than two minutes. Each was open when a pull request merged, which deploys within minutes:
+The time limit is 30 minutes. In the journal (1,173 closes, some rewritten by earlier replays) three
+positions outlived it by more than two minutes. Each was open when a pull request merged, which
+deploys within minutes. The restart is inferred from that timing; the code explains it.
 
 | Coin | Bought (UTC) | Merge | Result |
 |---|---|---|---|
@@ -34,7 +35,9 @@ the last list. The cap on priced coins is unchanged.
 ## Consequences
 
 - Exits keep running through a restart. No stop, size, slot, take-profit or time limit changes.
-- After the deploy the two old positions close at their real price if DexScreener still lists the
-  coin, so the lane's equity may drop by up to their current value.
+- After the deploy the two old positions close on the first price, if DexScreener still lists the
+  coin. The usual guards apply: a price over 20 times the old one is held and the time limit closes
+  at the old price; a pool without liquidity books a full loss. The lane's equity may drop by up to
+  their current value.
 - A coin with no listed pair still gets no price and stays open. How to book such a position is a
   separate decision.

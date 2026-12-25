@@ -42,6 +42,14 @@ def test_a_restarted_watch_prices_the_open_position_and_the_time_limit_runs(
     assert rows[-1]["reason"] == "time_stop" and lane.positions == {}
 
 
+def test_a_first_price_after_a_long_gap_closes_at_that_price() -> None:
+    lane = _lane()
+    _run(lane, [_buy(0), _price(3, 1.0)])
+    rows = _run(lane, [_price(7 * 86_400, 0.2)])
+    assert rows[-1]["type"] == "CLOSED" and rows[-1]["price"] == pytest.approx(0.2)
+    assert rows[-1]["pnl_usd"] < 0
+
+
 def test_held_coins_come_first_once_each_and_respect_the_cap(tmp_path: Path) -> None:
     state = _state()
     state.recent = {f"R{i}": _t(i) for i in range(100)}
@@ -73,7 +81,8 @@ def test_the_loop_asks_for_the_held_coin(tmp_path: Path) -> None:
     _summary(tmp_path / "follow-summary.json", ["OLD"])
 
     class Dex:
-        asked: list[str] = []
+        def __init__(self) -> None:
+            self.asked: list[str] = []
 
         def pairs(self, coins: list[str], quotes: Any) -> dict[str, dict[str, Any]]:
             self.asked += coins

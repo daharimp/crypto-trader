@@ -147,6 +147,7 @@ class WatchState:
     counts: dict[str, int] = field(default_factory=dict)
     muted: set[str] = field(default_factory=set)  # bot-like wallets, no longer followed
     swaps: dict[str, list[float]] = field(default_factory=dict)  # wallet -> recent swap times
+    open_coins: list[str] = field(default_factory=list)  # coins the follow lane holds now
 
     def _count(self, key: str, n: int = 1) -> None:
         self.counts[key] = self.counts.get(key, 0) + n
@@ -167,6 +168,21 @@ class WatchState:
         changed = wallets != self.followed
         self.followed = wallets
         return changed
+
+    def load_open(self, path: Path) -> None:
+        """
+        Read the coins the follow lane holds (its summary file), so they keep being priced.
+
+        A missing or unreadable file keeps the last list.
+        """
+        # Reason: ``recent`` lives in memory, so a restart forgot every coin bought before it.
+        # Three positions lost their price that way on Dec 17 and 18; the lane acts only on
+        # prices, so their stop and time limit could not run (ADR-094).
+        try:
+            rows = json.loads(path.read_text(encoding="utf-8"))["open"]
+            self.open_coins = [str(r["mint"]) for r in rows]
+        except (OSError, ValueError, KeyError, TypeError):
+            return
 
     def note_swap(self, wallet: str, clock_s: float) -> bool:
         """
@@ -217,13 +233,13 @@ class WatchState:
         return rows
 
     def coins_to_price(self, now: str) -> list[str]:
-        """Coins a followed wallet bought within ``price_for_min``, newest first."""
+        """Coins the lane holds, then those bought within ``price_for_min``, newest first."""
         horizon = self.s.price_for_min * 60
         for mint, when in list(self.recent.items()):
             if (_ts(now) - _ts(when)).total_seconds() > horizon:
                 del self.recent[mint]
         newest = sorted(self.recent, key=lambda m: self.recent[m], reverse=True)
-        return newest[: self.s.max_priced_coins]
+        return list(dict.fromkeys(self.open_coins + newest))[: self.s.max_priced_coins]
 
     def on_prices(self, pairs: dict[str, dict[str, Any]], now: str) -> list[dict[str, Any]]:
         """``PRICE`` rows from a DexScreener answer."""

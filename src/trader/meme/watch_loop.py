@@ -61,6 +61,7 @@ class WatchLoop:
         self.queue: asyncio.Queue[tuple[str, str, float]] = asyncio.Queue(maxsize=5000)
         self.subs: dict[int, str] = {}
         self.to_mute: list[str] = []
+        self.open_file = state_file.with_name("follow-summary.json")  # the follow lane's
         self.muted_file = state_file.with_name("meme-watch-muted.json")
         self.last_msg: str | None = None
 
@@ -252,6 +253,7 @@ class WatchLoop:
 
     async def _prices(self) -> None:
         while True:
+            self.state.load_open(self.open_file)
             coins = self.state.coins_to_price(_now())
             for i in range(0, len(coins), DEX_BATCH):
                 try:

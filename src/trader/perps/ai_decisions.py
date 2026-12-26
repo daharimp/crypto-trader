@@ -34,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from . import ai_authority, ai_lessons, ai_pairing, ai_ta, entry_review, position_check
 from .backtest import Bar
 from .math import PerpSide, fee_usd, pnl_usd
+from .risk import contract_fits
 from .simulator import PaperPerpsAccount
 
 HUNDRED = Decimal(100)
@@ -243,13 +244,24 @@ def questions(
     asked, every open position is included so the model sees the whole account; with
     ``act_from_r`` set, one below that many R comes with ``may_act`` False (ADR-076).
     With ``full`` (ADR-087) every bar is asked, every position may be acted on, and each
-    coin with no position and no entry due comes as a ``flat`` question.
+    coin with no position and no entry due comes as a ``flat`` question. A coin without a
+    position that the account is too small to open is never asked about (ADR-095).
     """
     entries: list[Question] = []
     trigger = False
+    equity = acct.equity(fills)
+    too_small = {
+        m
+        for m in targets
+        if m not in acct.positions
+        and m in fills
+        and not contract_fits(acct.params, equity, m, fills[m])
+    }
     for m, side in targets.items():
         held = acct.positions.get(m)
         if side is None or (held is not None and held.side == side):
+            continue
+        if m in too_small:  # Reason: the risk check refuses it whatever the model says.
             continue
         waiting = m in acct.stopped_today or clock < acct.cooldown_until.get(m, clock)
         if not waiting:
@@ -274,7 +286,7 @@ def questions(
     if full:
         asked = {q.market for q in entries}
         for m, side in targets.items():
-            if m in acct.positions or m in asked or m not in fills:
+            if m in acct.positions or m in asked or m not in fills or m in too_small:
                 continue
             flat_q.append(Question(m, "flat", side if side is not None else PerpSide.LONG))
     return [*held_q, *entries, *flat_q]

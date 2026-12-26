@@ -211,6 +211,32 @@ def whole_contracts(
     return min(need, room), whole.quantize(cent, ROUND_DOWN)
 
 
+def contract_fits(params: PerpsParams, equity_usd: Decimal, market: str, mark: Decimal) -> bool:
+    """
+    False when even the largest allowed position cannot carry one contract (ADR-095).
+
+    The best case for ``whole_contracts``: the per-position cap posted in full, at
+    ``max_leverage``, with cash to spare. Below that, ``size_open`` always gives size 0.
+
+    Args:
+        params (PerpsParams): Resolved parameters.
+        equity_usd (Decimal): Account equity.
+        market (str): Market, e.g. ``ETH``.
+        mark (Decimal): Price the position would open at.
+
+    Returns:
+        bool: True when one contract could fit, or the market has no contract size.
+    """
+    contract = (params.contract_sizes or {}).get(market)
+    if contract is None:
+        return True
+    cent = Decimal("0.01")
+    cap = (equity_usd * params.max_collateral_per_position_pct / HUNDRED).quantize(cent, ROUND_DOWN)
+    # Reason: a close between this check and the open rounds to the cent, which can lift the cap
+    # by one cent; a doubtful trade counts as fitting.
+    return (contract * mark / params.max_leverage).quantize(cent, ROUND_UP) <= cap + cent
+
+
 def check_open(
     params: PerpsParams, account: AccountView, proposal: OpenProposal
 ) -> PerpRiskDecision:

@@ -34,7 +34,7 @@ from .ai_authority import guard as authority_guard
 from .ai_decisions import AiTradeDecisions, Ask
 from .ai_decisions import step as ai_step
 from .ai_ta import TaAnalyst
-from .approval_gate import Gate, ai_reasons, announce, expire_old, mid_bar_opens
+from .approval_gate import Gate, ai_reasons, announce, decide_now, expire_old, mid_bar_opens
 from .approval_gate import propose as propose_entry
 from .approval_gate import tend as tend_approvals
 from .approvals import Proposal
@@ -531,6 +531,9 @@ class PerpsSession:
                 if proposed_steers:
                     # Reason: an AI open waiting for a tap is neither opened nor refused yet.
                     self.meta.setdefault("ai_steer", {}).update(proposed_steers)
+                if gate is not None and gate.made and gate.wait_minutes() == 0:
+                    # Owner, 2026-12-18: no wait; the confidence rule decides at once.
+                    decide_now(gate, acct, self.meta, fills, at)
                 acct.check_day_loss(fills, at)
                 equity = acct.equity(fills)
                 peak = max(Decimal(self.meta["peak_equity_usd"]), equity)
@@ -564,7 +567,7 @@ class PerpsSession:
         for e in events:
             if e["event"] in NOTIFY or (e["event"] == "AI_DECISION" and e.get("applied")):
                 self.notify(describe(e))
-        if self.approval is not None and self.approval.made:
+        if self.approval is not None and (self.approval.made or self.approval.decided):
             announce(self.approval, self.approval_notify, self.notify)  # ADR-088
         return events
 

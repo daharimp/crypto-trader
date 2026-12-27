@@ -9,7 +9,7 @@ from decimal import Decimal as D
 from pathlib import Path
 from typing import Any
 
-from tests.perps_support import T0, fixture_params
+from tests.perps_support import T0, fixture_params, no_stop_params
 from tests.unit.test_perps_session import DOWN, Feed, _session
 from trader.perps import ai_decisions as ai
 from trader.perps.account_state import dump_account, load_account
@@ -289,6 +289,37 @@ def test_an_account_without_a_ladder_is_still_asked_about_its_winners() -> None:
     up = {**M, "SOL": p.entry_price + 2 * (p.entry_price - stop)}
     assert ai.r_now(a, "SOL", up["SOL"]) == 2
     assert [(q.market, q.kind) for q in _q(a, up)] == [("SOL", "position")]
+
+
+def test_a_winner_without_a_ladder_is_still_asked_about_after_the_ai_tightens_its_stop() -> None:
+    # ADR-096: the moved stop used to erase R, so the coin no longer triggered a question
+    # and the AI could not bank profit on it.
+    a = PaperPerpsAccount.start(fixture_params(stop_loss_pct_of_collateral="30"), T0)
+    assert a.open("SOL", PerpSide.LONG, M, T0).approved
+    p = a.positions["SOL"]
+    first, unit = a.stop_price(p), ai.r_unit(a, "SOL")
+    assert first is not None and unit is not None
+    up = {**M, "SOL": p.entry_price + 2 * unit}
+    tight = p.entry_price + unit
+    call = {"market": "SOL", "action": "tighten_stop", "stop_price": str(tight)}
+    ai.apply(a, _answer(call), _q(a, up), up, T0, T0, "act", "m")
+    assert a.stop_price(p) == tight and p.initial_stop is None
+    assert ai.r_unit(a, "SOL") == unit and ai.r_now(a, "SOL", up["SOL"]) == 2
+    assert [(q.market, q.kind) for q in _q(a, up)] == [("SOL", "position")]
+    below = {**M, "SOL": p.entry_price + unit / 2}
+    assert _q(a, below) == []  # edge: under 1R nothing is asked, as before
+    size = p.size_usd
+    bank = {"market": "SOL", "action": "take_profit", "close_pct": 50}
+    ai.apply(a, _answer(bank), _q(a, up), up, T0, T0, "act", "m")
+    assert a.events[-1]["applied"] and p.size_usd < size
+    assert a.stop_price(p) == tight  # the tightened stop itself never moves back
+
+
+def test_r_is_unknown_when_the_account_has_no_stop() -> None:
+    a = PaperPerpsAccount.start(no_stop_params(), T0)
+    assert a.open("SOL", PerpSide.LONG, M, T0).approved
+    a.positions["SOL"].moved_stop = D(101)
+    assert ai.r_unit(a, "SOL") is None
 
 
 def _q_act(a: PaperPerpsAccount, fills: dict[str, D]) -> list[ai.Question]:

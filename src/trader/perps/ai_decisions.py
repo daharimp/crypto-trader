@@ -24,7 +24,7 @@ its rules alone, exactly as before. ``shadow`` mode asks and journals but change
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
@@ -210,10 +210,11 @@ def r_unit(acct: PaperPerpsAccount, m: str) -> Decimal | None:
     """
     p = acct.positions[m]
     first = p.initial_stop
-    if first is None and p.moved_stop is None:
-        # Reason: without a ladder nothing records the first stop, but the stop the account
-        # enforces is still there; its distance is a fair R (ADR-060).
-        first = acct.stop_price(p)
+    if first is None:
+        # Reason: without a ladder nothing records the first stop, but the configured stop's
+        # distance is a fair R (ADR-060). Read it without the moved stop: once the AI had
+        # tightened one, R was lost and it was no longer asked about its winner (ADR-096).
+        first = acct.stop_price(replace(p, moved_stop=None))
     if first is None or first == p.entry_price:
         return None
     return abs(p.entry_price - first)

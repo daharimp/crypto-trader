@@ -25,16 +25,19 @@ The accounts' own journals, 2026-12-15 to 2026-12-27 00:02 UTC:
 
 ## Decision
 
-`ai_decisions.r_unit` reads the configured stop's distance without the moved stop, so R is the
-same before and after the AI tightens.
+`ai_decisions.r_unit` reads the configured stop's distance without the moved stop, so the
+AI tightening a stop no longer changes R. (R still shrinks slightly as borrow fees accrue.)
 
 ## Consequences
 
 - The spot-perps accounts ask about such a winner on every 4h bar, at most six more AI rounds a
   day per account, inside the existing call budgets and the $1 a day cap.
-- The AI may bank part of it, tighten further, or close it, as it already may on any position at
-  1R or more. Grades of those calls are in R again instead of percent.
+  On a day already near the cap (2026-12-25 reached $0.967) this brings the free models sooner.
+- The AI may bank part of such a winner. Tightening further or closing it was already allowed on
+  the bars it was asked. Grades of those calls are in R again instead of percent.
+- One permission gets narrower: below 1R such a position may now only be held, like every other
+  (ADR-076). With R unknown the AI could still have acted there. No past call is affected.
 - The stop in force does not move because of this change. No stop, size, leverage, ladder or loss
   limit changes and no run is reset.
-- Accounts with a ladder (main, degen and their $500 twins) save the first stop and are unchanged.
+- Accounts with a ladder (main, degen, their $500 twins and main-hybrid) save the first stop and are unchanged.
 - Undo: revert this commit.

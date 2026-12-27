@@ -315,6 +315,20 @@ def test_a_winner_without_a_ladder_is_still_asked_about_after_the_ai_tightens_it
     assert a.stop_price(p) == tight  # the tightened stop itself never moves back
 
 
+def test_a_tightened_position_below_1r_may_only_be_held_without_a_ladder() -> None:
+    # ADR-096: with R unknown the AI could still act here, unlike on any other position.
+    a = PaperPerpsAccount.start(fixture_params(stop_loss_pct_of_collateral="30"), T0)
+    assert a.open("SOL", PerpSide.LONG, M, T0).approved
+    p, unit = a.positions["SOL"], ai.r_unit(a, "SOL")
+    assert unit is not None
+    p.moved_stop = p.entry_price
+    fills = {**M, "SOL": p.entry_price + unit / 5}
+    qs = _q_act(a, fills)
+    assert [(q.market, q.may_act) for q in qs] == [("SOL", False), ("ETH", True)]
+    ai.apply(a, _answer({"market": "SOL", "action": "close"}), qs, fills, T0, T0, "act", "m")
+    assert "SOL" in a.positions and "act_from_r" in a.events[-1]["refused"]
+
+
 def test_r_is_unknown_when_the_account_has_no_stop() -> None:
     a = PaperPerpsAccount.start(no_stop_params(), T0)
     assert a.open("SOL", PerpSide.LONG, M, T0).approved

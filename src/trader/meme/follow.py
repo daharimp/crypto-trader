@@ -13,7 +13,8 @@ and, first of all, any followed wallet in the position selling: the lane sells e
 the next price. A wallet whose last ``drop_after_losses`` followed trades all lost is no longer
 followed in this run (wash and decoy wallets fall out this way). A price more than
 ``max_tick_jump_x`` times the last one is held until the next price confirms it. A coin whose
-pool holds less than ``min_liquidity_usd`` at the buy is skipped (ADR-093).
+pool holds less than ``min_liquidity_usd`` at the buy is skipped (ADR-093). A held coin without
+a price for ``unpriced_close_min`` minutes is booked as a full loss (ADR-098).
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from trader.meme.follow_unpriced import UnpricedClock
 from trader.meme.wallets import ScamBook, WalletBook
 
 
@@ -57,6 +59,8 @@ class FollowFilters(BaseModel):
     max_tick_jump_x: float = Field(default=20, gt=1)
     # ADR-093: a coin whose pool holds less than this at the buy is skipped.
     min_liquidity_usd: float = Field(default=16_000, ge=0)
+    # ADR-098: a held coin without a price for this long is closed at zero.
+    unpriced_close_min: float = Field(default=30, gt=0)
 
 
 class FollowParams(BaseModel):
@@ -202,6 +206,8 @@ class FollowLane:
     # When ``min_liquidity_usd`` starts (ADR-093); earlier buys replay as they happened.
     # None applies it throughout.
     min_liquidity_from: str | None = None
+    # The same for closing coins without a price (ADR-098).
+    unpriced_from: str | None = None
     cash: float = 0.0
     coins: dict[str, _Coin] = field(default_factory=dict)
     positions: dict[str, FollowPosition] = field(default_factory=dict)
@@ -213,6 +219,7 @@ class FollowLane:
     def __post_init__(self) -> None:
         """Start with the approved paper balance."""
         self.cash = float(self.p.starting_balance_usd)
+        self.unpriced = UnpricedClock(self.p.filters.unpriced_close_min, self.unpriced_from)
 
     def equity(self) -> float:
         """Cash plus open positions at their last price."""
@@ -247,7 +254,10 @@ class FollowLane:
         if e.get("type") == "WALLET_TRADE":
             return self._on_trade(mint, coin, e, now)
         if e.get("type") == "PRICE":
-            return self._on_price(mint, coin, e, now)
+            rows = self._on_price(mint, coin, e, now)
+            for gone in self.unpriced.tick(now, mint, self.positions):
+                rows.append(self._close(gone, self.coins[gone], 0.0, now, "unpriced"))
+            return rows
         return []
 
     def _trading(self, now: str) -> bool:

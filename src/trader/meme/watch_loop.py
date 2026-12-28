@@ -61,6 +61,7 @@ class WatchLoop:
         self.queue: asyncio.Queue[tuple[str, str, float]] = asyncio.Queue(maxsize=5000)
         self.subs: dict[int, str] = {}
         self.to_mute: list[str] = []
+        self.to_snap: asyncio.Queue[tuple[str, str]] = asyncio.Queue()
         self.open_file = state_file.with_name("follow-summary.json")  # the follow lane's
         self.muted_file = state_file.with_name("meme-watch-muted.json")
         self.last_msg: str | None = None
@@ -104,6 +105,7 @@ class WatchLoop:
             workers = [
                 asyncio.create_task(self._reader(http)),
                 asyncio.create_task(self._prices()),
+                asyncio.create_task(self._holders()),
                 asyncio.create_task(self._beats()),
             ]
             backoff = 1.0
@@ -254,6 +256,10 @@ class WatchLoop:
     async def _prices(self) -> None:
         while True:
             self.state.load_open(self.open_file)
+            for mint, when in self.state.new_snapshots():
+                self.to_snap.put_nowait((mint, when))
+                if when == "sale":
+                    self._write([{"type": "HOLD_WATCH", "ts": _now(), "mint": mint}])
             coins = self.state.coins_to_price(_now())
             for i in range(0, len(coins), DEX_BATCH):
                 try:
@@ -266,6 +272,19 @@ class WatchLoop:
                     continue
                 self._write(self.state.on_prices(pairs, _now()))
             await asyncio.sleep(self.s.price_every_s)
+
+    async def _holders(self) -> None:
+        """Read the top holders of coins the lane just bought or sold (ADR-099), one at a time."""
+        while True:
+            mint, when = await self.to_snap.get()
+            try:
+                report = await asyncio.to_thread(self.sources.safety, mint)
+            except (OSError, ValueError):
+                self.state._count("holder_reads_failed")
+                continue  # Reason: a late read would not show the moment; the study says unknown
+            row = {"type": "HOLDERS", "ts": _now(), "mint": mint, "when": when}
+            self._write([{**row, "holders": report["top_holders"]}])
+            self.state._count("holder_reads")
 
     async def _beats(self) -> None:
         while True:

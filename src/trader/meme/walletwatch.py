@@ -13,6 +13,8 @@ It holds no keys and signs nothing; it cannot trade. Followed wallets come from
 
 - ``WALLET_TRADE``: wallet, coin, buy or sell, tokens, SOL, signature.
 - ``PRICE``: a coin's DexScreener price, liquidity and pair age.
+- ``HOLD_WATCH``: a coin the lane sold that keeps being priced for the hold study (ADR-099).
+- ``HOLDERS``: the top holders of a coin the lane just bought or sold (RugCheck, ADR-099).
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 WSOL = "So11111111111111111111111111111111111111112"
 LAMPORTS = 1_000_000_000
+MAX_HOLD_COINS = 30  # one more DexScreener call per round at most
 
 
 class WatchSettings(BaseModel):
@@ -148,6 +151,8 @@ class WatchState:
     muted: set[str] = field(default_factory=set)  # bot-like wallets, no longer followed
     swaps: dict[str, list[float]] = field(default_factory=dict)  # wallet -> recent swap times
     open_coins: list[str] = field(default_factory=list)  # coins the follow lane holds now
+    hold_coins: list[str] = field(default_factory=list)  # sold coins the hold study still follows
+    snapped: dict[tuple[str, str], None] = field(default_factory=dict)  # (coin, "open"/"sale")
 
     def _count(self, key: str, n: int = 1) -> None:
         self.counts[key] = self.counts.get(key, 0) + n
@@ -179,10 +184,22 @@ class WatchState:
         # Three positions lost their price that way on Dec 17 and 18; the lane acts only on
         # prices, so their stop and time limit could not run (ADR-094).
         try:
-            rows = json.loads(path.read_text(encoding="utf-8"))["open"]
-            self.open_coins = [str(r["mint"]) for r in rows]
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.open_coins = [str(r["mint"]) for r in data["open"]]
+            hold = (data.get("hold_study") or {}).get("watching") or []
+            self.hold_coins = [str(m) for m in hold][:MAX_HOLD_COINS]
         except (OSError, ValueError, KeyError, TypeError):
             return
+
+    def new_snapshots(self) -> list[tuple[str, str]]:
+        """Coins just bought (``open``) or just sold (``sale``) whose holders to read, once each."""
+        wanted = [(m, "open") for m in self.open_coins] + [(m, "sale") for m in self.hold_coins]
+        new = [w for w in wanted if w not in self.snapped]
+        for w in new:
+            self.snapped[w] = None
+        while len(self.snapped) > 5000:
+            self.snapped.pop(next(iter(self.snapped)))
+        return new
 
     def note_swap(self, wallet: str, clock_s: float) -> bool:
         """
@@ -233,13 +250,19 @@ class WatchState:
         return rows
 
     def coins_to_price(self, now: str) -> list[str]:
-        """Coins the lane holds, then those bought within ``price_for_min``, newest first."""
+        """
+        Coins the lane holds, then those bought within ``price_for_min``, newest first.
+
+        The hold study's coins (ADR-099) come on top of the cap, so they never push out a coin
+        the lane may buy.
+        """
         horizon = self.s.price_for_min * 60
         for mint, when in list(self.recent.items()):
             if (_ts(now) - _ts(when)).total_seconds() > horizon:
                 del self.recent[mint]
         newest = sorted(self.recent, key=lambda m: self.recent[m], reverse=True)
-        return list(dict.fromkeys(self.open_coins + newest))[: self.s.max_priced_coins]
+        coins = list(dict.fromkeys(self.open_coins + newest))[: self.s.max_priced_coins]
+        return list(dict.fromkeys(coins + self.hold_coins))
 
     def on_prices(self, pairs: dict[str, dict[str, Any]], now: str) -> list[dict[str, Any]]:
         """``PRICE`` rows from a DexScreener answer."""

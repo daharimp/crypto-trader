@@ -40,5 +40,9 @@ class UnpricedClock:
         self.last = now
         if self.since is not None and now < self.since:
             return []
+        # Reason: one answer prices many coins at the same time, one row each. Judging only what
+        # was due before this answer lets a price later in the answer that reaches the limit count.
+        limit = self.limit_min * 60
+        due = [m for m in held if gap and m != priced and self.waited_s.get(m, 0.0) >= limit]
         self.waited_s = {m: self.waited_s.get(m, 0.0) + gap for m in held if m != priced}
-        return [m for m, s in self.waited_s.items() if s >= self.limit_min * 60]
+        return due

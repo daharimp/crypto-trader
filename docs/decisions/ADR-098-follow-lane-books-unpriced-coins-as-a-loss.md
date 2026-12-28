@@ -24,7 +24,7 @@ still counted in the lane's equity at their old price ($432 on Dec 25) and held 
 
 ## Consequences
 
-- About 30 minutes after the deploy the two coins close, unless a price arrives first. They cost
+- The two coins close after 30 minutes of working feed from the deploy, unless a price arrives. They cost
   $331; equity drops by their old value and two slots open.
 - The loss counts toward dropping the wallet that led the trade, like any other loss.
 - No stop, size, slot count, take-profit or time limit changes, and no run is reset.

@@ -57,6 +57,23 @@ def test_a_price_starts_the_count_again() -> None:
     assert list(lane.positions) == ["M1"]
 
 
+def test_a_price_in_the_answer_that_reaches_the_limit_saves_the_coin() -> None:
+    lane = _lane()
+    lane.positions["M1"].opened = _t(3600)  # keep the time limit out of this test
+    assert _run(lane, _others(3, 29.9)) == []
+    last = 3 + 30 * 60
+    assert _run(lane, [_price(last, 1.0, "OTHER"), _price(last, 1.0)]) == []
+    assert list(lane.positions) == ["M1"]
+
+
+def test_two_coins_due_together_both_close() -> None:
+    lane = _lane()
+    _run(lane, [_buy(4, "M2"), _price(7, 1.0, "M2")])
+    rows = _run(lane, _others(7, 31))
+    assert sorted(r["mint"] for r in rows if r["reason"] == "unpriced") == ["M1", "M2"]
+    assert lane.positions == {}
+
+
 def test_a_feed_outage_is_not_the_coins_fault() -> None:
     lane = _lane()
     rows = _run(lane, [_price(86_400, 1.0, "OTHER"), _price(86_420, 1.0, "OTHER")])

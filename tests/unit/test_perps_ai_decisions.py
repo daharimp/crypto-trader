@@ -12,8 +12,10 @@ from typing import Any
 from tests.perps_support import T0, fixture_params, no_stop_params
 from tests.unit.test_perps_session import DOWN, Feed, _session
 from trader.perps import ai_decisions as ai
+from trader.perps import ai_panel
 from trader.perps.account_state import dump_account, load_account
 from trader.perps.math import PerpSide
+from trader.perps.params import load_perps_params
 from trader.perps.review_agents import load_assistant_settings
 from trader.perps.session import describe
 from trader.perps.simulator import PaperPerpsAccount
@@ -384,3 +386,40 @@ def test_a_position_at_act_from_r_or_with_it_off_may_still_be_managed() -> None:
 def test_shipped_settings_hold_positions_below_one_r() -> None:
     root = Path(__file__).resolve().parents[2] / "configs"
     assert load_assistant_settings(root).ai_trade_decisions.act_from_r == D(1)
+
+
+def test_only_an_account_without_a_ladder_tells_the_model_so() -> None:
+    # ADR-097: the shared prompt describes the ladder; spot-perps has none.
+    root = Path(__file__).resolve().parents[2] / "configs"
+    for file, has_ladder in (
+        ("jupiter-spot-perps.yaml", False),
+        ("spot-perps-500.yaml", False),
+        ("jupiter.yaml", True),
+        ("jupiter-degen.yaml", True),
+        ("main-500.yaml", True),
+        ("degen-500.yaml", True),
+    ):
+        a = PaperPerpsAccount.start(load_perps_params(root, file), T0)
+        body = ai.payload(a, [], {}, {}, {}, 24, "4h", T0)
+        assert ("no_ladder" not in body) is has_ladder, file
+        assert bool(body["ladder_r"]) is has_ladder, file
+    assert "`no_ladder`" in ai.SYSTEM and "`no_ladder`" in ai_panel.ORCHESTRATOR
+
+
+def test_the_no_ladder_note_reaches_the_model_and_decides_nothing() -> None:
+    a = PaperPerpsAccount.start(fixture_params(stop_loss_pct_of_collateral="30"), T0)
+    assert a.open("SOL", PerpSide.LONG, M, T0).approved
+    p, unit = a.positions["SOL"], ai.r_unit(a, "SOL")
+    assert unit is not None
+    fills = {**M, "SOL": p.entry_price + 2 * unit}
+    stop, size, qs = a.stop_price(p), p.size_usd, _q(a, fills)
+    body = ai.payload(a, qs, fills, {"SOL": []}, {}, 24, "4h", T0)
+    assert body["no_ladder"] == ai.NO_LADDER
+    assert body["questions"][0]["next_tp"] is None
+    ai.apply(a, _answer({"market": "SOL", "action": "hold"}), qs, fills, T0, T0, "act", "m")
+    # Reason: the note is text for the model; holding and banking stay as allowed as before.
+    assert a.events[-1]["refused"] is None
+    assert a.stop_price(p) == stop and p.size_usd == size
+    bank = {"market": "SOL", "action": "take_profit", "close_pct": 50}
+    ai.apply(a, _answer(bank), qs, fills, T0, T0, "act", "m")
+    assert a.events[-1]["applied"] and p.size_usd < size

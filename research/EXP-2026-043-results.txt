@@ -1,0 +1,22 @@
+== spot-perps: ladder in config: False
+2026-12-16T16:02 BTC R 1.03 hold [names a ladder] Short 1.03R at 42.8k, well below SMA50 47.0k and SMA200 55.8k; downtrend intact with OI shrinking (-4.3%) and funding low. Stop at 48.1k is wide. Central bank event risk tomorrow but regime trending_down/risk_off favors shorts; hold has been graded right 3/5 times for BTC. Let ladder and stop manage.
+2026-12-17T08:02 HYPE R 1.13 hold [names a ladder] Long +1.13R at 65.24, price > SMA50 61.47 > SMA200 63.23, OI rising +2.4%, funding baseline, already banked once — trend healthy, let stop 57.67 and ladder manage the runner
+2026-12-17T12:02 HYPE R 1.29 hold [names a ladder] may_act true but already banked once at +1.29R; long at 65.8 above SMA50 61.6 and SMA200 63.2, stop 57.68; healthy uptrend, let ladder and stop manage the runner
+2026-12-19T04:02 HYPE R 1.43 hold [names a ladder] Long with one bank taken (+$17.38), stop $63.5 locks gains above the $61.22 entry. Price $66.36 is above SMA50 $62.01 and SMA200 $63.11. Against-trade volume is only 0.18x with-trade and no flags are raised. Let the ladder run.
+2026-12-20T00:02 HYPE R 1.42 hold [names a ladder] Long from 61.22, already banked once (+17.38 realized). Price 66.30 is 2.7% above the 64.50 stop and above SMA50 62.72 and SMA200 63.10. Only one flag (momentum) with volume below average, so the trend has not clearly turned. Keep stop and ladder.
+2026-12-20T04:02 HYPE R 1.38 hold [names a ladder] Long at 61.22, price 66.16, stop 64.50 already locks gains above entry. Price is above SMA50 62.87 and SMA200 63.08, and the book is bid-heavy (+0.24). Only one flag (MACD not with trade), so the trend still has support after one bank. Let the stop and ladder run.
+2026-12-25T08:02 ZEC R 2.59 hold [names a ladder] Price 818.39 is near the 824 high and +12.6% on the day, with against-volume only 0.63x. The momentum flag alone does not justify cutting a trend that is above both averages. One bank is already taken, so the ladder and the 765 stop manage the rest.
+2026-12-25T16:02 ZEC R 2.01 hold [names a ladder] Long at 794.40 is +11.8% from entry with 13.41 already banked. Only one flag (momentum), volume against 1.35x, and the price is 3.9% below the 826.7 high. The trend is intact, so the ladder and the 765 stop manage the rest.
+2026-12-27T08:02 ZEC R 2.42 hold [knows there is none] Long is +2.42R with one bank taken and the stop at 795 already locks in profit. Only the momentum flag is set, which is not enough to cut it. Price 809 is about 2% under the 826.7 high on light volume (0.2x). The ladder has no next TP, so the stop manages the runner.
+  1R or more: calls: 23
+  1R or more: knows there is none: 1
+  1R or more: names a ladder: 8
+  below 1R: calls: 191
+  below 1R: names a ladder: 74
+  not on an open position: 66
+  not on an open position, names a ladder: 4
+== spot-perps-500: ladder in config: False
+  below 1R: calls: 217
+  below 1R: names a ladder: 96
+  not on an open position: 118
+  not on an open position, names a ladder: 1

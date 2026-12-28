@@ -370,6 +370,8 @@ to the Moonbot journal, without closing anything.
 their early buys on paper (settings `configs/meme/follow.yaml`, owner-approved) and sells when
 they sell; summary `data/state/follow-summary.json`, journal `data/logs/follow-events.jsonl`.
 A coin whose pool holds under $16,000 at the buy is skipped (`small_pool`, ADR-093).
+A held coin without a price for 30 minutes of working feed is closed as a full loss (`unpriced`,
+ADR-098).
 A settings `version` change archives the run under `data/archive/follow/` at the next start
 and begins a new one, as Moonbot does.
 

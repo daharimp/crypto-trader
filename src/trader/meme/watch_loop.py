@@ -279,7 +279,7 @@ class WatchLoop:
             mint, when = await self.to_snap.get()
             try:
                 report = await asyncio.to_thread(self.sources.safety, mint)
-            except (OSError, ValueError):
+            except Exception:  # noqa: BLE001 (a cut-off answer must not end this task for good)
                 self.state._count("holder_reads_failed")
                 continue  # Reason: a late read would not show the moment; the study says unknown
             row = {"type": "HOLDERS", "ts": _now(), "mint": mint, "when": when}

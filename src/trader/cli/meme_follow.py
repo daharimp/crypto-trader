@@ -11,7 +11,9 @@ import json
 import shutil
 import signal
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -194,11 +196,11 @@ def follow_run(
     try:
         watch = load_watch_settings(configs_root() / "meme" / "watch.yaml")
         study = HoldStudy(lane, watch.price_for_min)
-    except (OSError, ValidationError, TypeError) as exc:
-        typer.echo(f"[follow] hold study off, watch settings unusable: {type(exc).__name__}")
-    hold_file = root.joinpath(*HOLD_STUDY)
-    # Reason: the start replays the whole run, so the study's file is written anew each time.
-    hold_file.unlink(missing_ok=True)
+        # Reason: the start replays the whole run, so the study's file is written anew each time.
+        root.joinpath(*HOLD_STUDY).unlink(missing_ok=True)
+    except Exception as exc:  # noqa: BLE001 (the study only measures; the lane must run)
+        typer.echo(f"[follow] hold study off: {type(exc).__name__}: {exc}")
+        study = None
     tail = Tail(root.joinpath(*WATCH_DIR))
     stop = {"now": False}
 
@@ -208,23 +210,26 @@ def follow_run(
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
 
-    def _apply(events: Any) -> None:
+    def _study(use: Callable[[HoldStudy], Any]) -> Any:
+        """Use the study if it is on. A fault in it turns it off and never stops the lane."""
         nonlocal study
+        if study is None:
+            return None
+        try:
+            return use(study)
+        except Exception as exc:  # noqa: BLE001
+            typer.echo(f"[follow] hold study stopped: {type(exc).__name__}: {exc}")
+            study = None
+            return None
+
+    def _apply(events: Any) -> None:
         rows: list[dict[str, Any]] = []
         studied = len(study.rows) if study else 0
         for e in events:
             done_now = lane.step(e)
             rows += done_now
-            if study is None:
-                continue
-            try:
-                study.on_event(e, done_now)
-            except Exception as exc:  # noqa: BLE001
-                # Reason: the study only measures. A fault in it must not stop the lane's exits.
-                typer.echo(f"[follow] hold study stopped: {type(exc).__name__}: {exc}")
-                study = None
-        if study is not None:
-            _append(hold_file, study.rows[studied:])
+            _study(partial(_feed_study, e, done_now))
+        _study(lambda s: _append(root.joinpath(*HOLD_STUDY), s.rows[studied:]))
         fresh = [r for r in rows if r["ts"] > state["journaled_until"]]
         if fresh:
             log_file.parent.mkdir(parents=True, exist_ok=True)
@@ -240,7 +245,7 @@ def follow_run(
             summary_file,
             {
                 **lane.summary(),
-                "hold_study": study.summary() if study else None,
+                "hold_study": _study(lambda s: s.summary()),
                 "updated_utc": datetime.now(UTC).isoformat(),
                 "run_start": state["run_start"],
             },
@@ -259,6 +264,10 @@ def follow_run(
             break
         time.sleep(poll_s)
     typer.echo("[follow] stopped")
+
+
+def _feed_study(e: dict[str, Any], done: list[dict[str, Any]], study: Any) -> None:
+    study.on_event(e, done)
 
 
 def _append(path: Path, rows: list[dict[str, Any]]) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from http.client import IncompleteRead
 from pathlib import Path
 from typing import Any
 
@@ -66,7 +67,13 @@ def test_a_quiet_coin_that_runs_after_the_time_limit_shows_what_was_missed() -> 
 def test_a_pulled_pool_while_held_is_a_near_total_loss_not_a_quiet_coin() -> None:
     study = _feed(
         _lane(),
-        [*QUIET, _event("HOLD_WATCH", 1810), *_flat(1823, 2000), _price(2000, 0.02, liq=500.0)],
+        [
+            *QUIET,
+            _event("HOLD_WATCH", 1810),
+            *_flat(1823, 2000),
+            _price(2000, 0.02, liq=500.0),
+            *_other(2020, 2200),
+        ],
     )
     results = study.rows[0]["results"].values()
     assert {r["end"] for r in results} == {"rug"}
@@ -97,13 +104,16 @@ def test_past_sales_score_only_holds_whose_prices_were_due_to_last() -> None:
 
 
 def test_a_rug_is_not_scored_for_a_hold_that_a_survivor_could_not_finish() -> None:
-    study = _feed(_lane(), [*QUIET, *_flat(1823, 2000), _price(2000, 0.02, liq=500.0)])
+    study = _feed(
+        _lane(), [*QUIET, *_flat(1823, 2000), _price(2000, 0.02, liq=500.0), *_other(2020, 2200)]
+    )
     results = study.rows[0]["results"]
     assert results["hold_15m"]["end"] == "rug"
     assert results["hold_60m"] == {
         "end": "not_due",
         "min": pytest.approx(3.3, abs=0.1),
         "diff_pct": None,
+        "if_lost_pct": None,
     }
 
 
@@ -118,13 +128,13 @@ def test_the_guard_sells_when_the_coin_stops_being_quiet() -> None:
 
 
 def test_a_followed_wallet_selling_ends_a_hold_past_the_time_limit() -> None:
-    study = _feed(_lane(), [*QUIET, _event("HOLD_WATCH", 1810), _sell(1900), *_flat(1903, 2000)])
+    study = _feed(_lane(), [*QUIET, _event("HOLD_WATCH", 1810), _sell(1900), *_flat(1903, 9200)])
     assert {r["end"] for r in study.rows[0]["results"].values()} == {"wallet_sold"}
 
 
-def test_a_sale_minutes_after_the_buy_is_too_new_to_call_flat() -> None:
+def test_a_sale_minutes_after_the_buy_is_not_called_flat() -> None:
     study = _feed(_lane(), [_buy(0), *_flat(3, 60), _sell(60), *_flat(63, 80)])
-    assert study.live["M1"].row["state"] == "too_new"
+    assert study.live["M1"].row["state"] == "unclear"
 
 
 def test_a_draining_pool_and_a_moving_price_are_not_quiet() -> None:
@@ -168,6 +178,47 @@ def test_the_lane_trades_the_same_with_and_without_the_study() -> None:
     assert studied.summary() == alone.summary()
 
 
+def test_one_junk_quote_is_neither_a_rug_nor_a_price() -> None:
+    # A 30x quote from a $50M pool, on the last tick of the 15-minute hold; normal prices follow.
+    junk = _price(2703, 30.0, liq=50_000_000.0)
+    study = _feed(
+        _lane(), [*QUIET, _event("HOLD_WATCH", 1810), *_flat(1823, 2703), junk, *_flat(2723, 9200)]
+    )
+    results = study.rows[0]["results"]
+    assert {r["end"] for r in results.values()} == {"time"}
+    assert abs(results["hold_15m"]["diff_pct"]) < 5
+
+
+def test_a_coin_barely_priced_or_long_drained_is_not_quiet() -> None:
+    silent = _feed(_lane(), [_buy(0), _price(3, 1.0), _price(1803, 1.0)])
+    assert silent.live["M1"].row["state"] == "unclear"
+    drained = _feed(_lane(), [_buy(0), *_flat(3, 1000), *_flat(1003, 1804, liq=LIQ * 0.15)])
+    assert drained.live["M1"].row["state"] == "flat_draining"
+
+
+def test_a_pool_drained_before_and_after_the_sale_is_a_rug() -> None:
+    lane_events = [_buy(0), *_flat(3, 1000), *_flat(1003, 1804, liq=LIQ * 0.15)]
+    study = _feed(_lane(), [*lane_events, _event("HOLD_WATCH", 1810), _price(1823, 1.0, liq=8e4)])
+    assert {sh.end for sh in study.live["M1"].shadows} == {"rug"}
+
+
+def test_a_crash_before_the_watch_confirms_still_counts_for_long_holds() -> None:
+    crash = _price(1808, 0.02, liq=500.0)
+    study = _feed(_lane(), [*QUIET, crash, _event("HOLD_WATCH", 1830), *_other(1840, 2200)])
+    assert {r["end"] for r in study.rows[0]["results"].values()} == {"rug"}
+
+
+def test_past_prices_that_stop_early_are_lost_and_bounded() -> None:
+    study = _feed(_lane(), [*QUIET, *_flat(1823, 2000), *_other(2000, 12_000)])
+    assert study.rows[0]["results"]["hold_15m"]["end"] == "lost"
+    assert study.rows[0]["results"]["hold_15m"]["if_lost_pct"] < -90
+
+
+def test_a_holder_read_long_after_the_sale_is_ignored() -> None:
+    study = _feed(_lane(), [*QUIET, _event("HOLDERS", 5000, when="sale", holders=[{"owner": "A"}])])
+    assert study.holders == {}
+
+
 def _cli_run(root: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Two starts of ``meme follow run`` on the same files; returns the last summary."""
     monkeypatch.setattr("trader.cli.meme_follow.configs_root", lambda: ROOT / "configs")
@@ -199,13 +250,14 @@ def test_a_restart_rebuilds_the_study_without_repeating_rows(
     assert len(lines) == 1
 
 
+@pytest.mark.parametrize("part", ["on_event", "summary", "__post_init__"])
 def test_a_fault_in_the_study_does_not_stop_the_lane(
-    _isolated_data: Path, monkeypatch: pytest.MonkeyPatch
+    part: str, _isolated_data: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def _boom(*_: Any) -> None:
         raise KeyError("study bug")
 
-    monkeypatch.setattr(HoldStudy, "on_event", _boom)
+    monkeypatch.setattr(HoldStudy, part, _boom)
     summary = _cli_run(_isolated_data, monkeypatch)
     assert summary["closed_trades"] == 1 and summary["hold_study"] is None
 
@@ -229,7 +281,7 @@ def test_the_watch_records_holders_and_survives_a_failed_read(tmp_path: Path) ->
     class _Sources:
         def safety(self, mint: str) -> dict[str, Any]:
             if mint == "BAD":
-                raise OSError("429")
+                raise IncompleteRead(b"")
             return {"top_holders": [{"owner": "A", "pct": 5.0, "insider": False}]}
 
     async def _go() -> WatchLoop:

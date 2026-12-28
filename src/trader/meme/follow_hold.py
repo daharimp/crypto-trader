@@ -8,7 +8,8 @@ are a measuring stick; the owner picks real values (if any) from the results.
 Every time the lane sells on its time limit or because a followed wallet sold, the coin is held on
 in shadow and the result is compared with the sale the lane made. Rugs, stops and coins without a
 price never enter: those are pulled or dead pools, not quiet ones. Each sale is labelled by what
-the coin was doing just before it (``flat_steady``, ``flat_draining``, ``moving``, ``too_new``).
+the coin was doing just before it: ``flat_steady``, ``flat_draining``, ``moving``, or ``unclear``
+(fewer than 5 minutes of prices without gaps).
 
 A shadow hold keeps the lane's own stop, take-profits and rug exit. ``guard`` variants also sell
 once the coin stops being quiet (price or pool 20% below its level at the sale). A coin that loses
@@ -33,9 +34,11 @@ from trader.meme.follow_unpriced import UnpricedClock
 REASONS = frozenset({"time_stop", "wallet_sold"})
 SHADOW_USD = 200.0
 WINDOW_S = 600.0  # what the coin did in the last 10 minutes before the sale
-MIN_AGE_S = 300.0  # held for less than this: too new to call flat
+MIN_SEEN_S = 300.0  # fewer seconds of prices than this: too little to call flat
+MAX_SILENCE_S = 120.0  # the same for a longer gap between two prices
 FLAT_SPREAD = 0.20  # highest price at most 20% above the lowest
 STEADY_POOL = 0.80  # pool at least 80% of its highest level in the window
+POOL_LEFT = 0.50  # and at least half of its highest level since the buy
 HOLDERS_KEPT = 0.90  # the first top 10 still hold at least 90% of what they held
 GRACE_S = 300.0  # a price this late no longer stands for the variant's end
 DEAD_MIN = 30.0
@@ -105,6 +108,7 @@ class _Sale:
     covered_s: float  # how long prices were due to last, known at the sale
     shadows: list[_Shadow]
     tracked: bool = False
+    pulled: bool = False
     sold_at: float | None = None  # a followed wallet sold after a time-limit sale
     last_price: float = 0.0
     path: dict[str, list[float]] = field(default_factory=dict)
@@ -119,6 +123,7 @@ class HoldStudy:
     rows: list[dict[str, Any]] = field(default_factory=list)
     live: dict[str, _Sale] = field(default_factory=dict)
     opened: dict[str, dict[str, Any]] = field(default_factory=dict)
+    peaks: dict[str, float] = field(default_factory=dict)  # highest pool since the buy
     window: dict[str, deque[tuple[float, float, float]]] = field(default_factory=dict)
     now: float = 0.0
     last_buy: dict[str, float] = field(default_factory=dict)
@@ -152,23 +157,30 @@ class HoldStudy:
             if sale is not None and now - sale.at <= GRACE_S:
                 sale.tracked = True
         elif kind == "HOLDERS":
-            if mint in self.opened or mint in self.live:
+            start = self.live[mint].at if mint in self.live else self._bought_at(mint)
+            # Reason: a read delayed by a restart shows a later moment, not the buy or the sale.
+            if start is not None and now - start <= GRACE_S:
                 # Reason: a restarted watch reads its coins again; the first one is at the buy.
                 snaps = self.holders.setdefault(mint, {})
                 snaps.setdefault(str(e.get("when")), e.get("holders") or [])
         elif kind == "PRICE":
             self._on_price(mint, e, ts, now, lane_rows)
 
+    def _bought_at(self, mint: str) -> float | None:
+        return _s(self.opened[mint]["ts"]) if mint in self.opened else None
+
     def _on_trade(self, mint: str, e: dict[str, Any], now: float) -> None:
+        sale, wallet = self.live.get(mint), e.get("wallet")
         if e.get("side") == "buy":
             self.last_buy[mint] = now
+            if sale is not None and wallet not in sale.row["wallets"] + list(self.lane.banned):
+                sale.row["wallets"] = [*sale.row["wallets"], wallet]  # as the lane does
             return
-        sale = self.live.get(mint)
         if (
             sale is not None
             and sale.sold_at is None
             and sale.row["reason"] == "time_stop"
-            and e.get("wallet") in sale.row["wallets"]
+            and wallet in sale.row["wallets"]
         ):
             sale.sold_at = now
 
@@ -176,19 +188,21 @@ class HoldStudy:
         self, mint: str, e: dict[str, Any], ts: str, now: float, lane_rows: list[dict[str, Any]]
     ) -> None:
         coin = self.lane.coins[mint]
+        # Reason: a price the lane does not believe yet is left out, as in the lane: it acts on the
+        # last accepted price and pool, and only a collapsed pool in that quote counts.
         price, liq = coin.price or 0.0, coin.liquidity
         held_quote = coin.held_price is not None
-        if held_quote:
-            # Reason: the lane does not believe this price yet; only a collapsed pool counts.
-            liq = float(e.get("liquidity_usd") or 0.0)
         if mint in self.live:
-            self._advance(self.live[mint], price, liq, now, held_quote)
+            quoted = float(e.get("liquidity_usd") or 0.0) if held_quote else liq
+            self._advance(self.live[mint], price, liq, quoted, now)
         for r in lane_rows:
             if r["type"] == "OPENED":
                 self.opened[r["mint"]] = r
                 self.window[r["mint"]] = deque()
+                self.peaks[r["mint"]] = 0.0
         if mint in self.window and price and not held_quote:
             ticks = self.window[mint]
+            self.peaks[mint] = max(self.peaks[mint], liq)
             ticks.append((now, price, liq))
             while now - ticks[0][0] > WINDOW_S:
                 ticks.popleft()
@@ -198,15 +212,20 @@ class HoldStudy:
         tracked = [m for m, s in self.live.items() if s.tracked]
         for gone in self.clock.tick(ts, mint, tracked):
             self._end_all(self.live[gone], "dead", now)
+            self._finish(self.live[gone])
         for sale in list(self.live.values()):
             if now - sale.at > MAX_HOLD_S + DEAD_MIN * 60 + GRACE_S:
                 self._end_all(sale, "no_data", now)
+                self._finish(sale)
+            elif all(sh.end for sh in sale.shadows) and now - sale.at >= self._keep_s(sale):
+                self._finish(sale)
 
     # -- the lane sold a coin --------------------------------------------------------------------
 
     def _on_close(self, r: dict[str, Any], now: float) -> None:
         mint = r["mint"]
         buy, ticks = self.opened.pop(mint, None), self.window.pop(mint, None)
+        peak = self.peaks.pop(mint, 0.0)
         if buy is None or not ticks or r["reason"] not in REASONS or not r["price"]:
             self.holders.pop(mint, None)
             return
@@ -216,11 +235,11 @@ class HoldStudy:
         tokens = at_open * max(1 - sum(pcts[: r["steps"]]) / 100, 0.0)
         sale = _Sale(
             mint=mint,
-            row={**r, **self._label(ticks, now - _s(r["opened"]), liq)},
+            row={**r, **self._label(ticks, liq, peak)},
             at=now,
             price=r["price"],
             liquidity=liq,
-            peak=max(t[2] for t in ticks),
+            peak=peak,
             entry=buy["entry_price"],
             stop=buy["stop_price"],
             tokens_at_open=at_open,
@@ -232,20 +251,21 @@ class HoldStudy:
         self.live[mint] = sale
 
     @staticmethod
-    def _label(
-        ticks: deque[tuple[float, float, float]], age_s: float, liq: float
-    ) -> dict[str, Any]:
+    def _label(ticks: deque[tuple[float, float, float]], liq: float, peak: float) -> dict[str, Any]:
         """What the coin was doing in the window before the sale."""
         prices = [t[1] for t in ticks]
         spread = max(prices) / min(prices) - 1
         top = max(t[2] for t in ticks)
         pool = liq / top if top else 0.0
-        if age_s < MIN_AGE_S:
-            state = "too_new"
+        times = [t[0] for t in ticks]
+        silence = max((b - a for a, b in zip(times, times[1:], strict=False)), default=0.0)
+        if times[-1] - times[0] < MIN_SEEN_S or silence > MAX_SILENCE_S:
+            state = "unclear"
         elif spread > FLAT_SPREAD:
             state = "moving"
         else:
-            state = "flat_steady" if pool >= STEADY_POOL else "flat_draining"
+            steady = pool >= STEADY_POOL and liq >= peak * POOL_LEFT
+            state = "flat_steady" if steady else "flat_draining"
         return {"state": state, "spread": round(spread, 4), "pool": round(pool, 4)}
 
     def _proceeds(self, tokens: float, price: float, liquidity: float) -> float:
@@ -254,12 +274,12 @@ class HoldStudy:
 
     # -- holding on ------------------------------------------------------------------------------
 
-    def _advance(self, s: _Sale, price: float, liq: float, now: float, held_quote: bool) -> None:
+    def _advance(self, s: _Sale, price: float, liq: float, quoted: float, now: float) -> None:
         f, minutes = self.lane.p.filters, (now - s.at) / 60
         s.peak = max(s.peak, liq)
-        rug = liq < s.peak * f.rug_liquidity_fraction
-        if held_quote and not rug:
-            return
+        rug = quoted < s.peak * f.rug_liquidity_fraction
+        if rug:
+            liq, s.pulled = quoted, True
         for m in CHECKPOINTS:
             if str(m) not in s.path and minutes >= m and (minutes - m) * 60 <= GRACE_S:
                 pool_x = liq / s.liquidity if s.liquidity else 0.0
@@ -268,7 +288,6 @@ class HoldStudy:
             if sh.end is None:
                 self._step(s, sh, price, liq, now, rug)
         s.last_price = price
-        self._finish_if_done(s)
 
     def _step(self, s: _Sale, sh: _Shadow, price: float, liq: float, now: float, rug: bool) -> None:
         """The lane's exits, in the lane's order, then the variant's own."""
@@ -311,11 +330,20 @@ class HoldStudy:
         for sh in s.shadows:
             if sh.end is None:
                 self._end(s, sh, end, now)
-        self._finish_if_done(s)
 
-    def _finish_if_done(self, s: _Sale) -> None:
-        if any(sh.end is None for sh in s.shadows):
-            return
+    @staticmethod
+    def _keep_s(s: _Sale) -> float:
+        """
+        How long a finished sale stays, so its price path reaches as far as prices do.
+
+        Never under ``GRACE_S``: a coin that crashes at once must still get its ``HOLD_WATCH``,
+        or its long holds would drop out while those of survivors are scored.
+        """
+        if s.pulled:
+            return GRACE_S
+        return max(MAX_HOLD_S if s.tracked else min(s.covered_s, MAX_HOLD_S), GRACE_S)
+
+    def _finish(self, s: _Sale) -> None:
         del self.live[s.mint]
         snaps = self.holders.pop(s.mint, {})
         kept = holders_kept(snaps.get("open", []), snaps.get("sale", []))
@@ -323,12 +351,14 @@ class HoldStudy:
         for sh in s.shadows:
             due = s.tracked or s.covered_s >= sh.variant.max_min * 60
             scored = due and sh.end != "no_data"
+            diff = round((sh.got_usd - s.base_usd) / SHADOW_USD * 100, 2)
             results[sh.variant.name] = {
                 "end": sh.end if scored else ("lost" if due else "not_due"),
                 "min": round(sh.held_min, 1),
-                "diff_pct": round((sh.got_usd - s.base_usd) / SHADOW_USD * 100, 2)
-                if scored
-                else None,
+                "diff_pct": diff if scored else None,
+                # Reason: prices that stop unasked may be a restart or a pulled pool. This is
+                # the result if it was a pulled pool.
+                "if_lost_pct": diff if due and not scored else None,
             }
         r = s.row
         self.rows.append(
@@ -385,8 +415,10 @@ def _score(variant: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
         "scored": len(diffs),
         "ends": dict(sorted(ends.items())),
     }
+    lost = [m["if_lost_pct"] for m in mine if m["if_lost_pct"] is not None]
     if diffs:
         out |= {
+            "avg_if_lost_is_zero_pct": round(sum(diffs + lost) / len(diffs + lost), 2),
             "avg_diff_pct": round(sum(diffs) / len(diffs), 2),
             "median_diff_pct": round(median(diffs), 2),
             "better_share": round(sum(d > 0 for d in diffs) / len(diffs), 3),

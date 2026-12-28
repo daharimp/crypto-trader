@@ -17,9 +17,13 @@ still counted in the lane's equity at their old price ($432 on Dec 25) and held 
    journaled as `CLOSED`, reason `unpriced`. Profit already banked on it is kept.
 2. Only minutes in which the feed priced other coins count, with gaps over 60 seconds counted as
    60. A feed outage or a restart therefore does not close anything.
-3. A restart replays the run, so the rule has a start time, `unpriced_from`, saved once in the
+3. No price is not the same as no price movement (owner, 2026-12-28 23:39 UTC). A coin that only
+   trades flat, for example while holders wait out early sellers, still gets a quote every 20
+   seconds, and each quote starts the count again. A pulled pool that still has a quote closes as
+   `rug`, as before.
+4. A restart replays the run, so the rule has a start time, `unpriced_from`, saved once in the
    lane's state file, as in ADR-093. The past replays as it happened.
-4. The value is a code default and the settings `version` stays 1, because a version change
+5. The value is a code default and the settings `version` stays 1, because a version change
    archives and restarts the run.
 
 ## Consequences

@@ -57,6 +57,17 @@ def test_a_price_starts_the_count_again() -> None:
     assert list(lane.positions) == ["M1"]
 
 
+def test_a_flat_price_is_not_a_missing_price() -> None:
+    # Holders waiting out early sellers: no trades, the same quote every 20 s, for two hours.
+    lane = _lane()
+    lane.positions["M1"].opened = _t(86_400)  # keep the time limit out of this test
+    both = [r for i in range(1, 361) for r in (_price(20 * i, 1.0, "OTHER"), _price(20 * i, 1.0))]
+    assert _run(lane, both) == []
+    assert list(lane.positions) == ["M1"]
+    # The quotes stop while the feed goes on: now it is gone.
+    assert _run(lane, _others(7200, 31))[-1]["reason"] == "unpriced"
+
+
 def test_a_price_in_the_answer_that_reaches_the_limit_saves_the_coin() -> None:
     lane = _lane()
     lane.positions["M1"].opened = _t(3600)  # keep the time limit out of this test

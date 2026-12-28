@@ -212,10 +212,17 @@ def test_past_prices_that_stop_early_are_lost_and_bounded() -> None:
     study = _feed(_lane(), [*QUIET, *_flat(1823, 2000), *_other(2000, 12_000)])
     assert study.rows[0]["results"]["hold_15m"]["end"] == "lost"
     assert study.rows[0]["results"]["hold_15m"]["if_lost_pct"] < -90
+    worst = study.summary()["groups"]["time_stop/flat_steady"]["variants"][0]
+    assert worst["scored"] == 0 and worst["avg_if_lost_is_zero_pct"] < -90
 
 
 def test_a_holder_read_long_after_the_sale_is_ignored() -> None:
     study = _feed(_lane(), [*QUIET, _event("HOLDERS", 5000, when="sale", holders=[{"owner": "A"}])])
+    assert study.holders == {}
+
+
+def test_a_buy_snapshot_that_arrives_after_the_sale_is_ignored() -> None:
+    study = _feed(_lane(), [*QUIET, _event("HOLDERS", 1812, when="open", holders=[{"owner": "A"}])])
     assert study.holders == {}
 
 

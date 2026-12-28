@@ -159,7 +159,8 @@ class HoldStudy:
         elif kind == "HOLDERS":
             start = self.live[mint].at if mint in self.live else self._bought_at(mint)
             # Reason: a read delayed by a restart shows a later moment, not the buy or the sale.
-            if start is not None and now - start <= GRACE_S:
+            fits = e.get("when") == ("sale" if mint in self.live else "open")
+            if fits and start is not None and now - start <= GRACE_S:
                 # Reason: a restarted watch reads its coins again; the first one is at the buy.
                 snaps = self.holders.setdefault(mint, {})
                 snaps.setdefault(str(e.get("when")), e.get("holders") or [])
@@ -416,9 +417,10 @@ def _score(variant: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
         "ends": dict(sorted(ends.items())),
     }
     lost = [m["if_lost_pct"] for m in mine if m["if_lost_pct"] is not None]
+    if diffs or lost:
+        out["avg_if_lost_is_zero_pct"] = round(sum(diffs + lost) / len(diffs + lost), 2)
     if diffs:
         out |= {
-            "avg_if_lost_is_zero_pct": round(sum(diffs + lost) / len(diffs + lost), 2),
             "avg_diff_pct": round(sum(diffs) / len(diffs), 2),
             "median_diff_pct": round(median(diffs), 2),
             "better_share": round(sum(d > 0 for d in diffs) / len(diffs), 3),

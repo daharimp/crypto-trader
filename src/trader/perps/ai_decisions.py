@@ -139,12 +139,12 @@ class AiAnswer(BaseModel):
 
 
 # ADR-097: the prompt is shared by every account; one without a ladder gets this fact.
-NO_LADDER = """This account has NO take-profit ladder, on purpose (none tried clearly helped it in
-replays). No TP will ever fill. On their own, only the stop and a change of the rule's signal
-close a trade; banking part of one, or closing it earlier, is up to you where you may act. So never
-give the ladder or a next TP as a reason to hold; judge each winner you may act on by its own
-evidence. This is no reason to bank more often: holding a healthy trend is still right. For `confidence`, read "reaches TP1" as "gets 2R in
-profit"."""
+NO_LADDER = """This account has NO take-profit ladder, on purpose (none tried clearly helped it
+in replays). No TP will ever fill. On their own, only the stop and a change of the rule's
+signal close a trade; banking part of one, or closing it earlier, is up to you where you may
+act. So never give the ladder or a next TP as a reason to hold; judge each winner you may act
+on by its own evidence. This is no reason to bank more often: holding a healthy trend is still
+right. For `confidence`, read "reaches TP1" as "gets 2R in profit"."""
 
 # (system prompt, payload) -> (answer or None, model, requests made, why skipped)
 Ask = Callable[[str, dict[str, Any]], tuple[AiAnswer | None, str, int, str]]

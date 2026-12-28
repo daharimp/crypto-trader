@@ -138,16 +138,25 @@ class AiAnswer(BaseModel):
     calls: list[AiCall] = Field(default_factory=list, max_length=20)
 
 
+# ADR-097: the prompt is shared by every account; one without a ladder gets this fact.
+NO_LADDER = """This account has NO take-profit ladder, on purpose (none tried clearly helped it in
+replays). No TP will ever fill: only the stop or a change of the rule's signal closes a trade,
+and only you can bank part of one. So never give the ladder or a next TP as a reason to hold;
+judge each winner you may act on by its own evidence. This is no reason to bank more often:
+holding a healthy trend is still right. For `confidence`, read "reaches TP1" as "gets 2R in
+profit"."""
+
 # (system prompt, payload) -> (answer or None, model, requests made, why skipped)
 Ask = Callable[[str, dict[str, Any]], tuple[AiAnswer | None, str, int, str]]
 
 SYSTEM = (
     """You manage the exits and re-entries of a PAPER crypto perpetuals account (no real
 money). A fixed trend rule (50/200-bar averages, 10/30 while ranging) picks the direction;
-every trade has a stop-loss and a take-profit ladder (TP1/TP2/TP3 at the R multiples given;
-R is the distance from entry to the first stop). The owner wants gains secured and more
-trades, but a few big trend winners make most of the profit, so do not cut a healthy trend
-for no reason.
+every trade has a stop-loss, and a take-profit ladder (TP1/TP2/TP3 at the R multiples given;
+R is the distance from entry to the first stop) unless the facts carry `no_ladder`: then
+follow that note wherever these instructions mention the ladder or a TP. The owner
+wants gains secured and more trades, but a few big trend winners make most of the profit, so
+do not cut a healthy trend for no reason.
 
 For every coin in `questions` answer one call:
 - open positions: hold | take_profit (close_pct 10-100 of what is left) | tighten_stop
@@ -360,6 +369,8 @@ def payload(
     extra: dict[str, Any] = {}
     if acct.params.ai_authority == "full":
         extra["your_authority"] = ai_authority.PROMPT
+    if not ladder:
+        extra["no_ladder"] = NO_LADDER
     return {
         **extra,
         "ladder_r": [_num(r) for r, _ in ladder],

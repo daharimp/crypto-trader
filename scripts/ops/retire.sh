@@ -22,11 +22,26 @@ archive_run() {
   esac
 }
 
-# Alert now, then at most every 6 hours for the same service.
+# Why an archive failure leaves the service where it is. Reason: after a failed final archive
+# the bot is already stopped when the next run's first archive fails, so ask Docker.
+archive_problem() {
+  local running
+  if ! running="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
+    --filter "label=com.docker.compose.service=$1")"; then
+    echo "its run was not archived, and its container could not be checked"
+  elif [ -n "$running" ]; then
+    echo "its run was not archived, so it is still running"
+  else
+    echo "it is stopped, but its final archive failed, so its container is kept"
+  fi
+}
+
+# Alert now, then at most every 6 hours for the same problem (the marker holds its text), so a
+# move to another phase is told at once.
 failed() {
   local marker="$OPS_STATE/retire-failed-$1"
-  if [ ! -f "$marker" ] || [ -n "$(find "$marker" -mmin +360)" ]; then
-    date -u +%FT%TZ >"$marker"
+  if [ "$(cat "$marker" 2>/dev/null || true)" != "$2" ] || [ -n "$(find "$marker" -mmin +360)" ]; then
+    echo "$2" >"$marker"
     notify "could not retire $1: $2. It will try again."
   fi
 }
@@ -40,7 +55,7 @@ for svc in "${RETIRED_SERVICES[@]}"; do
   [ -n "$ids" ] || continue
   if ! out="$(archive_run "$svc" 2>&1)"; then
     echo "$out"
-    failed "$svc" "its run was not archived, so it was not stopped"
+    failed "$svc" "$(archive_problem "$svc")"
     continue
   fi
   # shellcheck disable=SC2086  # one id per word
@@ -50,7 +65,7 @@ for svc in "${RETIRED_SERVICES[@]}"; do
   fi
   if ! out="$(archive_run "$svc" 2>&1)"; then
     echo "$out"
-    failed "$svc" "it is stopped, but its final archive failed"
+    failed "$svc" "$(archive_problem "$svc")"
     continue
   fi
   # shellcheck disable=SC2086

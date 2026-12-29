@@ -298,3 +298,38 @@ def test_unwritable_approval_files_skip_the_entry_but_the_cycle_runs(
     assert s.acct is not None and s.acct.positions == {}  # fail closed: no trade
     assert s.state_path.exists()  # the account itself still saved its cycle
     assert rich == [] and any("not writable" in t for t in sent)
+
+
+def test_wait_is_adjustable_and_kept_under_a_bar(tmp_path: Path) -> None:
+    root = tmp_path / "approvals"
+    store = ap.ApprovalStore(root, "main-hybrid")
+    assert not ap.write_wait(root, "main-hybrid", 5)  # approval not on yet
+    store.save([], [], SETTINGS)
+    assert ap.write_threshold(root, "main-hybrid", 60)
+    assert ap.write_wait(root, "main-hybrid", 0) and store.wait(SETTINGS) == 0
+    assert store.threshold(SETTINGS) == 60  # one setting never wipes the other
+    assert not ap.write_wait(root, "main-hybrid", ap.MAX_WAIT + 1)
+    assert ap.write_wait(root, "main-hybrid", 240)
+    assert Gate(SETTINGS, store, timedelta(hours=1)).wait_minutes() == 59
+    assert Gate(SETTINGS, store, H4).wait_minutes() == 239
+
+
+@pytest.mark.parametrize(("conf", "opened"), [(80, True), (50, False)])
+def test_no_wait_decides_at_once_by_confidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, conf: int, opened: bool
+) -> None:
+    from trader.perps import session as sess
+    from trader.perps.approval_gate import Why
+
+    monkeypatch.setattr(sess, "ai_reasons", lambda ev: {("SOL", "short"): Why(conf, "x")})
+    feed = Feed(DOWN)
+    s, sent, rich = _gated(tmp_path, feed)
+    s.approval.store.save([], [], SETTINGS)  # type: ignore[union-attr]
+    ap.write_wait(tmp_path / "approvals", "main-hybrid", 0)
+    s.cycle(feed.now())
+    assert rich == []  # nothing to tap
+    assert _pending(tmp_path) == []
+    assert s.acct is not None and ("SOL" in s.acct.positions) is opened
+    assert "ETH" not in s.acct.positions  # no confidence: skipped
+    verdict = "OPENED" if opened else "SKIPPED"
+    assert any(f"-> {verdict}" in t for t in sent)

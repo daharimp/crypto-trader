@@ -43,6 +43,10 @@ import yaml
 
 ACTIONS = ("take", "skip")
 RECENT = 40  # decided proposals kept in the file for the page
+# Owner, 2026-12-18 04:47 UTC: "i should be able to adjust how long it waits or if it waits at
+# all". 0 = no wait: the owner is told and the confidence rule decides at once. The account's
+# bar length caps it further (a proposal never outlives its bar).
+MAX_WAIT = 240
 # Outcomes. ``taken``/``skipped``: the user's tap. ``auto_taken``/``auto_skipped``: the wait
 # ended and the confidence rule decided. ``drifted``: price ran off. ``stale``: the bar it was
 # made for has passed, or the coin is no longer open to a new trade. ``refused``: the risk
@@ -60,8 +64,8 @@ class ApprovalSettings:
 
     def __post_init__(self) -> None:
         """Fail closed on values that would make no sense."""
-        if not 1 <= self.wait_minutes <= 50:
-            raise ValueError("wait_minutes must be 1-50 (shorter than an hourly bar)")
+        if not 0 <= self.wait_minutes <= MAX_WAIT:
+            raise ValueError(f"wait_minutes must be 0-{MAX_WAIT} (0: no wait)")
         if not 0 <= self.auto_take_min_confidence <= 101:
             raise ValueError("auto_take_min_confidence must be 0-101 (101: never auto-take)")
         if not Decimal(0) < self.max_drift_r <= Decimal(2):
@@ -175,7 +179,7 @@ class ApprovalStore:
         data = {
             "account": self.account,
             "settings": {
-                "wait_minutes": settings.wait_minutes,
+                "wait_minutes": self.wait(settings),
                 "auto_take_min_confidence": self.threshold(settings),
                 "max_drift_r": str(settings.max_drift_r),
             },
@@ -186,15 +190,30 @@ class ApprovalStore:
         tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
         os.replace(tmp, self.path)
 
-    def threshold(self, settings: ApprovalSettings) -> int:
-        """The confidence threshold now: the user's setting from the page, else the config."""
+    def _override(self, key: str, low: int, high: int) -> int | None:
+        """The user's setting ``key`` from the page or Telegram, if present and in range."""
         try:
             raw = json.loads(self.settings_path.read_text(encoding="utf-8"))
-            value = int(raw["auto_take_min_confidence"])
+            value = int(raw[key])
         except (OSError, ValueError, KeyError, TypeError):
-            return settings.auto_take_min_confidence
+            return None
         # Reason: a hand-edited or damaged file must not turn auto-take on for everything.
-        return value if 0 <= value <= 101 else settings.auto_take_min_confidence
+        return value if low <= value <= high else None
+
+    def user_setting(self, key: str) -> int | None:
+        """The user's own setting (``wait_minutes``/``auto_take_min_confidence``), if any."""
+        high = MAX_WAIT if key == "wait_minutes" else 101
+        return self._override(key, 0, high)
+
+    def threshold(self, settings: ApprovalSettings) -> int:
+        """The confidence threshold now: the user's setting, else the config."""
+        v = self._override("auto_take_min_confidence", 0, 101)
+        return settings.auto_take_min_confidence if v is None else v
+
+    def wait(self, settings: ApprovalSettings) -> int:
+        """Minutes a proposal waits for a tap now (0: none): the user's setting, else config."""
+        v = self._override("wait_minutes", 0, MAX_WAIT)
+        return settings.wait_minutes if v is None else v
 
     def answer(self, p: Proposal) -> str | None:
         """The user's tap for ``p`` (``take``/``skip``), or None. A wrong token counts as none."""
@@ -256,12 +275,38 @@ def write_threshold(root: Path, account: str, value: int) -> bool:
     Returns:
         bool: True if written.
     """
-    if not 0 <= value <= 101 or not (root / f"{account}.json").exists():
+    return 0 <= value <= 101 and _write_setting(root, account, "auto_take_min_confidence", value)
+
+
+def write_wait(root: Path, account: str, minutes: int) -> bool:
+    """
+    Set how long proposals wait for a tap (Telegram ``/wait``); 0 means no wait.
+
+    Args:
+        root (Path): ``data/approvals``.
+        account (str): Account name; it must already have a bot file (approval on).
+        minutes (int): 0 to ``MAX_WAIT``; the bot also keeps it under one bar.
+
+    Returns:
+        bool: True if written.
+    """
+    return 0 <= minutes <= MAX_WAIT and _write_setting(root, account, "wait_minutes", minutes)
+
+
+def _write_setting(root: Path, account: str, key: str, value: int) -> bool:
+    """Merge one user setting into ``settings/<account>.json`` (the other keys are kept)."""
+    if not (root / f"{account}.json").exists():
         return False
     path = ApprovalStore(root, account).settings_path
+    try:
+        current = json.loads(path.read_text(encoding="utf-8"))
+        current = current if isinstance(current, dict) else {}
+    except (OSError, ValueError):
+        current = {}
+    current[key] = value
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"auto_take_min_confidence": value}), encoding="utf-8")
+    tmp.write_text(json.dumps(current), encoding="utf-8")
     os.replace(tmp, path)
     return True
 
@@ -317,11 +362,9 @@ def due_outcome(
     return None
 
 
-def expires(
-    now: datetime, settings: ApprovalSettings, bar_close: datetime, step: timedelta
-) -> datetime:
+def expires(now: datetime, wait_minutes: int, bar_close: datetime, step: timedelta) -> datetime:
     """When the wait ends: ``wait_minutes`` from now, never past the next bar's close."""
-    return min(now + timedelta(minutes=settings.wait_minutes), bar_close + step)
+    return min(now + timedelta(minutes=wait_minutes), bar_close + step)
 
 
 def rundown(p: Proposal, threshold: int) -> str:

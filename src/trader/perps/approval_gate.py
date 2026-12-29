@@ -46,11 +46,17 @@ class Gate:
     store: ApprovalStore
     step: timedelta = timedelta(hours=1)
     made: list[Proposal] = field(default_factory=list)  # new this cycle, to notify
+    decided: list[Proposal] = field(default_factory=list)  # decided at once (no wait)
 
     def __post_init__(self) -> None:
         """Fail closed when a proposal could outlive its bar."""
         if timedelta(minutes=self.settings.wait_minutes) >= self.step:
             raise ValueError("approval wait_minutes must be shorter than one bar")
+
+    def wait_minutes(self) -> int:
+        """The wait now (user's setting or config), kept under one bar."""
+        cap = int(self.step / timedelta(minutes=1)) - 1
+        return min(self.store.wait(self.settings), cap)
 
 
 def _bar_end(p: Proposal, gate: Gate) -> datetime:
@@ -154,7 +160,7 @@ def propose(
         market=market,
         side=side.value,
         created_at=iso(at),
-        expires_at=iso(expires(at, gate.settings, bar_close, step)),
+        expires_at=iso(expires(at, gate.wait_minutes(), bar_close, step)),
         bar_close=iso(bar_close),
         price=price_text(fills[market]),
         token=new_token(),
@@ -330,6 +336,29 @@ def _end_steer(acct: PaperPerpsAccount, meta: dict[str, Any], p: Proposal, at: d
         meta.pop("ai_steer", None)
 
 
+def decide_now(
+    gate: Gate,
+    acct: PaperPerpsAccount,
+    meta: dict[str, Any],
+    fills: dict[str, Decimal],
+    at: datetime,
+) -> None:
+    """
+    No wait: decide this bar's proposals now by the confidence rule, at this bar's fills.
+
+    Args:
+        gate (Gate): The account's approval (``made`` moves to ``decided``).
+        acct (PaperPerpsAccount): The account.
+        meta (dict[str, Any]): The session's saved facts.
+        fills (dict[str, Decimal]): This bar's fill prices.
+        at (datetime): Wall time; every new proposal expires at it.
+    """
+    done = tend(gate, acct, meta, fills, at, acct.halted)
+    ids = {p.id for p in done}
+    gate.decided.extend(done)
+    gate.made = [p for p in gate.made if p.id not in ids]
+
+
 def announce(gate: Gate, rich: Any | None, plain: Any) -> None:
     """
     Send each new proposal with its rundown.
@@ -340,6 +369,9 @@ def announce(gate: Gate, rich: Any | None, plain: Any) -> None:
         plain (Callable[[str], None]): Plain sender, used when there is no rich one.
     """
     threshold = gate.store.threshold(gate.settings)
+    for p in gate.decided:
+        plain(decided_text(p, threshold))
+    gate.decided = []
     for p in gate.made:
         text = rundown(p, threshold)
         if rich is not None:
@@ -347,3 +379,14 @@ def announce(gate: Gate, rich: Any | None, plain: Any) -> None:
         else:
             plain(f"trade proposed: {text}")
     gate.made = []
+
+
+def decided_text(p: Proposal, threshold: int) -> str:
+    """What a no-wait proposal became, for the notification (ADR-088, owner 2026-12-18)."""
+    head = rundown(p, threshold).splitlines()
+    verdict = {
+        "auto_taken": f"OPENED: confidence {p.confidence} >= {threshold}",
+        "auto_skipped": f"SKIPPED: confidence {p.confidence} below {threshold}",
+    }.get(p.outcome or "", f"{(p.outcome or 'undecided').upper()} {p.note}".strip())
+    body = [line for line in head[1:] if not line.startswith("No answer by")]
+    return "\n".join([f"{head[0]} -> {verdict}", *body])

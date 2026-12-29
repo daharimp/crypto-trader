@@ -136,15 +136,15 @@ def test_shipped_opening_leverage_is_assessed_and_clears_the_liquidation_rule() 
         "jumpy": Decimal("8.1"),
     }
     # The total-size cap (2400% of equity, UD-41) still applies: at the top score one 25x
-    # position posts 16% and is 400% of equity, so six fit exactly and more would not.
+    # position posts 8% (UD-49) and is 200% of equity, so twelve fit exactly and more would not.
     big = size_open(p, view, "SOL", PerpSide.LONG, Decimal(100), Decimal("0.005"), Decimal(1))
-    assert big.size_usd == equity * 4
+    assert big.size_usd == equity * 2
     held = AccountView(
         equity - 5 * big.collateral_usd,
         equity,
         equity,
         frozenset({"SOL", "ETH", "XRP", "HYPE", "ZEC"}),
-        6 * big.size_usd,
+        12 * big.size_usd,
         False,
     )
     over = check_open(

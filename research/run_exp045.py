@@ -83,6 +83,8 @@ WINDOWS = {
     "week": (datetime(2026, 12, 21, tzinfo=UTC), datetime(2026, 12, 28, tzinfo=UTC)),
 }
 RANK, MIN_RANK = 540, 180
+# Reason: the study ran at the 8-16% then live; UD-49 halved the settings files afterwards.
+SIZES = {"min_collateral_per_position_pct": D(8), "max_collateral_per_position_pct": D(16)}
 QUICK = ((D(1), D(25)), (D(2), D(25)), (D(3), D(50)))
 Scores = dict[datetime, float]
 
@@ -303,7 +305,7 @@ def shift_days(window: str) -> list[int]:
 def main(data: Path, cache: Path, account: str, window: str, cells: list[str]) -> None:
     """Replay each cell and print one JSON line per cell."""
     file, tf = x39.ACCOUNTS[account]
-    params = load_perps_params(None, file)
+    params = dataclasses.replace(load_perps_params(None, file), **SIZES)
     feed = lib.build_feed(data, tf, list(COINS), cache)
     start, end = WINDOWS[window]
     sig = x39.completed_only(feed) if params.trend_read == "closed" else feed.signals()

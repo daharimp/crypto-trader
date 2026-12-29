@@ -28,6 +28,16 @@ Controls: ``K<n>`` every trade at n% of its size; ``B<n>`` buffer times n%; ``QA
 always. ``<cell>@<days>`` runs a cell with the score moved in time (wrapped inside the window): the
 same habits at the wrong moments. A factor that knows something must beat both.
 
+ROUND 2 (added after round 1 and ``run_exp044_factors.py``, before its own runs): nothing in
+round 1 passed, and the factor that went with worse trades in all four account-windows was not
+chop but rising volatility: ``h`` = 5-day over 30-day volatility of 4h returns. Same pass rule.
+
+* ``HOT``: size times 1 - 0.75 * ramp, ramp 0 at h <= 0.9 rising to 1 at h >= 1.5.
+* ``HOTSIT``: no new trade while h > 1.3.
+* ``FASTVOL``: buffer times max(1, h): leverage from the faster of the two volatilities.
+
+This choice was made on the same data it is tested on, so a pass here is weaker evidence.
+
 PASS RULE (written before any run; per account). A response passes only if all hold vs BASE:
 1. Sharpe is higher in dev and in hold;
 2. max drawdown is at most 2 points deeper in dev and in hold;
@@ -141,6 +151,17 @@ def chop(data: Path, coin: str) -> tuple[Scores, dict[datetime, float]]:
     )
 
 
+def heat(data: Path, coin: str) -> Scores:
+    """5-day over 30-day volatility of 4h returns per 4h close time."""
+    rows = base.load(data, coin, "4h")
+    c = np.array([float(r[4]) for r in rows])
+    ret = np.concatenate([[np.nan], np.diff(c) / c[:-1]])
+    return {
+        rows[i][0] + H4: float(ret[i - 29 : i + 1].std() / ret[i - 179 : i + 1].std())
+        for i in range(180, len(c))
+    }
+
+
 def shifted(scores: Scores, start: datetime, end: datetime, days: float) -> Scores:
     """The window's scores moved ``days`` later in time, wrapped around inside the window."""
     ts = [t for t in scores if start <= t <= end]
@@ -154,11 +175,13 @@ class AdaptiveAccount(x39.ScoredAccount):
 
     rules: frozenset[str]
     chops: dict[str, Scores]
+    heats: dict[str, Scores]
     zs: dict[str, dict[datetime, float]]
     size_k: Decimal
     buffer_k: Decimal
 
-    def __post_init__(self) -> None:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
         self.ladders: dict[str, Any] = {}
         self.fades: set[str] = set()
         self.losses = 0
@@ -175,12 +198,19 @@ class AdaptiveAccount(x39.ScoredAccount):
         for r in self.rules:
             if r.startswith("SIT") and s > int(r[3:]) / 100:
                 return None
+        h = self.heats[market].get(now.replace(hour=now.hour // 4 * 4), 0.0)
+        if "HOTSIT" in self.rules and h > 1.3:
+            return None
         ramp = D(str(round(min(max((s - 0.4) / 0.4, 0.0), 1.0), 4)))
         size, buffer, full = self.size_k, self.buffer_k, self.params
         if "SIZE" in self.rules:
             size *= 1 - D("0.75") * ramp
         if "WIDE" in self.rules:
             buffer *= 1 + ramp
+        if "HOT" in self.rules:
+            size *= 1 - D("0.75") * D(str(round(min(max((h - 0.9) / 0.6, 0.0), 1.0), 4)))
+        if "FASTVOL" in self.rules:
+            buffer *= D(str(round(max(1.0, h), 4)))
         if "LOSS3" in self.rules and self.losses >= 3:
             size *= D("0.5")
         quick = "QALL" in self.rules or ("QUICK" in self.rules and s > 0.6)
@@ -281,12 +311,13 @@ def main(data: Path, cache: Path, account: str, window: str, cells: list[str]) -
     cls.parts, cls.sig = {m: x39.score_parts(data, m) for m in COINS}, sig
     cls.step, cls.floor = base.STEP[tf], 0.0
     both = {m: chop(data, m) for m in COINS}
+    hot = {m: heat(data, m) for m in COINS}
     cls.zs = {m: b[1] for m, b in both.items()}
     made: list[AdaptiveAccount] = []
 
     class Tracked(cls):  # type: ignore[misc, valid-type]
-        def __post_init__(self) -> None:
-            super().__post_init__()
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
             made.append(self)
 
     lib.PaperPerpsAccount = Tracked  # type: ignore[misc]
@@ -296,8 +327,9 @@ def main(data: Path, cache: Path, account: str, window: str, cells: list[str]) -
     ]  # fmt: skip
     for cell in todo:
         rule, _, days = cell.partition("@")
-        cls.chops = {m: b[0] for m, b in both.items()}
+        cls.chops, cls.heats = {m: b[0] for m, b in both.items()}, hot
         if days:
+            cls.heats = {m: shifted(s, start, end, float(days)) for m, s in hot.items()}
             cls.chops = {m: shifted(s, start, end, float(days)) for m, s in cls.chops.items()}
         names = {"COMBO": "SIZE+WIDE+QUICK"}.get(rule, rule).split("+")
         cls.rules = frozenset(names)

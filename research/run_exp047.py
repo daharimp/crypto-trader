@@ -131,6 +131,10 @@ class ConfluenceAccount(x46.TimedAccount):
 
     def apply_signal(self, market, target, marks, now, decided_at=None):  # type: ignore[no-untyped-def]
         """Close as today; open only when the 1h reading agrees."""
+        if market in self.stopped_today:
+            # Reason: remember the stop even while the gate says no; otherwise the hour the 1h
+            # crosses back looks like the hour of the stop (found in review, after the first run).
+            self.out_since.setdefault(market, now)
         held = self.positions.get(market)
         new = target is not None and (held is None or held.side != target)
         if new and self.gate is not None and not self.cell.startswith("SIZE"):

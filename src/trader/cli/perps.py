@@ -475,6 +475,7 @@ def paper_run(
         SessionStateError,
     )
     from trader.perps.signals import make_signal
+    from trader.perps.version_stamp import stamp
     from trader.risk.controls import PersistedKillSwitch
     from trader.session.alerts import Alerter
     from trader.ui.data import kraken_has, kraken_public_ohlc
@@ -517,6 +518,8 @@ def paper_run(
             ai_cfg=ai_cfg,  # type: ignore[arg-type]
             ai_ta=ai_ta,  # type: ignore[arg-type]
             account=account,
+            # Reason: without a key or model the account runs on its rules, whatever the config.
+            stamp=stamp(ai_cfg if ai_ask else None),  # type: ignore[arg-type]
         )
     except (SessionStateError, ValueError) as exc:
         typer.echo(f"perps session not started: {exc}", err=True)
@@ -590,6 +593,7 @@ def _companions(account: str, host: Any, say: Callable[..., Any]) -> list[Any]:
     from trader.perps.candles import PacedFetcher
     from trader.perps.session import PerpsSession, SessionStateError
     from trader.perps.signals import make_signal
+    from trader.perps.version_stamp import stamp
 
     name = COMPANIONS.get(account)
     if name is None:
@@ -614,6 +618,7 @@ def _companions(account: str, host: Any, say: Callable[..., Any]) -> list[Any]:
             equity_path=account_equity_path(data_root(), name),
             settle_seconds=host.settle_seconds,
             account=name,
+            stamp=stamp(None),
         )
     except typer.Exit as exc:
         say(f"rules-only copy {name} not started: its settings did not load (exit {exc.exit_code})")

@@ -34,6 +34,7 @@ class Server:
 
     def __init__(self, tmp: Path) -> None:
         self.state, self.docker_log, self.up_fails = tmp / "state", tmp / "docker.txt", tmp / "f"
+        self.commits = tmp / "commits.txt"
         self.state.mkdir()
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
@@ -42,6 +43,7 @@ class Server:
         (bin_dir / "docker").write_text(
             "#!/bin/sh\n"
             f'echo "$@" >>"{self.docker_log}"\n'
+            f'case "$*" in *" build "*) echo "$TRADER_COMMIT" >>"{tmp}/commits.txt";; esac\n'
             'case "$*" in *" up "*)\n'
             f'  if [ -f "{self.up_fails}" ]; then rm "{self.up_fails}"; exit 1; fi\n'
             '  case "$*" in *perps-top10*) grep -q perps-top10 scripts/ops/common.sh || exit 1;;'
@@ -69,6 +71,8 @@ class Server:
         common = (ops / "common.sh").read_text().splitlines()
         lines = [OLD if line.startswith("PAPER_SERVICES=") else line for line in common]
         (ops / "common.sh").write_text("\n".join(lines) + "\n")
+        (work / "src").mkdir()
+        (work / "src" / "bot.py").write_text("A = 1\n")
         _git(work, "add", "-A", env=self.env)
         _git(work, "commit", "-qm", "old", env=self.env)
         _git(work, "push", "-q", "origin", "HEAD:main", env=self.env)
@@ -86,6 +90,15 @@ class Server:
         return subprocess.run(
             ["bash", str(script)], env=self.env, capture_output=True, text=True, timeout=60
         )
+
+    def push(self, path: str, text: str) -> str:
+        """Commit one file to origin/main; returns the short commit."""
+        work = self.bot.parent / "work"
+        (work / path).write_text(text)
+        _git(work, "add", "-A", env=self.env)
+        _git(work, "commit", "-qm", path, env=self.env)
+        _git(work, "push", "-q", "origin", "HEAD:main", env=self.env)
+        return _git(work, "rev-parse", "--short", "HEAD", env=self.env)
 
     def ups(self) -> list[str]:
         return [c for c in self.docker_log.read_text().splitlines() if " up " in c]
@@ -110,3 +123,13 @@ def test_a_rollback_restarts_the_old_service_list(tmp_path: Path) -> None:
     ]
     assert (server.state / "deployed-sha").read_text().strip() == server.old_sha
     assert (server.state / f"failed-{server.new_sha}").exists()
+
+
+def test_the_build_gets_the_last_commit_that_changed_the_code(tmp_path: Path) -> None:
+    """ADR-105: a deploy that leaves the code alone builds the same image, so no bot restarts."""
+    server = Server(tmp_path)
+    old = _git(server.bot, "rev-parse", "--short", "HEAD", env=server.env)
+    assert server.run().returncode == 0  # the new commit only changed scripts/ops
+    new = server.push("src/bot.py", "A = 2\n")
+    assert server.run().returncode == 0
+    assert server.commits.read_text().split() == [old, new]

@@ -20,6 +20,14 @@ reload_services() {
   eval "$(grep -E '^PAPER_SERVICES=\(' "$REPO/scripts/ops/common.sh")"
 }
 
+# The commit the bots stamp on their events (ADR-105), for the next `docker compose build`.
+# Reason: the last commit that changed the bots' code, not HEAD, so a docs-only deploy builds
+# the same image, restarts nothing and does not split the results.
+set_code_version() {
+  TRADER_COMMIT="$(git log -1 --format=%h -- src pyproject.toml uv.lock Dockerfile 2>/dev/null || true)"
+  export TRADER_COMMIT="${TRADER_COMMIT:-unknown}"
+}
+
 mkdir -p "$OPS_STATE"
 cd "$REPO"
 # Reason: a bind-mounted folder that does not exist yet is created by Docker as root, and the

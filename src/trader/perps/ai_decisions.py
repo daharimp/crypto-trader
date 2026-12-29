@@ -431,6 +431,14 @@ def apply(
         if done:
             assert q is not None
             _do(acct, c, q, fills, now, clock, skipped, steer)
+        extra: dict[str, Any] = {}
+        if done and c.action == "take_profit" and c.stop_price and c.market in acct.positions:
+            # Reason: "bank half and move the stop to breakeven" is one answer; the stop used to
+            # be dropped without a word (ADR-108). The bank stands even if the stop may not move.
+            stop_why = _stop_refusal(acct, c, fills)
+            if stop_why is None:
+                acct.positions[c.market].moved_stop = c.stop_price
+            extra = {"stop_moved": stop_why is None, "stop_refused": stop_why}
         acct._log(
             now,
             "AI_DECISION",
@@ -450,6 +458,7 @@ def apply(
             price=None if c.market not in fills else str(fills[c.market]),
             r_unit=None if unit is None else str(unit),
             confidence=c.confidence,
+            **extra,
         )
     return skipped
 
@@ -494,15 +503,21 @@ def _refuse(
         if (r := r_now(acct, c.market, fills[c.market])) is None or r <= 0:
             return "take_profit only on a winning position"
     if c.action == "tighten_stop":
-        assert p is not None
-        old, px = acct.stop_price(p), fills[c.market]
-        sign = Decimal(1) if p.side == PerpSide.LONG else Decimal(-1)
-        if c.stop_price is None or old is None:
-            return "tighten_stop needs stop_price and a current stop"
-        if (c.stop_price - old) * sign <= 0:
-            return "new stop is not tighter than the current one"
-        if (px - c.stop_price) * sign < px * MIN_STOP_GAP:
-            return "new stop is at or past the price"
+        return _stop_refusal(acct, c, fills)
+    return None
+
+
+def _stop_refusal(acct: PaperPerpsAccount, c: AiCall, fills: dict[str, Decimal]) -> str | None:
+    """Why the call's ``stop_price`` may not become the open position's stop, or None."""
+    p = acct.positions[c.market]
+    old, px = acct.stop_price(p), fills[c.market]
+    sign = Decimal(1) if p.side == PerpSide.LONG else Decimal(-1)
+    if c.stop_price is None or old is None:
+        return "tighten_stop needs stop_price and a current stop"
+    if (c.stop_price - old) * sign <= 0:
+        return "new stop is not tighter than the current one"
+    if (px - c.stop_price) * sign < px * MIN_STOP_GAP:
+        return "new stop is at or past the price"
     return None
 
 

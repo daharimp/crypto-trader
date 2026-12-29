@@ -189,7 +189,9 @@ def trade_markers(
                     "text": f"AI: {e.get('action')}",
                 }
             )
-            if e.get("action") == "tighten_stop" and e.get("applied") and e.get("stop_price"):
+            tightened = e.get("action") == "tighten_stop" and e.get("applied")
+            # ADR-108: a bank can move the stop too, and says so.
+            if (tightened or e.get("stop_moved")) and e.get("stop_price"):
                 out.append(
                     {
                         "at_utc": e["at_utc"],

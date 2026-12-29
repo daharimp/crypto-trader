@@ -213,3 +213,16 @@ def test_stream_gate_caps_streams() -> None:
     assert g.enter() and g.enter() and not g.enter()
     g.leave()
     assert g.enter()
+
+
+def test_a_bank_that_moved_the_stop_is_drawn_and_a_refused_one_is_not() -> None:
+    """ADR-108: the chart shows the AI's stop only when it really moved."""
+    for moved, want in ((True, 1), (False, 0), (None, 0)):
+        bank = {"action": "take_profit", "stop_moved": moved}
+        rows = [r | bank if r["event"] == "AI_DECISION" else r for r in _events()]
+        out = trade_payload(
+            rows, "SOL", OPEN, _rows, LADDER, now=datetime(2026, 12, 16, tzinfo=UTC)
+        )
+        assert out is not None
+        ai = [m for m in out["markers"] if m["kind"] == "stop_moved" and m["by"] == "AI"]
+        assert len(ai) == want

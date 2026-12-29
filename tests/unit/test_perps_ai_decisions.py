@@ -9,6 +9,8 @@ from decimal import Decimal as D
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from tests.perps_support import T0, fixture_params, no_stop_params
 from tests.unit.test_perps_session import DOWN, Feed, _session
 from trader.perps import ai_decisions as ai
@@ -74,6 +76,73 @@ def test_take_profit_closes_part_of_a_winner_and_is_journaled() -> None:
     dec = a.events[-1]
     assert dec["event"] == "AI_DECISION" and dec["applied"] and dec["refused"] is None
     assert describe(dec).startswith("AI on SOL: take 40% profit")
+
+
+def _bank(stop: D | None, close_pct: int = 50) -> dict[str, Any]:
+    call = {"market": "SOL", "action": "take_profit", "close_pct": close_pct, "reason": "bank"}
+    return call if stop is None else {**call, "stop_price": str(stop)}
+
+
+@pytest.mark.parametrize("side", [PerpSide.LONG, PerpSide.SHORT])
+def test_a_bank_that_names_a_tighter_stop_also_moves_it(side: PerpSide) -> None:
+    """ADR-108: the main bot's SOL short said "bank half, stop to breakeven"; only half happened."""
+    a = PaperPerpsAccount.start(fixture_params(**LADDER), T0)
+    assert a.open("SOL", side, M, T0).approved
+    fills, p = _up(a, "1.5"), a.positions["SOL"]
+    qs = ai.questions(a, {"SOL": side, "ETH": None}, fills, D(1), T0)
+    ai.apply(a, _answer(_bank(p.entry_price)), qs, fills, T0, T0, "act", "m")
+    assert a.stop_price(a.positions["SOL"]) == p.entry_price and p.ai_banks == 1
+    dec, tp = a.events[-1], [e for e in a.events if e["event"] == "TAKE_PROFIT"][-1]
+    assert dec["stop_moved"] is True and dec["stop_refused"] is None
+    assert f"take 50% profit and move the stop to {p.entry_price}" in describe(dec)
+    assert "stop moved" not in describe(tp)
+
+
+def test_a_bank_stands_when_its_stop_may_not_move() -> None:
+    a = _acct()
+    fills, p = _up(a, "1.5"), a.positions["SOL"]
+    old, size = a.stop_price(p), p.size_usd
+    assert old is not None
+    for bad, why in ((old - 1, "not tighter"), (fills["SOL"], "past the price")):
+        ai.apply(a, _answer(_bank(bad)), _q(a, fills), fills, T0, T0, "act", "m")
+        dec = a.events[-1]
+        assert dec["applied"] and dec["stop_moved"] is False and why in dec["stop_refused"]
+        assert a.stop_price(p) == old and "stop not moved to" in describe(dec)
+    assert p.size_usd < size
+
+
+def test_the_journal_matches_the_stop_when_the_bank_shifts_it_by_a_cent() -> None:
+    """The stop is judged once, after the bank, so journal and account cannot disagree."""
+    for i in range(200):
+        a = PaperPerpsAccount.start(fixture_params(**LADDER), T0)
+        assert a.open("SOL", PerpSide.SHORT, M, T0).approved
+        fills, p = _up(a, "1.5"), a.positions["SOL"]
+        old = a.stop_price(p)
+        assert old is not None
+        asked = (old - D(i - 100) / 100_000).quantize(D("0.00001"))
+        qs = ai.questions(a, {"SOL": PerpSide.SHORT, "ETH": None}, fills, D(1), T0)
+        ai.apply(a, _answer(_bank(asked, 33)), qs, fills, T0, T0, "act", "m")
+        assert a.events[-1]["stop_moved"] is (p.moved_stop == asked)
+
+
+def test_a_bank_for_a_held_coin_that_was_not_asked_about_is_refused() -> None:
+    a = _acct()
+    p = a.positions["SOL"]
+    ai.apply(a, _answer(_bank(p.entry_price)), [], {}, T0, T0, "act", "m")
+    assert a.events[-1]["refused"] == "coin was not asked about" and p.ai_banks == 0
+
+
+def test_a_bank_without_a_stop_a_full_close_and_shadow_leave_no_stop_claim() -> None:
+    a = _acct()
+    fills, p = _up(a, "1.5"), a.positions["SOL"]
+    old = a.stop_price(p)
+    ai.apply(a, _answer(_bank(p.entry_price)), _q(a, fills), fills, T0, T0, "shadow", "m")
+    assert a.stop_price(p) == old and "stop_moved" not in a.events[-1]
+    assert "stop to" not in describe(a.events[-1])
+    ai.apply(a, _answer(_bank(None)), _q(a, fills), fills, T0, T0, "act", "m")
+    assert a.stop_price(p) == old and "stop_moved" not in a.events[-1]
+    ai.apply(a, _answer(_bank(p.entry_price, 100)), _q(a, fills), fills, T0, T0, "act", "m")
+    assert "SOL" not in a.positions and "stop_moved" not in a.events[-1]
 
 
 def test_full_take_profit_closes_and_a_reentry_needs_the_model_to_say_enter() -> None:

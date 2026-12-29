@@ -169,7 +169,7 @@ class PerpsParams:
     # Optional (ADR-059): "shadow" or "act" turns the AI step on; None means rules only.
     ai_decisions: str | None = None
     # Optional (ADR-087): "full" widens the AI step (cut at any R, flip, open); None = off.
-    ai_authority: str | None = None
+    ai_authority: str | None = None  # also "exits", set at run time by the owner (ADR-106)
     # Optional (ADR-075): coins per contract for markets that trade in whole contracts.
     contract_sizes: dict[str, Decimal] | None = None
     # Optional (ADR-077): breakout length, in 4h closes, that flips a coin small against its

@@ -26,6 +26,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -148,7 +149,8 @@ def handle_update(
     accounts: Callable[[], list[str]],
 ) -> None:
     """
-    Act on one update: a button press, ``/start``, ``/threshold [N]``, ``/wait [N]``, ``/settings``.
+    Act on one update: a button press, ``/start``, ``/threshold [N]``, ``/wait [N]``, ``/settings``,
+    ``/ai [bot mode]``.
 
     Args:
         client (TelegramClient): The bot.
@@ -156,6 +158,7 @@ def handle_update(
         root (Path): ``data/approvals``.
         accounts (Callable[[], list[str]]): Accounts with approval on (have a bot file).
     """
+    from trader.perps import ai_mode
     from trader.perps.approvals import (
         MAX_WAIT,
         ApprovalStore,
@@ -198,6 +201,10 @@ def handle_update(
                f"Put {CHAT_ENV}={chat} in the server's .env and restart."})  # fmt: skip
         return
     if not client.chat_id or chat != client.chat_id:
+        return
+    if text.split()[:1] == ["/ai"]:
+        # Owner, 2026-12-29: "always have the option to go full ai authority or not" (ADR-106).
+        client.send(ai_mode.command(root, text, datetime.now(UTC)))
         return
     if text.startswith("/wait"):
         # Owner, 2026-12-18: "adjust how long it waits or if it waits at all".

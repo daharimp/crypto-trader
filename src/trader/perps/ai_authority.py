@@ -40,6 +40,18 @@ when they do not. Every trade keeps a stop: you never size a trade, widen or rem
 A rules-only copy of this account runs next to it and your results are compared with it, so
 act on evidence, not on every wiggle."""
 
+# ADR-106: the owner's ``exits`` mode (see ``ai_mode``).
+EXITS_PROMPT = """EXITS ONLY (owner, ADR-106). The trend rule opens every trade; you decide how
+trades end. This replaces the limits above where they differ. You may:
+- on any open position, at any R, winning or losing: close, or tighten_stop; and take_profit
+  while it is in profit. Do it when the trend has turned against it; hold when it has not;
+- on an `entry` coin: hold (let it open) or skip (with skip_basis).
+You may NOT open, re-enter or choose a side: `open` and `enter` are refused. A coin you close
+waits for the next UTC day, then the rule may open it again, so a close gives up the rest of
+that move. Every trade keeps a stop: you never size a trade, widen or remove a stop.
+A rules-only copy of this account runs next to it and your results are compared with it, so
+act on evidence, not on every wiggle."""
+
 # The setup a reposition needs (owner: "volume rsi and momentum"); not risk values.
 RSI_BARS = 14
 RSI_LONG = (Decimal(50), Decimal(75))  # momentum up, not yet stretched
@@ -227,6 +239,51 @@ def _equity(meta: dict[str, Any]) -> Decimal | None:
         return None
 
 
+def _same_bar(
+    meta: dict[str, Any], account: str, state_dir: Path
+) -> tuple[Decimal, Decimal] | None:
+    """The account's and its copy's equity on the same bar, or None when not comparable."""
+    stem = SHADOWS.get(account)
+    own = _equity(meta)
+    if stem is None or own is None or own <= 0:
+        return None
+    try:
+        shadow_meta = json.loads((state_dir / f"{stem}.json").read_text(encoding="utf-8"))["meta"]
+        theirs = _equity(shadow_meta)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if theirs is None or theirs <= 0:
+        return None
+    if meta.get("last_bar") != shadow_meta.get("last_bar"):
+        # Reason: compare equities of the same bar only; a copy that is a bar ahead or
+        # behind would turn one big candle into a gap that is not real.
+        return None
+    return own, theirs
+
+
+def _returns(rec: dict[str, Any], own: Decimal, theirs: Decimal) -> tuple[Decimal, Decimal]:
+    """Percent return of the account and of its copy since the baseline."""
+    mine = (own / Decimal(rec["own_start"]) - 1) * 100
+    return mine, (theirs / Decimal(rec["shadow_start"]) - 1) * 100
+
+
+def gap_points(meta: dict[str, Any], account: str, state_dir: Path) -> Decimal | None:
+    """Points the account is ahead (+) of its copy since the baseline, also after a pull-back."""
+    rec = meta.get("ai_authority") or {}
+    pair = _same_bar(meta, account, state_dir)
+    if pair is None or "own_start" not in rec:
+        return None
+    mine, copy = _returns(rec, *pair)
+    return mine - copy
+
+
+def turn_on_command(account: str, before: str) -> str:
+    """The Telegram command that lifts a pull-back from mode ``before`` (ADR-106)."""
+    if before in ("exits", "full"):
+        return f"/ai {account} {before}"
+    return f"/ai {account} exits or /ai {account} full"  # ``limited`` cannot be chosen
+
+
 def guard(
     acct: PaperPerpsAccount, meta: dict[str, Any], account: str, state_dir: Path, at: datetime
 ) -> None:
@@ -239,7 +296,7 @@ def guard(
     for the rest of the run a full-authority account runs with the ADR-059/076 limits
     (``ai_authority`` None), and any other acting account in shadow (``ai_decisions``
     "shadow": it still asks and is graded, but changes nothing). A missing or unreadable
-    copy changes nothing.
+    copy changes nothing. Only a new ``/ai`` command lifts it (ADR-106, ``ai_mode.sync``).
     """
     full = acct.params.ai_authority == "full"
     if not full and acct.params.ai_decisions != "act":
@@ -248,27 +305,15 @@ def guard(
     if rec.get("revoked"):
         _pull_back(acct, rec.get("to", "act"))
         return
-    stem = SHADOWS.get(account)
-    own = _equity(meta)
-    if stem is None or own is None or own <= 0:
+    pair = _same_bar(meta, account, state_dir)
+    if pair is None:
         return
-    try:
-        shadow_meta = json.loads((state_dir / f"{stem}.json").read_text(encoding="utf-8"))["meta"]
-        theirs = _equity(shadow_meta)
-    except (OSError, ValueError, KeyError, TypeError):
-        return
-    if theirs is None or theirs <= 0:
-        return
-    if meta.get("last_bar") != shadow_meta.get("last_bar"):
-        # Reason: compare equities of the same bar only; a copy that is a bar ahead or
-        # behind would turn one big candle into a gap that is not real.
-        return
+    own, theirs = pair
     if "own_start" not in rec:
         rec.update(own_start=str(own), shadow_start=str(theirs), since=at.isoformat())
         acct._log(at, "AI_AUTHORITY_BASELINE", equity_usd=str(own), shadow_equity_usd=str(theirs))
         return
-    mine = (own / Decimal(rec["own_start"]) - 1) * 100
-    copy = (theirs / Decimal(rec["shadow_start"]) - 1) * 100
+    mine, copy = _returns(rec, own, theirs)
     rec.update(last_own_pct=f"{mine:.2f}", last_shadow_pct=f"{copy:.2f}")
     if mine - copy <= -MAX_LAG_PTS:
         to = "act" if full else "shadow"
@@ -280,6 +325,7 @@ def guard(
             shadow_return_pct=f"{copy:.2f}",
             max_lag_pts=str(MAX_LAG_PTS),
             ai_now=to,
+            turn_on=turn_on_command(account, acct.params.ai_authority or "limited"),
         )
         _pull_back(acct, to)
 

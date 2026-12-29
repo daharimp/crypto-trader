@@ -144,8 +144,9 @@ services:
       - ./data:/app/data:ro
       - ./configs:/app/configs:ro
 
-  # One-tap trade approval page (ADR-088): the only writer of taps and the auto-take
-  # threshold, and it can write nothing else (it sees only data/approvals). Paper only.
+  # One-tap trade approval page (ADR-088) and Telegram reader: the only writer of taps, the
+  # approval settings and the AI mode (`/ai`, ADR-106), and it can write nothing else (it sees
+  # only data/approvals, where the bots also report their mode). Paper only.
   approvals:
     <<: *trader
     command: ["ui", "approvals", "--host", "0.0.0.0", "--port", "8788"]

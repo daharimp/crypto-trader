@@ -1,0 +1,371 @@
+"""The owner's AI mode switch (ADR-106): rules, exits, full. Offline; TEST FIXTURE values."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from datetime import timedelta
+from decimal import Decimal as D
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.conftest import SHIPPED_CONFIGS
+from tests.perps_support import T0, fixture_params
+from tests.unit.test_perps_ai_decisions import LADDER, M
+from tests.unit.test_perps_session import DOWN, Feed, _session
+from tests.unit.test_telegram import OWNER, Fake, _client
+from trader.perps import ai_authority as auth
+from trader.perps import ai_decisions as ai
+from trader.perps import ai_mode as mode
+from trader.perps import approvals as ap
+from trader.perps.math import PerpSide
+from trader.perps.params import load_perps_params
+from trader.perps.session import NOTIFY, describe, read_status
+from trader.perps.simulator import PaperPerpsAccount
+from trader.session.telegram import handle_update
+
+COPY_STEM = "perps-main-rules"
+
+
+def _acct(decisions: str | None = "act", authority: str | None = "full") -> PaperPerpsAccount:
+    p = fixture_params(**LADDER)
+    p = dataclasses.replace(p, ai_decisions=decisions, ai_authority=authority)
+    a = PaperPerpsAccount.start(p, T0)
+    assert a.open("SOL", PerpSide.LONG, M, T0).approved
+    a.events.clear()
+    return a
+
+
+def _runs(a: PaperPerpsAccount) -> tuple[str | None, str | None]:
+    return a.params.ai_decisions, a.params.ai_authority
+
+
+def _copy(tmp: Path, equity: str, bar: str = "b1") -> None:
+    meta = {"equity_usd": equity, "last_bar": bar}
+    (tmp / f"{COPY_STEM}.json").write_text(json.dumps({"meta": meta}))
+
+
+def _msg(text: str, chat: str = OWNER) -> dict[str, Any]:
+    return {"update_id": 1, "message": {"chat": {"id": int(chat)}, "text": text}}
+
+
+REVOKED = {"own_start": "10000", "shadow_start": "10000", "since": T0.isoformat(),
+           "revoked": True, "revoked_at": T0.isoformat(), "to": "act"}  # fmt: skip
+
+
+# --- taking up a choice ----------------------------------------------------------------------
+
+
+def test_without_a_choice_nothing_changes(tmp_path: Path) -> None:
+    for decisions, authority in (("act", "full"), ("act", None), ("shadow", None)):
+        a = _acct(decisions, authority)
+        meta: dict[str, Any] = {"ai_authority": dict(REVOKED)}
+        before, params = json.dumps(meta), a.params
+        mode.sync(a, meta, "main", tmp_path, T0)
+        assert a.params == params and json.dumps(meta) == before and a.events == []
+
+
+@pytest.mark.parametrize(
+    ("chosen", "runs"),
+    [("rules", ("shadow", None)), ("exits", ("act", "exits")), ("full", ("act", "full"))],
+)
+def test_a_choice_is_applied_saved_and_journaled_once(
+    tmp_path: Path, chosen: str, runs: tuple[str, str | None]
+) -> None:
+    a, meta = _acct(authority=None), {"ai_authority": {"own_start": "1", "shadow_start": "1"}}
+    assert mode.write_choice(tmp_path, "spot-perps", chosen, T0)
+    mode.sync(a, meta, "spot-perps", tmp_path, T0)
+    assert _runs(a) == runs and meta["ai_authority"] == {}  # new baseline to come
+    assert meta["ai_mode"]["mode"] == chosen  # type: ignore[index]
+    (e,) = a.events
+    assert (e["event"], e["old"], e["new"], e["who"]) == (
+        "AI_MODE_CHANGED", "limited", chosen, "owner"
+    )  # fmt: skip
+    assert "at_utc" in e and chosen in describe(e) and "AI_MODE_CHANGED" in NOTIFY
+    # A restart loads the config again; the saved choice still rules, even if the file is lost.
+    (tmp_path / "settings" / "spot-perps.json").unlink()
+    b = _acct(authority=None)
+    mode.sync(b, meta, "spot-perps", tmp_path, T0)
+    assert _runs(b) == runs and b.events == []
+
+
+def test_the_same_mode_again_keeps_the_comparison(tmp_path: Path) -> None:
+    rec = {"own_start": "9000", "shadow_start": "10000"}
+    a, meta = _acct(), {"ai_authority": dict(rec)}
+    mode.write_choice(tmp_path, "main", "full", T0)
+    mode.sync(a, meta, "main", tmp_path, T0)
+    assert meta["ai_authority"] == rec and a.events == [] and _runs(a) == ("act", "full")
+
+
+def test_no_new_bar_takes_up_no_command_but_keeps_the_saved_one(tmp_path: Path) -> None:
+    a, meta = _acct(), {"ai_mode": {"mode": "exits", "id": "x"}}
+    mode.write_choice(tmp_path, "main", "rules", T0)
+    mode.sync(a, meta, "main", tmp_path, T0, take_new=False)
+    assert _runs(a) == ("act", "exits") and meta["ai_mode"]["id"] == "x"
+
+
+def test_bad_files_and_rules_only_copies_change_nothing(tmp_path: Path) -> None:
+    f = tmp_path / "settings" / "main.json"
+    f.parent.mkdir()
+    for bad in ("{", "[]", '{"ai": "full"}', '{"ai": {"mode": "yolo", "id": "1", "at": "x"}}',
+                '{"ai": {"mode": "full", "at": "x"}}', '{"ai": {"mode": ["full"], "id": "1", "at": "x"}}'):  # fmt: skip  # noqa: E501
+        f.write_text(bad)
+        a = _acct(authority=None)
+        mode.sync(a, {}, "main", tmp_path, T0)
+        assert _runs(a) == ("act", None), bad
+    # Even a planted file cannot switch the AI on in a copy.
+    good = {"ai": {"mode": "full", "id": "1", "at": "x"}}
+    (tmp_path / "settings" / "main-rules.json").write_text(json.dumps(good))
+    f.write_text(json.dumps(good))
+    for name in ("main-rules", "main"):
+        a, meta = _acct(None, None), {}
+        mode.sync(a, meta, name, tmp_path, T0)
+        assert _runs(a) == (None, None) and meta == {}
+    assert not mode.write_choice(tmp_path, "main-rules", "full", T0)
+    assert not mode.write_choice(tmp_path, "main", "limited", T0)
+
+
+# --- the 5-point guard -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("chosen", "to", "after"),
+    [("full", "act", ("act", None)), ("exits", "shadow", ("shadow", None))],
+)
+def test_only_a_new_command_lifts_a_pull_back(
+    tmp_path: Path, chosen: str, to: str, after: tuple[str, str | None]
+) -> None:
+    root = tmp_path / "approvals"
+    a, meta = _acct(authority=None), {"equity_usd": "10000", "last_bar": "b1"}
+
+    def cycle() -> None:
+        mode.sync(a, meta, "main", root, T0)
+        auth.guard(a, meta, "main", tmp_path, T0)
+
+    mode.write_choice(root, "main", chosen, T0)
+    _copy(tmp_path, "10000", bar="b0")
+    cycle()
+    assert "own_start" not in meta["ai_authority"]  # type: ignore[operator]
+    _copy(tmp_path, "10000")
+    cycle()
+    assert meta["ai_authority"]["own_start"] == "10000"  # type: ignore[index]
+    meta["equity_usd"] = "9400"
+    cycle()
+    assert _runs(a) == after
+    e = a.events[-1]
+    assert e["event"] == "AI_AUTHORITY_REVOKED" and e["ai_now"] == to
+    assert "AI_AUTHORITY_REVOKED" in NOTIFY and f"/ai main {chosen}" in describe(e)
+    cycle()  # the stored choice stays, the pull-back too
+    assert _runs(a) == after and a.events[-1] is e
+    st = mode.status(a.params, meta, "main", tmp_path, asks=True)
+    assert st["before"] == chosen and st["gap_pts"] == "-6.0"
+    assert f"turn back on with /ai main {chosen}" in mode.line(st)
+    mode.write_choice(root, "main", chosen, T0)
+    cycle()
+    assert _runs(a) == ("act", chosen)
+    assert meta["ai_authority"]["own_start"] == "9400"  # type: ignore[index]
+    assert [x["event"] for x in a.events[-2:]] == ["AI_MODE_CHANGED", "AI_AUTHORITY_BASELINE"]
+
+
+# --- what exits may do -----------------------------------------------------------------------
+
+
+def _exits_questions(a: PaperPerpsAccount) -> list[ai.Question]:
+    targets = {"SOL": PerpSide.LONG, "ETH": PerpSide.SHORT}
+    return ai.questions(a, targets, M, D(1), T0, act_from_r=D(1), exits=True)
+
+
+def test_exits_asks_every_bar_and_never_about_a_re_entry() -> None:
+    a = _acct(authority="exits")
+    assert [(q.kind, q.may_act) for q in _exits_questions(a)] == [
+        ("position", True), ("entry", True)
+    ]  # fmt: skip
+    a.won_today, a.stopped_today = {"ETH"}, {"ETH"}
+    assert [q.kind for q in _exits_questions(a)] == ["position"]
+    limited = ai.questions(a, {"SOL": PerpSide.LONG, "ETH": PerpSide.SHORT}, M, D(1), T0)
+    assert [q.kind for q in limited] == ["position", "reentry"]
+
+
+def _answer(**call: Any) -> ai.AiAnswer:
+    return ai.AiAnswer.model_validate({"calls": [call]})
+
+
+def test_exits_closes_a_loser_but_refuses_open_enter_and_a_wider_stop() -> None:
+    a = _acct(authority="exits")
+    ok = {m: {"long": "ok", "short": "ok"} for m in M}
+    steer: dict[str, PerpSide] = {}
+    for q, call in (
+        (ai.Question("ETH", "entry", PerpSide.SHORT), {"action": "open", "side": "long"}),
+        (ai.Question("ETH", "flat", PerpSide.LONG), {"action": "open", "side": "long"}),
+        (ai.Question("ETH", "reentry", PerpSide.SHORT), {"action": "enter"}),
+    ):
+        ai.apply(a, _answer(market="ETH", **call), [q], M, T0, T0, "act", "m", steer, ok)
+        assert "not allowed" in a.events[-1]["refused"]
+    qs = _exits_questions(a)
+    stop = a.stop_price(a.positions["SOL"])
+    assert stop is not None and steer == {}
+    wider = _answer(market="SOL", action="tighten_stop", stop_price=str(stop * D("0.9")))
+    ai.apply(a, wider, qs, M, T0, T0, "act", "m")
+    assert "not tighter" in a.events[-1]["refused"]
+    assert a.stop_price(a.positions["SOL"]) == stop
+    losing = {**M, "SOL": M["SOL"] * D("0.99")}
+    ai.apply(a, _answer(market="SOL", action="close"), qs, losing, T0, T0, "act", "m")
+    assert "SOL" not in a.positions and a.events[-1]["applied"] is True
+
+
+def test_exits_drops_a_side_the_ai_chose_in_full() -> None:
+    a = _acct(authority="exits")
+    meta: dict[str, Any] = {"ai_steer": {"SOL": {"side": "long", "opened": True}}}
+    targets: dict[str, PerpSide | None] = {"SOL": PerpSide.SHORT}
+    assert auth.apply_steer(a, meta, targets, T0) == set()
+    assert targets["SOL"] == PerpSide.SHORT and "ai_steer" not in meta
+
+
+def test_the_prompt_states_the_modes_real_limits() -> None:
+    def said(authority: str | None) -> str | None:
+        a = _acct(authority=authority)
+        return ai.payload(a, [], M, {}, {}, 6, "4h", T0).get("your_authority")
+
+    assert said("exits") == auth.EXITS_PROMPT and "may NOT open" in auth.EXITS_PROMPT
+    assert said("full") == auth.PROMPT and said(None) is None
+
+
+@pytest.mark.parametrize("name", mode.ACCOUNTS)
+def test_every_account_keeps_its_risk_settings_and_a_stop_in_every_mode(
+    name: str, tmp_path: Path
+) -> None:
+    from trader.cli.perps import ACCOUNTS
+
+    p = load_perps_params(SHIPPED_CONFIGS, ACCOUNTS[name][0])
+    for m in mode.MODES:
+        # Reason: whole contracts need more than $500 at these fixture prices.
+        a = PaperPerpsAccount.start(dataclasses.replace(p, contract_sizes=None), T0)
+        base, meta = a.params, {}
+        mode.write_choice(tmp_path, name, m, T0)
+        mode.sync(a, meta, name, tmp_path, T0)
+        same = {"ai_decisions": base.ai_decisions, "ai_authority": base.ai_authority}
+        assert dataclasses.replace(a.params, **same) == base
+        prices = {x: D(100) for x in a.params.markets}
+        a.daily_moves = {x: D("0.03") for x in prices}
+        a.confidence = {x: D("0.5") for x in prices}
+        assert a.open("BTC", PerpSide.LONG, prices, T0).approved
+        stop = a.stop_price(a.positions["BTC"])
+        assert stop is not None and 0 < stop < 100
+
+
+# --- a whole session -------------------------------------------------------------------------
+
+
+def test_a_session_switches_at_its_next_bar_and_saves_the_mode(tmp_path: Path) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def ask(system: str, body: dict[str, Any]) -> tuple[ai.AiAnswer, str, int, str]:
+        seen.append(body)
+        return ai.AiAnswer(), "m", 1, ""
+
+    p = dataclasses.replace(fixture_params(**LADDER), ai_decisions="act", ai_authority="full")
+    cfg = ai.AiTradeDecisions(daily_call_budget={"main": 50})
+    root = tmp_path / "approvals"
+    feed = Feed(DOWN)
+    s, sent = _session(tmp_path, feed, params=p, ai_ask=ask, ai_cfg=cfg, ai_mode_root=root)
+    s.cycle(feed.now())
+    assert "FULL" in seen[-1]["your_authority"] and "ai_mode" not in s.meta
+    assert read_status(s.state_path)["ai_mode"] == "full"  # type: ignore[index]
+    mode.write_choice(root, "main", "exits", T0)
+    feed.closes.append(feed.closes[-1] * 0.99)
+    events = s.cycle(feed.now())
+    assert "AI_MODE_CHANGED" in [e["event"] for e in events]
+    assert any("from full to exits" in x for x in sent)
+    assert "EXITS ONLY" in seen[-1]["your_authority"]
+    assert read_status(s.state_path)["ai_mode"] == "exits"  # type: ignore[index]
+    # The history readers take the new event like any other.
+    from trader.perps.history import read_events, read_history
+    from trader.perps.trade_log import perps_trades
+
+    logged = read_events(s.events_path)
+    assert "AI_MODE_CHANGED" in [e["event"] for e in logged]
+    assert perps_trades(logged, "main") == [] and read_history(s.events_path)
+
+    again, _ = _session(tmp_path, feed, params=p, ai_ask=ask, ai_cfg=cfg, ai_mode_root=root)
+    feed.closes.append(feed.closes[-1] * 0.99)
+    assert "AI_MODE_CHANGED" not in [e["event"] for e in again.cycle(feed.now())]
+    assert again.acct is not None and _runs(again.acct) == ("act", "exits")
+
+
+# --- Telegram --------------------------------------------------------------------------------
+
+
+def test_ai_command_writes_only_valid_choices_from_the_owner(tmp_path: Path) -> None:
+    fake = Fake()
+    handle_update(_client(fake), _msg("/ai main full", chat="999"), tmp_path, list)
+    handle_update(_client(fake, chat=None), _msg("/ai main full"), tmp_path, list)
+    assert fake.calls == [] and mode.read_choice(tmp_path, "main") is None
+    for bad in ("/ai main", "/ai main yolo", "/ai top10 full", "/ai main-rules full",
+                "/ai main limited", "/ai main full now", "/ai ../x full"):  # fmt: skip
+        handle_update(_client(fake), _msg(bad), tmp_path, list)
+        assert "Usage" in fake.calls[-1][1]["text"], bad
+    assert list(tmp_path.iterdir()) == []
+    n = len(fake.calls)
+    handle_update(_client(fake), _msg("/aim main full"), tmp_path, list)
+    assert len(fake.calls) == n
+    handle_update(_client(fake), _msg("/ai Degen EXITS"), tmp_path, list)
+    assert mode.read_choice(tmp_path, "degen")["mode"] == "exits"  # type: ignore[index]
+    handle_update(_client(fake), _msg("/ai all rules"), tmp_path, list)
+    got = {a: mode.read_choice(tmp_path, a) for a in mode.ACCOUNTS}
+    assert len(got) == 7 and all(c and c["mode"] == "rules" for c in got.values())
+
+
+def test_the_choice_shares_the_file_with_the_approval_settings(tmp_path: Path) -> None:
+    store = ap.ApprovalStore(tmp_path, "main-hybrid")
+    settings = ap.ApprovalSettings(20, 70, D("0.5"))
+    store.save([], [], settings)
+    assert ap.write_wait(tmp_path, "main-hybrid", 5)
+    mode.write_choice(tmp_path, "main-hybrid", "exits", T0)
+    assert ap.write_threshold(tmp_path, "main-hybrid", 80)
+    assert store.wait(settings) == 5 and store.threshold(settings) == 80
+    assert mode.read_choice(tmp_path, "main-hybrid")["mode"] == "exits"  # type: ignore[index]
+
+
+def test_ai_list_shows_the_true_mode_the_pull_back_and_the_gap(tmp_path: Path) -> None:
+    state, root = tmp_path / "state", tmp_path / "approvals"
+    state.mkdir()
+    _copy(state, "9900")
+    a = _acct()
+    meta = {"equity_usd": "9700", "last_bar": "b1", "ai_authority": dict(REVOKED)}
+    mode.publish(root, mode.status(a.params, meta, "main", state, asks=True))
+    main = mode.command(root, "/ai", T0).splitlines()[0]
+    assert main.startswith("main: AI mode limited; pulled back from full on Jan 01")
+    assert "/ai main full" in main and "2.0 points behind" in main
+    # Between candles the copy may be a bar off: the last real gap stays.
+    _copy(state, "9900", bar="b2")
+    mode.publish(root, mode.status(a.params, meta, "main", state, asks=True))
+    assert "2.0 points behind" in mode.overview(root)
+    mode.write_choice(root, "main", "full", T0 + timedelta(hours=1))
+    text = mode.overview(root)
+    assert "full asked, starts at its next candle check" in text
+    assert "degen: no report from the bot yet" in text and len(text) < 4000
+
+
+def test_a_save_that_fails_is_reported_and_never_raises(tmp_path: Path) -> None:
+    blocked = tmp_path / "file"
+    blocked.write_text("")
+    assert "Could not save" in mode.command(blocked, "/ai main full", T0)
+    mode.publish(blocked, mode.status(_acct().params, {}, "main", tmp_path, asks=False))
+
+
+def test_startup_line_shows_the_mode_of_the_run_not_of_the_config(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    from trader.cli.perps import _ai_mode_status, _companions
+
+    s, _ = _session(tmp_path, Feed(DOWN), params=_acct().params, ai_ask=lambda *a: None)
+    s.meta = {"ai_authority": dict(REVOKED)}
+    st = _ai_mode_status(s)
+    assert st is not None and mode.line(st).startswith("AI mode limited; pulled back from full")
+    monkeypatch.setenv("TRADER_CONFIGS_DIR", str(SHIPPED_CONFIGS))
+    monkeypatch.setenv("TRADER_DATA_DIR", str(tmp_path))
+    s.account = "spot-perps"
+    (copy,) = _companions("spot-perps", s, print)
+    assert copy.ai_mode_root is None and _ai_mode_status(copy) is None

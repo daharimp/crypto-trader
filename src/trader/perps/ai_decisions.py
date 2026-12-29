@@ -12,7 +12,7 @@ open positions and the coins about to open, and may answer for each:
 * ``hold``.
 
 With ``ai_authority: full`` (ADR-087) it may also cut at any R and ``open`` on a confirmed
-setup; see ``ai_authority``.
+setup; see ``ai_authority``. The owner switches each account's authority in ``ai_mode``.
 
 Deterministic code has the last word (CLAUDE.md): every answer is checked here and only
 actions that lower or keep risk are applied. The model can never open a position the rule
@@ -248,6 +248,7 @@ def questions(
     clock: datetime,
     act_from_r: Decimal | None = None,
     full: bool = False,
+    exits: bool = False,
 ) -> list[Question]:
     """
     The coins worth a question this bar; empty when nothing needs the model.
@@ -256,7 +257,9 @@ def questions(
     asked, every open position is included so the model sees the whole account; with
     ``act_from_r`` set, one below that many R comes with ``may_act`` False (ADR-076).
     With ``full`` (ADR-087) every bar is asked, every position may be acted on, and each
-    coin with no position and no entry due comes as a ``flat`` question. A coin without a
+    coin with no position and no entry due comes as a ``flat`` question. With ``exits``
+    (ADR-106) every bar with an open position is asked, every position may be acted on, and
+    a re-entry is not asked about. A coin without a
     position that the account is too small to open is never asked about (ADR-095).
     """
     entries: list[Question] = []
@@ -278,11 +281,11 @@ def questions(
         waiting = m in acct.stopped_today or clock < acct.cooldown_until.get(m, clock)
         if not waiting:
             entries.append(Question(m, "entry", side))
-        elif m in acct.won_today and m in acct.stopped_today and held is None:
+        elif not exits and m in acct.won_today and m in acct.stopped_today and held is None:
             entries.append(Question(m, "reentry", side))
     for m in acct.positions:
         r = r_now(acct, m, fills[m])
-        if r is not None and r >= ask_from_r:
+        if exits or (r is not None and r >= ask_from_r):
             trigger = True
     if not trigger and not entries and not full:
         return []
@@ -292,7 +295,7 @@ def questions(
         # Reason: Dec 14-15 calls on positions near break-even (asked only because another
         # coin triggered) tightened stops into noise and cut trades the rules kept (ADR-076).
         # Full authority (ADR-087) lifts that limit; the shadow account measures the cost.
-        may_act = full or act_from_r is None or r is None or r >= act_from_r
+        may_act = full or exits or act_from_r is None or r is None or r >= act_from_r
         held_q.append(Question(m, "position", p.side, may_act))
     flat_q = []
     if full:
@@ -373,6 +376,8 @@ def payload(
     extra: dict[str, Any] = {}
     if acct.params.ai_authority == "full":
         extra["your_authority"] = ai_authority.PROMPT
+    elif acct.params.ai_authority == "exits":
+        extra["your_authority"] = ai_authority.EXITS_PROMPT
     if not ladder:
         extra["no_ladder"] = NO_LADDER
     return {
@@ -463,6 +468,8 @@ def _refuse(
     allowed = ai_pairing.ALLOWED[q.kind]
     if acct.params.ai_authority == "full":
         allowed = allowed | {"entry": {"open"}, "flat": {"open"}}.get(q.kind, set())
+    elif acct.params.ai_authority == "exits":
+        allowed = allowed - {"enter"}
     if c.action not in allowed:
         return f"{c.action} is not allowed for a {q.kind} question"
     if c.action == "skip":
@@ -573,7 +580,8 @@ def step(
     ai_lessons.grade_due(acct, meta, bars, follow, now)
     ai_ta.safe_grade_due(acct, meta, bars, follow, now)  # ADR-083; no request
     full = mode == "act" and acct.params.ai_authority == "full"
-    qs = questions(acct, targets, fills, cfg.ask_from_r, clock, cfg.act_from_r, full)
+    exits = mode == "act" and acct.params.ai_authority == "exits"  # ADR-106
+    qs = questions(acct, targets, fills, cfg.ask_from_r, clock, cfg.act_from_r, full, exits)
     if full:  # Reason: a position the AI steered stays open, so it is not a flip (ADR-090).
         qs = [q for q in qs if q.kind != "entry" or not ai_authority.keeps(acct, meta, q.market)]
     ta_cfg = cfg.panel.ta_analyst

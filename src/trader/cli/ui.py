@@ -83,7 +83,9 @@ def _paper_account(account: str) -> dict[str, Any] | None:
         p = load_perps_params(file_name=ACCOUNTS[account][0])
     except (ValueError, PerpsConfigUnresolvedError) as exc:
         return {**out, "settings_error": f"{type(exc).__name__}: {exc}"}
-    return {**out, "account": account, "settings": settings_summary(p)}
+    # Reason: the config's AI setting can differ from what the run does now (ADR-106).
+    settings = {**settings_summary(p), "ai_mode": out.get("ai_mode")}
+    return {**out, "account": account, "settings": settings}
 
 
 def _trade(src: Sources, account: str, coin: str, opened: str) -> dict[str, Any] | None:
@@ -220,7 +222,7 @@ def approvals_cmd(
 ) -> None:
     """Serve the one-tap trade approval page (ADR-088, paper only).
 
-    It writes only taps and the auto-take threshold under data/approvals.
+    It writes only taps, the approval settings and the AI mode (`/ai`) under data/approvals.
     """
     from trader.ui.approvals_server import serve as serve_approvals
 

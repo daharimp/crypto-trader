@@ -86,7 +86,7 @@
     const coll = st.min_collateral_pct == null ? `${st.collateral_pct}%` : `${st.min_collateral_pct}–${st.collateral_pct}%`;
     [['Money per trade', `${coll} of account`], ['Stop', st.stop_pct_of_collateral == null ? 'off' : `${st.stop_pct_of_collateral}% of collateral`],
       ['Leverage cap', `${st.max_leverage}x`], ['Bad-day stop', `after −${st.daily_loss_limit_pct}%`],
-      ['AI step', st.ai_decisions || 'off'], ['Cooldown after a loss', st.cooldown_after_loss_hours == null ? 'off' : `${st.cooldown_after_loss_hours}h`]].forEach(([k, v]) => kv.append(stat(k, v)));
+      ['AI step', st.ai_mode || st.ai_decisions || 'off'], ['Cooldown after a loss', st.cooldown_after_loss_hours == null ? 'off' : `${st.cooldown_after_loss_hours}h`]].forEach(([k, v]) => kv.append(stat(k, v)));
     c.append(kv);
     if (st.take_profits?.length) {
       const chips = el('div', 'chips');

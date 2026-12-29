@@ -30,7 +30,7 @@ import dataclasses
 import json
 import logging
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -80,7 +80,7 @@ def read_shipped(config: Path | None, account: str) -> dict[str, str] | None:
     The owner's choice in ``configs/ai_modes.yaml`` as one command, or None.
 
     Args:
-        config (Path | None): The file; missing or malformed counts as no choice.
+        config (Path | None): The file; missing, malformed or dated in the future: no choice.
         account (str): Account name.
 
     Returns:
@@ -95,7 +95,9 @@ def read_shipped(config: Path | None, account: str) -> dict[str, str] | None:
         return None
     if not all(isinstance(v, str) and v for v in (mode, ref, by, at)):
         return None
-    if by != "owner" or mode not in MODES or _when(at) is None:
+    when = _when(at)
+    # Reason: a mistyped future date would beat every later /ai command until that day.
+    if by != "owner" or mode not in MODES or when is None or when > datetime.now(UTC):
         return None
     return {"mode": mode, "id": f"{ref}@{at}", "at": at, "ref": ref}
 

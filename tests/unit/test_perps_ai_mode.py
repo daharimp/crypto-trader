@@ -615,3 +615,13 @@ def test_startup_line_shows_the_mode_of_the_run_not_of_the_config(
     st = _ai_mode_status(s)
     assert st is not None and "full asked, starts at its next" in mode.line(st)
     assert _ai_mode_status(copy) is None
+
+
+def test_a_shipped_choice_dated_in_the_future_is_ignored(tmp_path: Path) -> None:
+    """A mistyped year must not outrank every later /ai command until that day."""
+    f = tmp_path / "ai_modes.yaml"
+    row = 'accounts:\n  main: {mode: full, ref: X, approved_by: owner, approved_at: "%s"}\n'
+    f.write_text(row % "2999-12-29T01:00:00+00:00")
+    assert mode.read_shipped(f, "main") is None
+    f.write_text(row % "2026-12-29T01:00:00+00:00")
+    assert mode.read_shipped(f, "main") is not None

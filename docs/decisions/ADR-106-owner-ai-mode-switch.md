@@ -34,13 +34,15 @@ Telegram `/ai` lists every account's true mode, any pull-back and the gap to its
    comparison; the next bar that both runs share is the new baseline. Asking for the mode already
    running resets nothing. When the guard fires, `full` drops to `limited`, `exits` and `limited`
    to `rules`, and the alert gives the command that turns it back on. Each command has its own
-   id, so the stored choice does not undo a pull-back; only a new command does.
+   id, so the stored choice does not undo a pull-back; only a new command does. A command sent
+   before the pull-back may only restrict: `rules` always applies, `exits` and `limited` only when
+   the AI was pulled back from `full`.
 4. **A choice made on a card (UD-51).** Owner, 2026-12-29 01:39:36 UTC, "Which AI mode should
    main and degen start in with the new switch?": "Full authority". `configs/ai_modes.yaml` ships
    it for those two. An entry is one command given at its `approved_at`: journaled with its
    `ref`, applied once, and only if it is newer than the last command taken up and than the
-   stored `/ai` command. So a later command wins and a later pull-back sticks. A missing or
-   malformed file changes nothing.
+   stored `/ai` command. So a later command wins and a later pull-back sticks. A missing,
+   malformed or future-dated entry changes nothing.
 5. **Fixed in every mode.** Code sizes every trade, every position has a stop, no call widens or
    removes one, no quick flip, `setup_check` for opens, and main-hybrid's entries wait for
    approval. The rules-only copies never read a choice.

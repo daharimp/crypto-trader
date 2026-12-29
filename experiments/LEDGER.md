@@ -60,6 +60,7 @@ Prices to 2026-11 unless stated. Details: `research/EXP-2026-<n>-*`; 034 and lat
 | 043 | AI leaning on a ladder that is not there | Dec 2026 logs | counting study |
 | 044 | does the AI know which averages chose the side | Dec 2026 logs | counting study |
 | 045 | twelve chop and volatility responses | 2020-2026 | none passes |
+| 046 | checking for trades more often than every 4h | 2020-2026 | none passes |
 | - | low-leverage blended-speed trend book (gap review, 2026-12-29) | 2020-2026 | fails: Sharpe below main and below its own control |
 | - | smaller size after account drawdowns (gap review, 2026-12-29) | 2020-2026 | fails: a smaller constant size does better |
 | - | trying out the replay command (2026-12-29): main stop 25%; degen buffer 4; degen half size; all against the 8-16% size of that day | 2020-2026 | all fail the default rule; nothing proposed (half size went live by the owner's choice, ADR-102) |

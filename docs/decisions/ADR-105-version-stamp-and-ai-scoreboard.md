@@ -64,6 +64,7 @@ the watchdog, the status push nor a bot.
 
 ## Limits
 
+- Labels read `unknown` until the second deploy: the first one still runs the old deploy script.
 - main-hybrid's trades wait for the owner, so it is shown but never readable or pooled.
 - Two kinds of call on one trade share its effect; the action rows do not add up.
 - After the accounts drift apart, some unmatched trades come from different open positions, not

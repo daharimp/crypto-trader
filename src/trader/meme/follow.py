@@ -14,7 +14,9 @@ the next price. A wallet whose last ``drop_after_losses`` followed trades all lo
 followed in this run (wash and decoy wallets fall out this way). A price more than
 ``max_tick_jump_x`` times the last one is held until the next price confirms it. A coin whose
 pool holds less than ``min_liquidity_usd`` at the buy is skipped (ADR-093). A held coin without
-a price for ``unpriced_close_min`` minutes is booked as a full loss (ADR-098).
+a price for ``unpriced_close_min`` minutes is booked as a full loss (ADR-098). From
+``adaptive_hold_from`` on, a coin at the time limit is held up to ``hold_max_min`` while its
+price and pool keep up (ADR-100).
 """
 
 from __future__ import annotations
@@ -22,100 +24,16 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-import yaml
-from pydantic import BaseModel, ConfigDict, Field
-
+from trader.meme.follow_extend import AdaptiveHold
+from trader.meme.follow_params import FollowConfigUnresolvedError as FollowConfigUnresolvedError
+from trader.meme.follow_params import FollowFilters as FollowFilters
+from trader.meme.follow_params import FollowParams as FollowParams
+from trader.meme.follow_params import load_follow_params as load_follow_params
 from trader.meme.follow_unpriced import UnpricedClock
 from trader.meme.wallets import ScamBook, WalletBook
-
-
-class FollowConfigUnresolvedError(ValueError):
-    """A risk or cost value is still TBD: the lane must not run (exit 3)."""
-
-
-class FollowFilters(BaseModel):
-    """Which buys are followed and which wallets make the list. Strategy settings, not risk."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    latency_s: float = Field(ge=0)
-    max_fill_wait_s: float = Field(gt=0)
-    min_follow_sol: float = Field(ge=0)
-    max_pair_age_min: float = Field(gt=0)
-    rug_liquidity_fraction: float = Field(gt=0, lt=1)
-    drop_after_losses: int = Field(ge=1)
-    list_min_closed: int = Field(ge=1)
-    list_min_win_rate: float = Field(ge=0, le=1)
-    list_active_days: int = Field(ge=1)
-    list_max_wallets: int = Field(gt=0)
-    # A buy seen more than this long after it landed on chain is not copied.
-    max_signal_lag_s: float = Field(default=30, gt=0)
-    # A price more than this many times the last one is held until the next price confirms
-    # it (within 2x). A single bad quote cannot fill the take-profit ladder.
-    max_tick_jump_x: float = Field(default=20, gt=1)
-    # ADR-093: a coin whose pool holds less than this at the buy is skipped.
-    min_liquidity_usd: float = Field(default=16_000, ge=0)
-    # ADR-098: a held coin without a price for this long is closed at zero.
-    unpriced_close_min: float = Field(default=30, gt=0)
-
-
-class FollowParams(BaseModel):
-    """Resolved settings of the lane (every risk and cost value approved)."""
-
-    version: int
-    starting_balance_usd: Decimal
-    position_pct_of_equity: Decimal
-    max_open_positions: int
-    stop_loss_pct: Decimal
-    take_profit_xs: list[Decimal]
-    take_profit_close_pct: list[Decimal]
-    time_stop_min: Decimal
-    swap_fee_pct: Decimal
-    network_fee_usd: Decimal
-    filters: FollowFilters
-
-
-RISK_KEYS = (
-    "starting_balance_usd",
-    "position_pct_of_equity",
-    "max_open_positions",
-    "stop_loss_pct",
-    "take_profit_xs",
-    "take_profit_close_pct",
-    "time_stop_min",
-)
-COST_KEYS = ("swap_fee_pct", "network_fee_usd")
-
-
-def load_follow_params(path: Path) -> FollowParams:
-    """
-    Load ``configs/meme/follow.yaml``; a TBD or unapproved value fails closed.
-
-    Raises:
-        FollowConfigUnresolvedError: If any risk or cost value is not approved.
-    """
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    values: dict[str, Any] = {}
-    missing = []
-    for section, keys in (("risk", RISK_KEYS), ("costs", COST_KEYS)):
-        for key in keys:
-            entry = (raw.get(section) or {}).get(key) or {}
-            if entry.get("status") != "approved" or entry.get("value") in (None, "TBD"):
-                missing.append(key)
-            else:
-                values[key] = entry["value"]
-    if missing:
-        raise FollowConfigUnresolvedError(f"not approved: {', '.join(missing)}")
-    params = FollowParams.model_validate(
-        {**values, "version": raw["version"], "filters": raw["filters"]}
-    )
-    if len(params.take_profit_xs) != len(params.take_profit_close_pct):
-        raise ValueError("take_profit_xs and take_profit_close_pct must pair up")
-    return params
 
 
 def follow_candidates(
@@ -184,6 +102,8 @@ class FollowPosition:
     exit_reason: str | None = None
     exit_after: str | None = None
     peak_liquidity: float = 0.0
+    hold_high: float | None = None  # highest price since the time limit, once held past it
+    hold_pool: float = 0.0  # pool size at the time limit
 
 
 @dataclass
@@ -208,6 +128,8 @@ class FollowLane:
     min_liquidity_from: str | None = None
     # The same for closing coins without a price (ADR-098).
     unpriced_from: str | None = None
+    # When coins may first be held past the time limit (ADR-100). None keeps the time limit.
+    adaptive_hold_from: str | None = None
     cash: float = 0.0
     coins: dict[str, _Coin] = field(default_factory=dict)
     positions: dict[str, FollowPosition] = field(default_factory=dict)
@@ -219,6 +141,13 @@ class FollowLane:
     def __post_init__(self) -> None:
         """Start with the approved paper balance."""
         self.cash = float(self.p.starting_balance_usd)
+        self.hold = AdaptiveHold(
+            limit_min=float(self.p.time_stop_min),
+            max_min=float(self.p.hold_max_min),
+            price_drop_pct=float(self.p.hold_price_drop_pct),
+            pool_drop_pct=float(self.p.hold_pool_drop_pct),
+            since=self.adaptive_hold_from,
+        )
         self.unpriced = UnpricedClock(self.p.filters.unpriced_close_min, self.unpriced_from)
 
     def equity(self) -> float:
@@ -449,9 +378,23 @@ class FollowLane:
             self._sell(pos, coin, to_sell, price)
         if pos.tokens <= 1e-12:
             return out + [self._close(mint, coin, price, now, "ladder_done")]
-        if (_ts(now) - _ts(pos.opened)).total_seconds() / 60 >= float(self.p.time_stop_min):
-            out.append(self._close(mint, coin, price, now, "time_stop"))
-        return out
+        return out + self._time_limit(mint, coin, price, now)
+
+    def _time_limit(self, mint: str, coin: _Coin, price: float, now: str) -> list[dict[str, Any]]:
+        """Sell at the time limit, or hold on while the coin keeps up (ADR-100)."""
+        pos = self.positions[mint]
+        age_min = (_ts(now) - _ts(pos.opened)).total_seconds() / 60
+        if age_min < self.hold.limit_min:
+            return []
+        if pos.hold_high is None:
+            if not self.hold.starts(now) or age_min >= self.hold.max_min:
+                return [self._close(mint, coin, price, now, "time_stop")]
+            pos.hold_high, pos.hold_pool = price, coin.liquidity
+            row = {"type": "HOLD_EXTENDED", "ts": now, "mint": mint, "price": price}
+            return [{**row, "liquidity_usd": coin.liquidity}]
+        pos.hold_high = max(pos.hold_high, price)
+        why = self.hold.ends(age_min, price, pos.hold_high, coin.liquidity, pos.hold_pool)
+        return [self._close(mint, coin, price, now, why)] if why else []
 
     def _close(self, mint: str, coin: _Coin, price: float, now: str, reason: str) -> dict[str, Any]:
         pos = self.positions.pop(mint)

@@ -1,4 +1,4 @@
-"""EXP-2026-044, second look: which factors at entry went with better or worse trades?
+"""EXP-2026-045, second look: which factors at entry went with better or worse trades?
 
 Exploratory, written after the pre-registered table found no response that passes. It takes the
 unchanged bot's own trades (the BASE cell) and gives, per factor known at entry, the Spearman
@@ -6,7 +6,7 @@ rank correlation with the trade's net return on collateral, in dev and in hold. 
 worth a test only if it has the same sign in both windows on both accounts and |t| of 2 or more
 somewhere. Trades in different coins overlap in time, so the t values are too large.
 
-Usage: python research/run_exp044_factors.py <data_dir> <cache_dir> <account> <window>
+Usage: python research/run_exp045_factors.py <data_dir> <cache_dir> <account> <window>
 Past data, not a forecast.
 """
 
@@ -22,11 +22,11 @@ import exp023_lib as base
 import exp024_lib as lib
 import numpy as np
 import run_exp039 as x39
-import run_exp044 as x44
+import run_exp045 as x45
 
 from trader.perps.params import load_perps_params
 
-COINS = x44.COINS
+COINS = x45.COINS
 
 
 def readings(data: Path, coin: str) -> dict[str, dict[datetime, float]]:
@@ -36,7 +36,7 @@ def readings(data: Path, coin: str) -> dict[str, dict[datetime, float]]:
     with open(data / f"{coin.lower()}_4h.csv", encoding="utf-8") as f:
         next(f)
         vol = np.array([float(x.split(",")[5]) for x in f])
-    out = dict(x44.factors(c))
+    out = dict(x45.factors(c))
     n = len(c)
     ret = np.concatenate([[np.nan], np.diff(c) / c[:-1]])
     calm, surge, heat = (np.full(n, np.nan) for _ in range(3))
@@ -45,8 +45,8 @@ def readings(data: Path, coin: str) -> dict[str, dict[datetime, float]]:
         calm[i] = month
         surge[i] = ret[i - 29 : i + 1].std() / month  # 5-day against 30-day volatility
         heat[i] = vol[i - 5 : i + 1].mean() / vol[i - 179 : i + 1].mean()  # last day's volume
-    out |= {"vol_level": x44._rank(calm), "vol_rising": surge, "volume": heat}
-    at = [r[0] + x44.H4 for r in rows]
+    out |= {"vol_level": x45._rank(calm), "vol_rising": surge, "volume": heat}
+    at = [r[0] + x45.H4 for r in rows]
     return {k: dict(zip(at, map(float, v), strict=True)) for k, v in out.items()}
 
 
@@ -71,7 +71,7 @@ def main(data: Path, cache: Path, account: str, window: str) -> None:
     cls.parts, cls.sig = {m: x39.score_parts(data, m) for m in COINS}, sig
     cls.step, cls.floor = base.STEP[tf], 0.0
     lib.PaperPerpsAccount = cls  # type: ignore[misc]
-    events = lib.run(params, feed, *x44.WINDOWS[window], signals=sig).events
+    events = lib.run(params, feed, *x45.WINDOWS[window], signals=sig).events
     known = {m: readings(data, m) for m in COINS}
     names = [*known["BTC"], "setup_score", "long", "coin_last_lost", "losses_in_row"]
     live: dict[str, tuple[dict[str, float], float, float]] = {}

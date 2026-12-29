@@ -1,0 +1,112 @@
+EXP-2026-045 results (2026-12-29). Adapt main and degen to a choppy market, based on factors.
+Coins BTC ETH SOL; real PaperPerpsAccount; live configs; rules only. Not modelled: AI step, chart TP1,
+slow 30-day flip, funding. Candles: Binance spot klines (public archive). Past data, not a forecast.
+Plan and pass rule: research/run_exp045.py, committed before the runs (round 2 before its own runs).
+
+RESULT: no response passes on either account.
+- Chop at entry did not go with worse trades. In dev and hold the choppiest entries (score over 0.7)
+  still made money on average on both bots, so cutting them also cut the trades that caught breakouts.
+- The week of Dec 21-27 is reproduced (BASE -20% on both; the bots' own rules-only audit said -21%/-23%).
+  Most of its entries were at a score over 0.7, so SIZE, SIT and COMBO look good on that week alone.
+- Closest: degen LOSS3 passes steps 1-2, fails 3. Degen FASTVOL passes 1-3 and 5 (by 0.01), fails 4:
+  its mean Sharpe gain beats 13 of 20 time-shifted copies, 18 needed.
+- K50/K67/K25 (every trade smaller): same Sharpe, shallower drops, lower return in most windows.
+- Degen at buffer 4 instead of 3 (run_exp045_buffer.py, a look after the fact, not a pass):
+  dev Sharpe 1.35 vs 1.36, dd 73 vs 90; hold 1.12 vs 0.76, dd 82 vs 95.
+  90% range of the Sharpe gain: dev -0.40..+0.39, hold +0.00..+0.74.
+  Production session, end $ / dd % / opens at 3 -> 4: 2026-11-24..12-28 8,895/47.4/40 -> 10,482/42.9/30;
+  2025-02-01..04-01 22,910/30.7/48 -> 21,945/13.6/29; 2026-06-01..08-01 12,896/53.8/88 -> 10,890/49.2/75.
+
+Columns: dev 2020-10..2023 | hold 2024..2026-11-23 (return % a year, Sharpe, max drawdown %, trades)
+| recent: $ on 2026-12-27 from $10,000 on 2026-11-24 | week: the same from 2026-12-21
+sz/bf = mean size and buffer multiple in dev, hold. Dicts: trades by chop score at entry; years.
+== main
+B115     |  206.5% sh 1.62 dd 71.7 n 1068 |  108.4% sh 1.19 dd 70.3 n  984 |  11583 dd 30 n 18|   8185 dd 22 n 12 sz 1.0 1.0 bf 1.15 1.15
+B145     |  202.1% sh 1.75 dd 61.4 n  976 |   52.5% sh 0.91 dd 73.5 n  901 |  11469 dd 28 n 18|   8546 dd 17 n 11 sz 1.0 1.0 bf 1.45 1.45
+BASE     |  162.5% sh 1.41 dd 70.5 n 1178 |  105.7% sh 1.17 dd 79.8 n 1075 |  10187 dd 42 n 26|   7987 dd 24 n 13 sz 1.0 1.0 bf 1.0 1.0
+B160     |  164.2% sh 1.66 dd 56.7 n  948 |   52.2% sh 0.91 dd 70.3 n  863 |  11249 dd 25 n 16|   8608 dd 17 n 11 sz 1.0 1.0 bf 1.6 1.6
+K67      |  121.3% sh 1.41 dd 53.1 n 1178 |   88.3% sh 1.16 dd 62.2 n 1075 |  10432 dd 30 n 26|   8634 dd 16 n 13 sz 0.67 0.67 bf 1.0 1.0
+K50      |   92.1% sh 1.41 dd 41.9 n 1178 |   70.5% sh 1.15 dd 50.8 n 1075 |  10450 dd 23 n 26|   8973 dd 12 n 13 sz 0.5 0.5 bf 1.0 1.0
+K25      |   45.3% sh 1.41 dd 22.5 n 1178 |   36.9% sh 1.13 dd 28.9 n 1075 |  10325 dd 12 n 26|   9482 dd  6 n 13 sz 0.25 0.25 bf 1.0 1.0
+B130     |  193.2% sh 1.64 dd 62.3 n 1018 |   48.7% sh 0.88 dd 79.6 n  932 |  11351 dd 30 n 17|   8473 dd 18 n 11 sz 1.0 1.0 bf 1.3 1.3
+FASTVOL  |  194.4% sh 1.58 dd 66.3 n 1064 |   56.0% sh 0.93 dd 80.8 n  992 |  12125 dd 29 n 17|   7988 dd 24 n 13 sz 1.0 1.0 bf 1.129 1.08
+B175     |  137.8% sh 1.61 dd 52.7 n  931 |   46.2% sh 0.87 dd 66.3 n  850 |  11990 dd 18 n 10|   8786 dd 15 n 10 sz 1.0 1.0 bf 1.75 1.75
+B200     |  132.2% sh 1.69 dd 45.7 n  903 |   32.8% sh 0.75 dd 61.9 n  831 |  11913 dd 16 n 10|   9037 dd 12 n 10 sz 1.0 1.0 bf 2.0 2.0
+REST     |  104.7% sh 1.19 dd 81.7 n 1067 |  118.3% sh 1.22 dd 78.6 n  926 |  10602 dd 40 n 23|   7858 dd 25 n 11 sz 1.0 1.0 bf 1.0 1.0
+HOT      |  115.7% sh 1.32 dd 66.7 n 1178 |   80.6% sh 1.08 dd 74.2 n 1075 |  11345 dd 27 n 26|   8011 dd 24 n 13 sz 0.772 0.836 bf 1.0 1.0
+WIDE     |  142.8% sh 1.42 dd 72.3 n 1050 |   57.9% sh 0.94 dd 73.1 n  957 |  10931 dd 37 n 22|   8851 dd 14 n 10 sz 1.0 1.0 bf 1.447 1.482
+LOSS3    |  137.9% sh 1.35 dd 66.5 n 1178 |   61.8% sh 0.96 dd 82.6 n 1075 |  11009 dd 38 n 26|   8410 dd 19 n 13 sz 0.874 0.867 bf 1.0 1.0
+SIZE     |   95.9% sh 1.18 dd 67.1 n 1178 |   86.3% sh 1.09 dd 69.0 n 1075 |  11577 dd 34 n 26|   9183 dd 10 n 13 sz 0.672 0.643 bf 1.0 1.0
+QUICK    |  117.0% sh 1.24 dd 73.1 n 1291 |   66.8% sh 1.00 dd 86.5 n 1195 |  10430 dd 41 n 27|   7987 dd 24 n 13 sz 1.0 1.0 bf 1.0 1.0
+QALL     |  121.9% sh 1.27 dd 76.9 n 1605 |   47.8% sh 0.90 dd 89.4 n 1498 |  11159 dd 44 n 44|   7987 dd 24 n 13 sz 1.0 1.0 bf 1.0 1.0
+COMBO    |   92.4% sh 1.19 dd 61.3 n 1111 |   61.9% sh 0.96 dd 70.4 n 1022 |  11494 dd 33 n 22|   9473 dd  7 n 10 sz 0.672 0.649 bf 1.437 1.468
+SIT60    |  109.9% sh 1.21 dd 75.9 n  834 |   36.0% sh 0.82 dd 79.0 n  715 |  12336 dd 35 n 15|   9145 dd 11 n  3 sz 1.0 1.0 bf 1.0 1.0
+SIT70    |  112.2% sh 1.22 dd 77.0 n 1014 |   19.0% sh 0.72 dd 90.1 n  942 |  12387 dd 35 n 16|   9288 dd  9 n  4 sz 1.0 1.0 bf 1.0 1.0
+HOTSIT   |  120.8% sh 1.28 dd 77.6 n 1000 |    3.8% sh 0.58 dd 89.4 n 1015 |  14048 dd 34 n 18|   7987 dd 24 n 13 sz 1.0 1.0 bf 1.0 1.0
+FADE     |   17.9% sh 0.70 dd 92.0 n 1124 |  -12.8% sh 0.47 dd 92.9 n 1036 |  12236 dd 35 n 20|   9617 dd 12 n  7 sz 1.0 1.0 bf 1.0 1.0
+dev {'0-0.3': 'n130 win38% avg+4.5% se4.6', '0.3-0.45': 'n186 win35% avg+0.6% se2.9', '0.45-0.6': 'n355 win41% avg+6.1% se2.2', '0.6-0.7': 'n236 win43% avg+1.1% se2.1', '0.7-1.01': 'n271 win45% avg+3.3% se2.0'}
+   BASE {'2020': 168, '2021': 147, '2022': -3, '2023': 259}
+   SIZE {'2020': 129, '2021': 79, '2022': -17, '2023': 161}
+   WIDE {'2020': 133, '2021': 187, '2022': -3, '2023': 175}
+   COMBO {'2020': 105, '2021': 61, '2022': 11, '2023': 130}
+   SIT60 {'2020': 86, '2021': 131, '2022': 0, '2023': 161}
+   SIT70 {'2020': 150, '2021': 90, '2022': -25, '2023': 224}
+hold {'0-0.3': 'n92 win51% avg+10.1% se5.2', '0.3-0.45': 'n145 win39% avg+5.7% se3.9', '0.45-0.6': 'n302 win36% avg+0.7% se2.0', '0.6-0.7': 'n271 win35% avg-2.0% se1.6', '0.7-1.01': 'n265 win45% avg+6.2% se2.2'}
+   BASE {'2024': 244, '2025': 20, '2026': 96}
+   SIZE {'2024': 112, '2025': -2, '2026': 192}
+   WIDE {'2024': 191, '2025': -39, '2026': 112}
+   COMBO {'2024': 69, '2025': -30, '2026': 244}
+   SIT60 {'2024': 65, '2025': -32, '2026': 117}
+   SIT70 {'2024': 126, '2025': -44, '2026': 30}
+== degen
+B160     |  214.7% sh 1.67 dd 68.2 n 1081 |   81.9% sh 1.07 dd 78.3 n 1001 |  12900 dd 24 n 18|   8355 dd 20 n 11 sz 1.0 1.0 bf 1.6 1.6
+B145     |  187.3% sh 1.52 dd 72.0 n 1153 |   96.5% sh 1.13 dd 79.9 n 1063 |  10847 dd 38 n 24|   7966 dd 24 n 13 sz 1.0 1.0 bf 1.45 1.45
+B130     |  196.4% sh 1.50 dd 70.3 n 1249 |   87.0% sh 1.10 dd 80.8 n 1142 |  11864 dd 40 n 28|   7914 dd 25 n 13 sz 1.0 1.0 bf 1.3 1.3
+B200     |  176.4% sh 1.66 dd 56.5 n  986 |   51.6% sh 0.90 dd 76.9 n  903 |  11941 dd 28 n 19|   8515 dd 18 n 11 sz 1.0 1.0 bf 2.0 2.0
+B175     |  189.2% sh 1.64 dd 62.0 n 1043 |   53.1% sh 0.91 dd 80.8 n  952 |  12255 dd 30 n 22|   8426 dd 19 n 11 sz 1.0 1.0 bf 1.75 1.75
+B115     |  178.7% sh 1.42 dd 80.2 n 1342 |   77.0% sh 1.07 dd 86.2 n 1245 |  10035 dd 46 n 33|   7851 dd 26 n 13 sz 1.0 1.0 bf 1.15 1.15
+FASTVOL  |  198.7% sh 1.49 dd 68.5 n 1339 |   34.4% sh 0.88 dd 94.5 n 1284 |   9816 dd 38 n 32|   8027 dd 25 n 12 sz 1.0 1.0 bf 1.13 1.084
+LOSS3    |  196.6% sh 1.47 dd 87.6 n 1495 |   25.1% sh 0.81 dd 92.8 n 1429 |   8168 dd 48 n 39|   8321 dd 21 n 12 sz 0.862 0.845 bf 1.0 1.0
+REST     |  133.8% sh 1.28 dd 93.9 n 1373 |   29.8% sh 0.90 dd 93.8 n 1265 |   9367 dd 47 n 37|   7657 dd 28 n 11 sz 1.0 1.0 bf 1.0 1.0
+BASE     |  161.2% sh 1.36 dd 90.4 n 1495 |    2.7% sh 0.76 dd 95.1 n 1429 |   9425 dd 47 n 39|   8027 dd 25 n 12 sz 1.0 1.0 bf 1.0 1.0
+K67      |  134.2% sh 1.35 dd 75.2 n 1495 |   29.9% sh 0.76 dd 83.8 n 1429 |   9985 dd 34 n 39|   8656 dd 18 n 12 sz 0.67 0.67 bf 1.0 1.0
+K50      |  105.3% sh 1.35 dd 62.2 n 1495 |   34.3% sh 0.76 dd 72.0 n 1429 |  10143 dd 27 n 39|   8989 dd 13 n 12 sz 0.5 0.5 bf 1.0 1.0
+WIDE     |  128.3% sh 1.27 dd 86.8 n 1265 |   31.6% sh 0.82 dd 89.2 n 1167 |   9780 dd 37 n 30|   8451 dd 19 n 11 sz 1.0 1.0 bf 1.404 1.422
+K25      |   52.9% sh 1.34 dd 35.4 n 1495 |   25.2% sh 0.75 dd 43.6 n 1429 |  10191 dd 14 n 39|   9488 dd  7 n 12 sz 0.25 0.25 bf 1.0 1.0
+HOT      |  199.5% sh 1.54 dd 81.3 n 1495 |  -16.4% sh 0.45 dd 93.9 n 1429 |   9865 dd 35 n 39|   8045 dd 25 n 12 sz 0.771 0.826 bf 1.0 1.0
+SIZE     |  107.9% sh 1.19 dd 86.6 n 1495 |   20.7% sh 0.76 dd 94.2 n 1429 |   9193 dd 37 n 39|   9108 dd 13 n 12 sz 0.686 0.677 bf 1.0 1.0
+QUICK    |  133.8% sh 1.29 dd 91.8 n 1680 |  -14.3% sh 0.64 dd 96.7 n 1600 |  10075 dd 39 n 41|   9268 dd 14 n 14 sz 1.0 1.0 bf 1.0 1.0
+SIT60    |   70.1% sh 1.04 dd 87.2 n 1065 |   31.8% sh 0.86 dd 94.1 n  983 |  10020 dd 37 n 25|   9133 dd 13 n  3 sz 1.0 1.0 bf 1.0 1.0
+SIT70    |  117.3% sh 1.23 dd 84.6 n 1292 |  -28.8% sh 0.50 dd 97.5 n 1255 |  11879 dd 38 n 28|   9187 dd 12 n  4 sz 1.0 1.0 bf 1.0 1.0
+COMBO    |   52.9% sh 0.92 dd 88.2 n 1374 |   16.7% sh 0.69 dd 94.7 n 1278 |   9263 dd 36 n 35|   9331 dd  9 n 11 sz 0.705 0.688 bf 1.394 1.416
+HOTSIT   |  148.7% sh 1.33 dd 86.4 n 1282 |  -46.7% sh 0.24 dd 98.6 n 1320 |  10883 dd 40 n 28|   8027 dd 25 n 12 sz 1.0 1.0 bf 1.0 1.0
+QALL     |   43.6% sh 0.92 dd 89.8 n 2104 |  -27.3% sh 0.48 dd 96.6 n 1989 |  10250 dd 42 n 58|   9268 dd 14 n 14 sz 1.0 1.0 bf 1.0 1.0
+FADE     |  -37.4% sh 0.32 dd 98.7 n 1439 |  -48.1% sh 0.28 dd 99.3 n 1348 |  10292 dd 37 n 31|   9557 dd 17 n  8 sz 1.0 1.0 bf 1.0 1.0
+dev {'0-0.3': 'n212 win37% avg+3.9% se3.3', '0.3-0.45': 'n252 win35% avg+4.1% se2.9', '0.45-0.6': 'n403 win39% avg+2.3% se2.0', '0.6-0.7': 'n292 win41% avg+3.4% se2.2', '0.7-1.01': 'n336 win41% avg+3.1% se2.1'}
+   BASE {'2020': 118, '2021': 357, '2022': 35, '2023': 69}
+   SIZE {'2020': 88, '2021': 291, '2022': 5, '2023': 40}
+   WIDE {'2020': 140, '2021': 183, '2022': -21, '2023': 173}
+   COMBO {'2020': 91, '2021': 105, '2022': -23, '2023': 32}
+   SIT60 {'2020': 40, '2021': 153, '2022': 23, '2023': 29}
+   SIT70 {'2020': 109, '2021': 169, '2022': 13, '2023': 97}
+hold {'0-0.3': 'n189 win39% avg+5.3% se3.4', '0.3-0.45': 'n207 win32% avg+3.0% se3.3', '0.45-0.6': 'n404 win34% avg+0.9% se1.9', '0.6-0.7': 'n312 win31% avg-2.8% se1.8', '0.7-1.01': 'n317 win40% avg+4.1% se2.1'}
+   BASE {'2024': 65, '2025': -77, '2026': 189}
+   SIZE {'2024': 33, '2025': -78, '2026': 487}
+   WIDE {'2024': 138, '2025': -73, '2026': 246}
+   COMBO {'2024': 17, '2025': -75, '2026': 429}
+   SIT60 {'2024': 43, '2025': -75, '2026': 530}
+   SIT70 {'2024': 23, '2025': -89, '2026': 169}
+
+Rank correlation of each factor at entry with the trade's net return (t values too large: coins overlap).
+er30, er10, cross, sep: 1 = choppiest, so a plus means choppier entries did better.
+er30             ma/dev: +0.049 t+1.7  ma/hold: +0.007 t+0.2  de/dev: +0.035 t+1.3  de/hold: +0.034 t+1.3
+er10             ma/dev: +0.072 t+2.5  ma/hold: +0.041 t+1.3  de/dev: +0.038 t+1.5  de/hold: +0.034 t+1.3
+cross            ma/dev: +0.036 t+1.2  ma/hold: +0.051 t+1.7  de/dev: +0.010 t+0.4  de/hold: +0.037 t+1.4
+sep              ma/dev: +0.137 t+4.8  ma/hold: +0.043 t+1.4  de/dev: +0.074 t+2.9  de/hold: +0.038 t+1.4
+vol_level        ma/dev: -0.023 t-0.8  ma/hold: +0.003 t+0.1  de/dev: -0.000 t-0.0  de/hold: -0.000 t-0.0
+vol_rising       ma/dev: -0.056 t-1.9  ma/hold: -0.063 t-2.1  de/dev: -0.085 t-3.3  de/hold: -0.028 t-1.0
+volume           ma/dev: -0.082 t-2.8  ma/hold: -0.036 t-1.2  de/dev: -0.049 t-1.9  de/hold: -0.011 t-0.4
+setup_score      ma/dev: -0.040 t-1.4  ma/hold: -0.037 t-1.2  de/dev: -0.045 t-1.8  de/hold: -0.047 t-1.8
+long             ma/dev: +0.023 t+0.8  ma/hold: +0.004 t+0.1  de/dev: -0.014 t-0.6  de/hold: -0.015 t-0.6
+coin_last_lost   ma/dev: +0.024 t+0.8  ma/hold: -0.000 t-0.0  de/dev: -0.014 t-0.5  de/hold: -0.029 t-1.1
+losses_in_row    ma/dev: +0.037 t+1.3  ma/hold: +0.050 t+1.6  de/dev: +0.004 t+0.2  de/hold: -0.020 t-0.7

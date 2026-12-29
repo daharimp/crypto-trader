@@ -1,4 +1,4 @@
-"""EXP-2026-044 follow-up: degen at main's liquidation buffer (4 daily moves instead of 3).
+"""EXP-2026-045 follow-up: degen at main's liquidation buffer (4 daily moves instead of 3).
 
 Not a chop response. The constant controls that were run from ``B115`` to ``B200`` beat degen's
 live buffer in dev, hold and recent (buffer 4 itself does not in dev), so this checks one natural
@@ -8,8 +8,8 @@ the same days), and ``session`` the production session (``trader.perps.audit_rep
 chart and breakeven rules included) from a fresh account over given dates.
 The candidate was picked after seeing the controls, so all of this is in-sample evidence.
 
-Usage: python research/run_exp044_buffer.py boot <data_dir> <cache_dir> <window>
-       python research/run_exp044_buffer.py session <data_dir> <from> <to>
+Usage: python research/run_exp045_buffer.py boot <data_dir> <cache_dir> <window>
+       python research/run_exp045_buffer.py session <data_dir> <from> <to>
 Past data, not a forecast.
 """
 
@@ -26,7 +26,7 @@ import exp023_lib as base
 import exp024_lib as lib
 import numpy as np
 import run_exp039 as x39
-import run_exp044 as x44
+import run_exp045 as x45
 
 from trader.perps.audit_replay import AsOfFeed, replay
 from trader.perps.params import load_perps_params
@@ -38,15 +38,15 @@ BUFFERS = (Decimal(3), Decimal(4))
 def boot(data: Path, cache: Path, window: str) -> None:
     """Sharpe of both arms and a 90% range of the gain."""
     params = load_perps_params(None, FILE)
-    feed = lib.build_feed(data, "1h", list(x44.COINS), cache)
+    feed = lib.build_feed(data, "1h", list(x45.COINS), cache)
     sig, cls = x39.completed_only(feed), x39.ScoredAccount
-    cls.parts, cls.sig = {m: x39.score_parts(data, m) for m in x44.COINS}, sig
+    cls.parts, cls.sig = {m: x39.score_parts(data, m) for m in x45.COINS}, sig
     cls.step, cls.floor = base.STEP["1h"], 0.0
     lib.PaperPerpsAccount = cls  # type: ignore[misc]
     arms, stats = [], {}
     for b in BUFFERS:
         p = dataclasses.replace(params, liquidation_buffer_daily_moves=b)
-        res = lib.run(p, feed, *x44.WINDOWS[window], signals=sig)
+        res = lib.run(p, feed, *x45.WINDOWS[window], signals=sig)
         eq = np.array([v for _, v in sorted(res.daily_equity.items())])
         arms.append(np.diff(eq) / eq[:-1])
         keep = ("cagr", "sharpe", "dd", "trades")
@@ -66,7 +66,7 @@ def boot(data: Path, cache: Path, window: str) -> None:
 def session(data: Path, start: datetime, end: datetime) -> None:
     """The production session from a fresh account, at both buffers."""
     series: dict[tuple[str, str], list[list[float]]] = {}
-    for m in x44.COINS:
+    for m in x45.COINS:
         for tf in ("1h", "4h"):
             rows = [r for r in base.load(data, m, tf) if start - 260 * x39.DAY < r[0] < end]
             series[m, tf] = [[r[0].timestamp() * 1000, *map(float, r[1:5]), 1.0] for r in rows]

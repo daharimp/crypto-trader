@@ -31,7 +31,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import ai_authority, ai_lessons, ai_pairing, ai_ta, entry_review, position_check
+from . import ai_authority, ai_lessons, ai_pairing, ai_ta, entry_review, position_check, rule_basis
 from .backtest import Bar
 from .math import PerpSide, fee_usd, pnl_usd
 from .risk import contract_fits
@@ -197,6 +197,8 @@ owner approves each trade by hand, and when the owner does not answer in time th
 decides whether the trade happens.
 
 """
+    + rule_basis.PROMPT
+    + "\n\n"
     + entry_review.PROMPT
 )
 
@@ -339,6 +341,8 @@ def payload(
             "price": _num(px),
             "trend_sma50": _num(sum(tc[-50:], Decimal(0)) / 50) if len(tc) >= 50 else None,
             "trend_sma200": _num(sum(tc[-200:], Decimal(0)) / 200) if len(tc) >= 200 else None,
+            **rule_basis.price_vs(px, tc),
+            "rule": rule_basis.facts(tc),  # ADR-101: which averages chose the side
             "daily_move_pct": _num(acct.daily_moves[m] * HUNDRED)
             if m in acct.daily_moves
             else None,

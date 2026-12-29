@@ -178,12 +178,13 @@ def follow_run(
             "version": params.version,
             "min_liquidity_from": started,
             "unpriced_from": started,
+            "adaptive_hold_from": started,
         }
         _write_json(state_file, state)
-    for rule in ("min_liquidity_from", "unpriced_from"):
+    for rule in ("min_liquidity_from", "unpriced_from", "adaptive_hold_from"):
         if rule not in state:
             # Reason: a restart replays the run, so a rule added mid-run must start now (ADR-093,
-            # ADR-098); applied from the run's start it would rewrite past trades.
+            # ADR-098, ADR-100); applied from the run's start it would rewrite past trades.
             state[rule] = datetime.now(UTC).isoformat()
             _write_json(state_file, state)
     lane = FollowLane(
@@ -191,6 +192,7 @@ def follow_run(
         trade_from=state["run_start"],
         min_liquidity_from=state["min_liquidity_from"],
         unpriced_from=state["unpriced_from"],
+        adaptive_hold_from=state["adaptive_hold_from"],
     )
     study: HoldStudy | None = None
     try:

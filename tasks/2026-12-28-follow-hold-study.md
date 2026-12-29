@@ -5,5 +5,6 @@ dead or pulled pool apart from a quiet one. Paper only.
 
 - [x] Shadow holds after time-limit and wallet-sold sales, against the sale the lane made
 - [x] Watch keeps pricing sold coins and reads their top holders
-- [ ] Read the results from past sales, then from live ones with holder data
-- [ ] Owner decides whether the lane should hold quiet coins longer
+- [x] Read the results from past sales
+- [ ] Read live results with holder data
+- [x] Owner decides: adaptive hold up to 45 minutes (ADR-100)

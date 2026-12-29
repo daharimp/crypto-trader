@@ -17,6 +17,11 @@ risk:
   take_profit_xs: {value: [2, 3, 5], status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-17", note: "card: sell at 2x, 3x and 5x"}
   take_profit_close_pct: {value: [33.33, 33.33, 33.34], status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-17", note: "card: a third at each"}
   time_stop_min: {value: 30, status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-17", note: "card: out after 30 min"}
+  # ADR-100: past 30 min a coin is held up to 45 min, and sold sooner on these drops. The version
+  # stays 1 so the run is not archived and restarted (owner: no reset); the rule starts at deploy.
+  hold_max_min: {value: 45, status: approved, ref: UD-48, approved_by: owner, approved_on: "2026-12-29", note: "card: up to 45 min"}
+  hold_price_drop_pct: {value: 10, status: approved, ref: UD-48, approved_by: owner, approved_on: "2026-12-29", note: "card: 10% below its high since minute 30"}
+  hold_pool_drop_pct: {value: 20, status: approved, ref: UD-48, approved_by: owner, approved_on: "2026-12-29", note: "card: pool down 20%"}
 costs:
   swap_fee_pct: {value: 1, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "as Moonbot: 1% each way"}
   network_fee_usd: {value: 0.05, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "as Moonbot: $0.05 per swap"}

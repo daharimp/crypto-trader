@@ -29,8 +29,8 @@ always. ``<cell>@<days>`` runs a cell with the score moved in time (wrapped insi
 same habits at the wrong moments. A factor that knows something must beat both.
 
 ROUND 2 (added after round 1 and ``run_exp044_factors.py``, before its own runs): nothing in
-round 1 passed, and the factor that went with worse trades in all four account-windows was not
-chop but rising volatility: ``h`` = 5-day over 30-day volatility of 4h returns. Same pass rule.
+round 1 passed, and chop did not go with worse trades. Rising volatility did in all four
+account-windows (so did volume and the setup score, more weakly): ``h`` = 5-day over 30-day volatility of 4h returns. Same pass rule.
 
 * ``HOT``: size times 1 - 0.75 * ramp, ramp 0 at h <= 0.9 rising to 1 at h >= 1.5.
 * ``HOTSIT``: no new trade while h > 1.3.
@@ -264,7 +264,7 @@ class AdaptiveAccount(x39.ScoredAccount):
 
 
 def trades(events: list[dict[str, Any]], entries: list[tuple[str, datetime, float]]) -> list[Any]:
-    """(score at entry, net return % of collateral) of every closed trade."""
+    """(score at entry, net return % of collateral) per closed trade (liquidations: BASE has none)."""
     score = {(m, t.isoformat()): s for m, t, s in entries}
     live: dict[str, list[float]] = {}
     out = []
@@ -334,9 +334,7 @@ def main(data: Path, cache: Path, account: str, window: str, cells: list[str]) -
         names = {"COMBO": "SIZE+WIDE+QUICK"}.get(rule, rule).split("+")
         cls.rules = frozenset(names)
         cls.size_k = next((D(r[1:]) / 100 for r in names if r[0] == "K"), D(1))
-        cls.buffer_k = next(
-            (D(r[1:]) / 100 for r in names if r[0] == "B" and r != "BASE"), D(1)
-        )
+        cls.buffer_k = next((D(r[1:]) / 100 for r in names if r[0] == "B" and r != "BASE"), D(1))
         res = lib.run(params, feed, start, end, signals=sig)
         acct = made[-1]
         keep = ("cagr", "sharpe", "dd", "end", "trades", "flips", "stop_share", "worst_day")

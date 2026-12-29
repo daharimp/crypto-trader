@@ -11,13 +11,21 @@ OPS_REMOTE="${OPS_REMOTE:-git@github-ops:daharimp/crypto-trader-ops.git}"
 # Reason: the paper services automation may (re)start. `live` is deliberately absent, so no
 # script here can ever start real-money trading.
 # shellcheck disable=SC2034  # used by the scripts that source this file
-PAPER_SERVICES=(perps perps-degen perps-spot-perps perps-main-500 perps-degen-500 perps-spot-perps-500 perps-main-rules perps-main-hybrid perps-degen-rules meme-recorder moonbot moonbot-500 meme-watch follow review dashboard approvals)
+PAPER_SERVICES=(perps perps-degen perps-spot-perps perps-main-500 perps-degen-500 perps-spot-perps-500 perps-main-rules perps-main-hybrid perps-degen-rules meme-recorder moonbot meme-watch follow review dashboard approvals)
 
 # Re-read PAPER_SERVICES from the checkout as it is now. Reason: a deploy pulls after this file
 # was sourced, so a commit that removes a service (ADR-063) would otherwise be started with the
 # old list, fail with "no such service" and roll back (2026-12-11).
 reload_services() {
   eval "$(grep -E '^PAPER_SERVICES=\(' "$REPO/scripts/ops/common.sh")"
+}
+
+# The commit the bots stamp on their events (ADR-105), for the next `docker compose build`.
+# Reason: the last commit that changed the bots' code, not HEAD, so a docs-only deploy builds
+# the same image, restarts nothing and does not split the results.
+set_code_version() {
+  TRADER_COMMIT="$(git log -1 --format=%h -- src pyproject.toml uv.lock Dockerfile 2>/dev/null || true)"
+  export TRADER_COMMIT="${TRADER_COMMIT:-unknown}"
 }
 
 mkdir -p "$OPS_STATE"

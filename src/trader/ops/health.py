@@ -29,7 +29,6 @@ EXPECTED_SERVICES = (
     "perps-degen-rules",
     "meme-recorder",
     "moonbot",
-    "moonbot-500",
     "meme-watch",
     "follow",
     "review",

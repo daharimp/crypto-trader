@@ -26,7 +26,7 @@ Files under ``data/approvals/`` (the approval page may write only the last two):
   "recent"}``; each proposal is a ``Proposal`` as a dict.
 * ``answers/<account>/<id>.json``: ``{"action": "take"|"skip", "token", "at"}``, one per tap.
 * ``settings/<account>.json``: the user's ``auto_take_min_confidence`` (0-101) and
-  ``wait_minutes`` (0-240), each optional.
+  ``wait_minutes`` (0-240), each optional; ``ai`` is the AI mode of ``ai_mode`` (ADR-106).
 """
 
 from __future__ import annotations
@@ -302,9 +302,15 @@ def write_wait(root: Path, account: str, minutes: int) -> bool:
 
 
 def _write_setting(root: Path, account: str, key: str, value: int) -> bool:
-    """Merge one user setting into ``settings/<account>.json`` (the other keys are kept)."""
+    """Store one approval setting; False when approval is off for the account."""
     if not (root / f"{account}.json").exists():
         return False
+    merge_setting(root, account, key, value)
+    return True
+
+
+def merge_setting(root: Path, account: str, key: str, value: Any) -> None:
+    """Merge one user setting into ``settings/<account>.json`` (the other keys are kept)."""
     path = ApprovalStore(root, account).settings_path
     with _SETTINGS_LOCK:
         try:
@@ -317,7 +323,6 @@ def _write_setting(root: Path, account: str, key: str, value: int) -> bool:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(current), encoding="utf-8")
         os.replace(tmp, path)
-    return True
 
 
 def drift_r(p: Proposal, price: Decimal) -> Decimal | None:

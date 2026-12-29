@@ -48,6 +48,23 @@ CI (`.github/workflows/ci.yml`) runs the same checks on every pull request and o
 5. Record your own design decisions as ADRs (`docs/decisions/ADR-0NN-*.md`).
 6. Fill in the pull request template; every safety checklist item must be true.
 
+## Testing an idea on past prices
+
+`research/fetch_history.py` downloads the candles and `research/replay_bot.py` compares a
+setting change with a perps bot as configured today. Every test adds a line to
+[`experiments/LEDGER.md`](experiments/LEDGER.md), which also holds the rules for the reused
+and the sealed windows.
+
+## Weekly release for running perps bots (ADR-107)
+
+- AI changes (prompt, model, what it is asked or may do) and strategy changes ship together
+  once a week, on Monday (UTC). Pull requests may be ready earlier; they wait to be merged.
+- Bug fixes, safety fixes and changes the owner asked for ship any time.
+- Every merge that can change a perps bot's trades, on a Monday or not, gets a line in
+  [`docs/operations/perps-releases.md`](docs/operations/perps-releases.md), so results can be
+  split by version.
+- What needs the owner's approval does not change.
+
 ## Changing configuration
 
 Profiles, risk profiles, eligibility rules, and the live authorization are versioned

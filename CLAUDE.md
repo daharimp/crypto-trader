@@ -52,16 +52,25 @@ Every pull request, from any person or agent, follows `.github/PULL_REQUEST_TEMP
 
 ### Daily review: grade the AI (ADR-059, ADR-060)
 The daily scheduled review also checks the AI step on every perps bot, from the event logs
-(`logs/perps-*-events.jsonl` in the ops repo) since the last review, and on both Moonbots
-(`logs/moonbot*-events.jsonl`, ADR-078: `move_after_pct` over `grade_min` minutes):
+(`logs/perps-*-events.jsonl` in the ops repo) since the last review, and on Moonbot
+(`logs/moonbot-events.jsonl`, ADR-078: `move_after_pct` over `grade_min` minutes; the $500 twin
+is retired, ADR-103):
 - Hit rate per action (`take_profit`, `close`, `tighten_stop`, `skip`, `enter`, `hold`) and
   per bot, from `AI_DECISION_GRADED` (`verdict` right / wrong / neutral, `move_after`).
 - How often it was asked and how often it was refused, skipped or failed: `AI_DECISION` with
   `refused`, and `AI_DECISION_SKIPPED` (reason: budget, provider error, empty answer). Name
   the failing model.
+- Use the scoreboard (`reports/audit/scoreboard.md`, ADR-105) for AI against rules, never raw
+  since-start gaps, and call a result only where it says "readable yet? yes".
 - Closed-trade results (count, win rate, net P&L, average R) before and after each bot's
   `SETTINGS_CHANGED` line that turned the AI on, never split by deploy time.
 - Proposals: changes to the AI prompt, `ask_from_r`, `follow_bars`, `daily_call_budget` or the
-  model list (`configs/assistant.yaml`) are paper-only tuning and may auto-merge on green CI.
+  model list (`configs/assistant.yaml`) are paper-only tuning and may auto-merge on green CI in the Monday release.
   Any change to a stop, take-profit, size, leverage or other perps risk value waits for the
   owner.
+- Wallet-follow freeze (UD-50, ADR-103): until the pass-or-stop review on 2027-02-28, do not
+  change or propose changes to wallet-follow's rules, except bug and safety fixes. The review
+  passes only if the mean return per trade since 2026-12-29 is above zero with a 95% range that
+  excludes zero; otherwise the lane is archived and stopped, with the owner's OK. The meme lanes
+  are research, not a path to live.
+- Weekly release (ADR-107): AI and strategy changes to running perps bots merge together on Mondays (UTC), not when ready; bug, safety and owner-requested changes any time. See `CONTRIBUTING.md`.

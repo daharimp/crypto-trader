@@ -28,16 +28,14 @@ OLD = (
     "perps-degen-rules",
     "meme-recorder",
     "moonbot",
-    "moonbot-500",
     "meme-watch",
     "follow",
     "review",
     "dashboard",
     "approvals",
 )
-# Reason: Moonbot's $500 twin (ADR-075) is a service the latest deploy adds; these tests treat
-# it as the one with no container yet.
-NEW = "moonbot-500"
+# Reason: these tests treat this service as the one the latest deploy added.
+NEW = "follow"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
 pytestmark = pytest.mark.skipif(shutil.which("flock") is None, reason="needs flock (Linux)")

@@ -33,7 +33,11 @@ services:
     <<: *trader
     # The only build in this file: never move it to a profile-gated service. It moved here
     # from the retired spot `paper` service (ADR-071).
-    build: .
+    build:
+      context: .
+      # ADR-105: set by scripts/ops/autodeploy.sh; a build without it stamps "unknown".
+      args:
+        TRADER_COMMIT: ${TRADER_COMMIT:-unknown}
     command: ["perps", "paper", "run"]
 
   # A second, separate paper-only perps account with its own settings, state file and
@@ -95,10 +99,8 @@ services:
     <<: *trader
     command: ["meme", "moonbot", "run"]
 
-  # Moonbot's $500 twin (ADR-075): its own settings, state and journal; simulated money only.
-  moonbot-500:
-    <<: *trader
-    command: ["meme", "moonbot", "run", "--account", "500"]
+  # moonbot-500, its $500 twin (ADR-075), was retired on 2026-12-29 (owner, ADR-103):
+  # scripts/ops/retire.sh archives its run and removes the old container.
 
   # Wallet watch (ADR-085): followed wallets' trades from the public Solana feed and DexScreener
   # prices. Read-only: no wallet, no keys, cannot trade.
@@ -144,8 +146,9 @@ services:
       - ./data:/app/data:ro
       - ./configs:/app/configs:ro
 
-  # One-tap trade approval page (ADR-088): the only writer of taps and the auto-take
-  # threshold, and it can write nothing else (it sees only data/approvals). Paper only.
+  # One-tap trade approval page (ADR-088) and Telegram reader: the only writer of taps, the
+  # approval settings and the AI mode (`/ai`, ADR-106), and it can write nothing else (it sees
+  # only data/approvals, where the bots also report their mode). Paper only.
   approvals:
     <<: *trader
     command: ["ui", "approvals", "--host", "0.0.0.0", "--port", "8788"]

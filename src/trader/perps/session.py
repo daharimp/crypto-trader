@@ -33,6 +33,9 @@ from .ai_authority import apply_steer
 from .ai_authority import guard as authority_guard
 from .ai_decisions import AiTradeDecisions, Ask
 from .ai_decisions import step as ai_step
+from .ai_mode import MODES as AI_MODES
+from .ai_mode import saved_mode
+from .ai_mode import sync as sync_ai_mode
 from .ai_ta import TaAnalyst
 from .approval_gate import Gate, ai_reasons, announce, decide_now, expire_old, mid_bar_opens
 from .approval_gate import propose as propose_entry
@@ -47,6 +50,7 @@ from .position_check import record_entries
 from .reversal import apply_reversals
 from .simulator import PaperPerpsAccount
 from .turn_exit import apply_turns
+from .version_stamp import STAMPED
 
 STATE_VERSION = 1
 TIMEFRAMES = {"1h": timedelta(hours=1), "4h": timedelta(hours=4)}
@@ -60,6 +64,8 @@ NOTIFY = {
     "TAKE_PROFIT",
     "SETTINGS_CHANGED",
     "APPROVAL_FAILED",  # ADR-088
+    "AI_MODE_CHANGED",  # ADR-106
+    "AI_AUTHORITY_REVOKED",
 }
 
 # (symbol, timeframe) -> [[open_time_ms, open, high, low, close, volume], ...] oldest first;
@@ -133,6 +139,20 @@ def describe(event: dict[str, Any]) -> str:
         )
     if kind == "APPROVAL_FAILED":
         return f"approval files not writable, so no trade was proposed or opened: {event['error']}"
+    if kind == "AI_MODE_CHANGED":
+        return (
+            f"AI mode is now {event['new']} (was {event['old']}"
+            f"{', pulled back' if event.get('was_pulled_back') else ''}), your choice: "
+            f"{AI_MODES[event['new']]}. The comparison with its rules-only copy starts again"
+        )
+    if kind == "AI_AUTHORITY_REVOKED":
+        now = "rules (changes nothing)" if event["ai_now"] == "shadow" else "limited"
+        return (
+            f"AI PULLED BACK to {now}: {event['own_return_pct']}% against "
+            f"{event['shadow_return_pct']}% for its rules-only copy, past the "
+            f"{event['max_lag_pts']}-point limit. Turn it back on in Telegram with: "
+            f"{event.get('turn_on', '/ai')}"
+        )
     if kind == "SETTINGS_CHANGED":
         changed = event.get("changed")
         what = "this run did not record its earlier values"
@@ -184,12 +204,18 @@ class PerpsSession:
     ai_cfg: AiTradeDecisions | None = None
     ai_ta: TaAnalyst | None = None  # ADR-083: the panel's technical analyst
     account: str = "main"
+    # ADR-106: ``data/approvals``, where the owner's AI mode for this account is stored. None
+    # (the rules-only copies, replays) never reads one.
+    ai_mode_root: Path | None = None
+    ai_mode_config: Path | None = None  # ``configs/ai_modes.yaml``: a choice made on a card
     # ADR-088: one-tap approval. New entries on the newest bar become proposals the user takes
     # or skips; ``approval_notify`` gets each new one with its rundown.
     approval: Gate | None = None
     approval_notify: Callable[[Proposal, str], None] | None = None
     # A one-off ``--once`` run never tends proposals, so it makes none (it trades nothing new).
     once: bool = False
+    # ADR-105: code and AI version labels added to each ``STAMPED`` event (replays leave it empty).
+    stamp: dict[str, str] = field(default_factory=dict)
     # Whether this session has a run on disk (loaded or saved); see ``_save``.
     _on_disk: bool = field(default=False, init=False, repr=False)
 
@@ -265,6 +291,9 @@ class PerpsSession:
     def _flush_events(self) -> list[dict[str, Any]]:
         assert self.acct is not None
         events, self.acct.events = self.acct.events, []
+        for e in events:
+            if e["event"] in STAMPED:
+                e.update(self.stamp)
         if events:
             self.events_path.parent.mkdir(parents=True, exist_ok=True)
             with self.events_path.open("a", encoding="utf-8") as f:
@@ -409,6 +438,9 @@ class PerpsSession:
             expire_old(
                 self.approval, acct, self.meta, new[-1], now
             )  # ADR-088: a new bar decides afresh
+        sync_ai_mode(  # ADR-106
+            acct, self.meta, self.account, self.ai_mode_root, now, bool(new), self.ai_mode_config
+        )
         # ADR-087: full AI authority is pulled back when it trails its rules-only copy.
         authority_guard(acct, self.meta, self.account, self.state_path.parent, now)
         equity_points: list[dict[str, Any]] = []
@@ -643,6 +675,7 @@ def read_status(state_path: Path) -> dict[str, Any] | None:
         "start_equity_usd": meta["start_equity_usd"],
         "equity_usd": meta.get("equity_usd", acct["cash_usd"]),
         "max_drawdown_pct": meta["max_drawdown_pct"],
+        "ai_mode": saved_mode(meta),  # ADR-106: the true mode, after any pull-back
         "fees_paid_usd": acct["fees_paid_usd"],
         "positions": [
             {

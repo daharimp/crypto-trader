@@ -2,7 +2,8 @@
 # Status push (ADR-047): copy the health snapshot, reports, state and event logs to the
 # private crypto-trader-ops repo so scheduled reviews can read them without server access.
 # The server's key for that repo cannot write to the bot code repo.
-source "$(dirname "$0")/common.sh"
+OPS_SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
+source "$OPS_SCRIPTS/common.sh"
 take_lock 300
 trim_log push_status.log
 
@@ -24,6 +25,7 @@ git log -1 --format='%H %cI %s' >"$dest/deployed-commit.txt"
   echo; echo "## auto-deploy hold"; head -1 "$OPS_STATE/deploy-hold" 2>/dev/null || echo off
   echo; echo "## containers"; docker compose ps --format '{{.Service}} {{.State}} {{.Status}}' 2>&1
   echo; echo "## dashboard check (ADR-050)"; cat data/ops/dashboard.txt 2>/dev/null || echo "not run yet"
+  echo; echo "## retired services (ADR-103)"; cat data/ops/retired.txt 2>/dev/null || echo none
   echo; echo "## tailscale serve"; tailscale serve status 2>&1 | head -20 || echo "tailscale not installed"
   for svc in "${PAPER_SERVICES[@]}"; do
     echo; echo "## logs: $svc (last 15 lines)"; docker compose logs --no-color --tail 15 "$svc" 2>&1
@@ -34,6 +36,12 @@ cd "$dest" || exit 1
 # Reason: a run killed mid-rebase would leave the clone stuck; start every run clean.
 if [ -d .git/rebase-merge ] || [ -d .git/rebase-apply ]; then git rebase --abort || true; fi
 if [ -f .git/MERGE_HEAD ]; then git merge --abort || true; fi
+
+# Reason: a backup copy (ADR-104) is never changed or deleted, so a file edited or removed in
+# this clone by hand is put back instead of being committed.
+for d in backups candles; do
+  if git cat-file -e "HEAD:$d" 2>/dev/null; then git checkout --quiet HEAD -- "$d" || true; fi
+done
 
 # Reason: commit before syncing. The old `git pull --rebase` ran with the fresh snapshot still
 # uncommitted, so git refused ("unstaged changes"), the error was hidden, and once the daily
@@ -81,6 +89,10 @@ if [ "$pushed" = 1 ]; then
     notify "status push recovered: snapshots are reaching crypto-trader-ops again"
     rm -f "$marker"
   fi
+  # ADR-104: finished runs and candles, only after the status is safely out. Reason: the
+  # shared lock is let go first, so a long first copy never delays a deploy or the watchdog.
+  exec 9>&-
+  bash "$OPS_SCRIPTS/backup_data.sh" || echo "backup step had a problem (status push is fine)"
   exit 0
 fi
 if [ ! -f "$marker" ]; then

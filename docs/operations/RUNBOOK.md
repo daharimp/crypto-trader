@@ -195,6 +195,17 @@ From then on every alert goes to Telegram too (ntfy keeps working), each proposa
 **Take** and **Skip** buttons, and `/threshold 70` sets the auto-take confidence (101 = never).
 `/wait 20` sets how many minutes a proposal waits for your tap, `/wait 0` lets the confidence
 decide at once with no buttons, and `/settings` shows both.
+
+`/ai` lists the AI mode each perps bot really runs, whether it was pulled back, and the gap to
+its rules-only copy (ADR-106). `/ai main full`, `/ai degen exits` or `/ai all rules` changes it
+with no restart or reset; each bot takes it up at its next candle check (1h or 4h) and says so.
+`rules`: the AI is graded but changes nothing. `exits`: it may close, bank and tighten stops at
+any R and skip an entry, never open. `limited`: the older limits, acting on positions from 1R up.
+`full`: it may also open on a confirmed setup and re-enter.
+After a pull-back (5 points behind the copy) the alert gives the command that turns it back on.
+`configs/ai_modes.yaml` holds choices made on a card (UD-51: main and degen `full`); each applies
+once, and any later `/ai` command wins. Changing the mode, or lifting a pull-back, starts the comparison with the copy again.
+
 Only your chat is obeyed. To revoke, send `/revoke` to @BotFather and remove the two lines.
 
 The page is at `https://localhost-0.tail5a8036.ts.net/approve/` (the dashboard links to it).
@@ -353,19 +364,24 @@ side. Settings are in `configs/meme/moonbot.yaml` (risk values owner-approved 20
 `moonbot` service refuses to run (exit 3) if a risk value is ever `TBD`. Trades, with the
 checks that passed, are in `data/logs/moonbot-events.jsonl`.
 Each coin is bought at most once per run, whichever pool it trades in (ADR-092).
-A free model reviews the open positions every 30 minutes (60 on the $500 twin) and each buy
+Since v5 (UD-50, ADR-103) it buys only pools of at least $300,000.
+A free model reviews the open positions every 30 minutes and each buy
 just before it fills (ADR-078): it may close, bank part, tighten a stop or skip a buy, never
-widen a stop or add size. Its answers are saved in `data/state/moonbot[-500]-ai.jsonl` so a
+widen a stop or add size. Its answers are saved in `data/state/moonbot-ai.jsonl` so a
 restart replays them; settings are `meme_ai_decisions` in `configs/assistant.yaml` (set an
 account's mode to `off` or `shadow` to stop it acting). When the settings `version`
 changes, the next start archives the old run under `data/archive/moonbot/` and begins anew.
+Coins still open then stay open in the archived summary at their last price; they are not booked
+as sales. The wallet and scam books are relearned from all recorded days, so the follow list
+carries over; keep `data/meme/recorder/` for that.
 The summary's `sprint_study` (ADR-081) shows how quick shadow trades on coins skipped for
 safety would have done (24 variants, $100 each, nothing traded) and how high and fast rugs
 went. The recorder reads held coins' trades every 3 minutes (`watch_trades_every_s` in
 `configs/meme/recorder.yaml`, 0 = off); a creator or scam-wallet sell writes `WALLET_ALERT`
 to the Moonbot journal, without closing anything.
 
-**Wallet-follow lane (ADR-085, paper).** `meme-watch` follows the wallets in
+**Wallet-follow lane (ADR-085, paper).** Frozen until the pass-or-stop review on 2027-02-28
+(UD-50, ADR-103): only bug and safety fixes. `meme-watch` follows the wallets in
 `data/state/meme-follow-wallets.json` (Moonbot rewrites it every 5 minutes) plus
 `extra_wallets` in `configs/meme/watch.yaml`, through the public Solana RPC (no key), and writes
 `data/meme/watch/<day>.jsonl`; its heartbeat is `data/state/meme-watch.json`. `follow` copies
@@ -417,13 +433,27 @@ balance $10,000, markets BTC ETH XRP SOL HYPE ZEC.
 
 ## 2h. $500 small-account twins (ADR-075, 2026-12-15)
 
+> **Moonbot's `500` was retired on 2026-12-29 (owner, UD-50, ADR-103).** After the deploy the
+> watchdog's `retire.sh` archives its run, stops the container and removes it, with no manual step.
+> Your phone gets `moonbot-500 is retired: ...`. To check it on the server:
+>
+> ```bash
+> cat data/ops/retired.txt
+> cat data/archive/moonbot-500/*/archive.json     # sizes, checksums, final totals
+> docker ps -a --filter label=com.docker.compose.service=moonbot-500   # empty when done
+> ```
+>
+> If the archive fails you get an alert, the bot keeps running and it tries again every 15
+> minutes. The dashboard keeps showing the final account. To retire another bot, take it out of
+> `docker-compose.yml`, `common.sh` and `health.py`, and add it to `retire.sh`.
+
 Four extra paper accounts rehearse a $500 live start: `main-500`, `degen-500`,
 `spot-perps-500` and Moonbot's `500`. They start by themselves: the watchdog's
 `start_new.sh` creates each new service within 15 minutes of the deploy. Nothing to reset;
 the $10,000 runs are untouched. Check them with:
 
 ```bash
-docker compose ps perps-main-500 perps-degen-500 perps-spot-perps-500 moonbot-500
+docker compose ps perps-main-500 perps-degen-500 perps-spot-perps-500
 docker compose run --rm cli perps paper status --account main-500
 docker compose run --rm cli meme moonbot status --account 500
 ```
@@ -826,6 +856,16 @@ with the next status push). It changes no setting; a proposal waits for you. It 
 auto-deploy is on hold, alerts once a day if it fails, and logs to `weekly_audit.log`. To run
 it by hand: `docker compose run --rm -T cli audit weekly`.
 
+**AI scoreboard (ADR-105).** The same script first writes `data/reports/audit/scoreboard.{json,md}`
+once a UTC day from the logs on disk: each AI account against its rules-only copy. Report only. A
+failure alerts once a day, is retried after 6 hours and stops nothing. By hand:
+`docker compose run --rm -T cli audit scoreboard`.
+
+**Version labels (ADR-105).** Bots stamp `code_version` and `ai_version` on their trades and AI
+decisions. Auto-deploy passes the commit into the build; a build by hand needs it too, or the
+bots stamp `unknown`:
+`TRADER_COMMIT=$(git log -1 --format=%h -- src pyproject.toml uv.lock Dockerfile) docker compose build`.
+
 ### 8c. Watchdog over the watchers (ADR-072)
 
 The same 15-minute watchdog also checks that each bot runs the run the repo describes and that
@@ -846,6 +886,38 @@ every scheduled job reported. Alerts it can send, and what to do:
   every new scheduled job. `cat data/ops/health.json` shows the `watchers` block.
 - `cannot read the crypto-trader-ops clone`: the status push's clone in `~/crypto-trader-ops`
   is missing or broken; `bash scripts/ops/push_status.sh` recreates it.
+
+### 8d. Off-server backup and outside heartbeat (ADR-104)
+
+After each hourly status push the server also copies to `crypto-trader-ops`:
+
+- `backups/`: every finished run under `data/archive`, one `.tar.gz` each, copied once about an
+  hour after it was archived and never changed. `backups/manifest.jsonl` holds the checksums.
+- `candles/kraken/`: the stored Kraken candles, refreshed about once a week.
+
+**Not** backed up: `.env`, `data/approvals` (approval tokens) and the raw meme recorder files
+under `data/meme` (too large). Keep your own copy of `.env`. At most 20 MB is added per push, so
+the first copy can take a few hours; a file over 45 MB is skipped and alerts. A backup problem
+alerts as `off-server backup: ...` and never stops the status push (log: `push_status.log`).
+
+Check that the copies can be used, on any computer with a clone of `crypto-trader-ops`:
+
+```bash
+bash scripts/ops/restore_check.sh ~/crypto-trader-ops                      # check all
+bash scripts/ops/restore_check.sh ~/crypto-trader-ops --only perps-paper --to ~/restored
+```
+
+`--to` writes the files laid out like `data/` and never overwrites one. A name ending in `.r2`
+is a second copy of a run folder that changed after its first copy.
+
+**Heartbeat.** The server cannot report its own death, so GitHub does it. Once, in
+`crypto-trader-ops`: add `docs/operations/ops-repo-heartbeat.yml` as
+`.github/workflows/ops-repo-heartbeat.yml`, then run it by hand from the Actions tab. **Commit
+it from your own GitHub account**: GitHub emails whoever last changed the schedule. Turn on
+email for failed workflows in GitHub -> Settings -> Notifications -> Actions. It fails when the
+newest status commit or `health.json` is over 3 hours old, once per outage and then once a day.
+On that email: open the server; if it is up, read `push_status.log` (no new status commit) or
+`watchdog.log` (old `health.json`) in `~/.local/state/crypto-trader-ops/`.
 
 ## 9. Emergency without the server
 

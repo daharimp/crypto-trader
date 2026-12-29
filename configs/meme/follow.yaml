@@ -5,6 +5,9 @@
 # "Pick the paper sizing for the wallet-follow lane" (option "5% per trade (degen)"): $10k
 # paper, 5% a trade, 5 open max, 30% stop, sell a third at 2x, 3x and 5x, out after 30 min,
 # and out at once when the wallets sell. Costs as Moonbot's approved values (UD-39).
+# FROZEN 2026-12-29 until the pass-or-stop review on 2027-02-28 (owner, UD-50, ADR-103): no rule
+# or value here changes except for bug and safety fixes. The version stays 1: raising it would
+# archive and restart the run under review. This lane is research, not a path to live trading.
 schema_version: "1.0.0"
 kind: FollowConfig
 version: 1

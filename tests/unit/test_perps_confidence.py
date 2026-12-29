@@ -383,12 +383,16 @@ def test_cli_runs_an_account_with_a_range_end_to_end(
     r = CliRunner().invoke(app, ["perps", "validate", "--account", "top10"])
     assert r.exit_code == 0, r.output
     assert "0.5% to 1% (chosen by confidence) collateral per position, buffer" in r.output
+    monkeypatch.setenv("TRADER_COMMIT", "abc1234")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     r = CliRunner().invoke(app, ["perps", "paper", "run", "--once", "--account", "top10"])
     assert r.exit_code == 0, r.output
     assert asked == {"1h", "4h", "1d"}
     lines = (tmp_path / "logs" / "perps-top10-events.jsonl").read_text().splitlines()
     opened = [e for e in map(json.loads, lines) if e["event"] == "OPENED"]
     assert len(opened) == 10
+    # ADR-105: every trade names its code; without a key the account runs on its rules.
+    assert {(e["code_version"], e["ai_version"]) for e in opened} == {("abc1234", "none")}
     # Four of the nine other coins agree (4/9), every trend is equally straight (0.5), and
     # both longer views agree (1): a score of 0.6481, so 0.5% + 0.5 x 0.6481 of the account.
     assert {(e["confidence"], e["collateral_pct"]) for e in opened} == {("0.6481", "0.8241")}

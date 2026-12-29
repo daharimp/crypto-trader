@@ -66,6 +66,17 @@ def test_docker_build_has_every_file_package_metadata_needs() -> None:
     assert all((ROOT / f).is_file() for f in needed)
 
 
+def test_the_image_records_its_commit_and_builds_without_one() -> None:
+    # ADR-105: the bots stamp TRADER_COMMIT on their events; a plain build says "unknown".
+    build = _compose()["services"]["perps"]["build"]
+    assert build["args"] == {"TRADER_COMMIT": "${TRADER_COMMIT:-unknown}"}
+    lines = (ROOT / "Dockerfile").read_text().splitlines()
+    arg = lines.index("ARG TRADER_COMMIT=unknown")
+    assert lines[arg + 1] == "ENV TRADER_COMMIT=${TRADER_COMMIT}"
+    # Reason: a layer after the ARG would be rebuilt with every commit.
+    assert not any(line.startswith(("RUN", "COPY")) for line in lines[arg:])
+
+
 def test_perps_service_is_paper_practice_with_no_ports() -> None:
     perps = _compose()["services"]["perps"]
     assert perps["command"] == ["perps", "paper", "run"]

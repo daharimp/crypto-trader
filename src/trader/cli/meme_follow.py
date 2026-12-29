@@ -11,7 +11,9 @@ import json
 import shutil
 import signal
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +31,7 @@ WATCH_DIR = ("meme", "watch")
 FOLLOW_LIST = ("state", "meme-follow-wallets.json")
 BANNED = ("state", "meme-follow-banned.json")
 MUTED = ("state", "meme-watch-muted.json")
+HOLD_STUDY = ("logs", "follow-hold-study.jsonl")
 EXPORT_EVERY_S = 300.0
 
 
@@ -53,7 +56,7 @@ def _archive_run(root: Path, state: dict[str, Any]) -> Path:
     stamp = str(state["run_start"])[:19].replace(":", "").replace("-", "")
     dest = root / "archive" / "follow" / f"{stamp}-v{state.get('version')}"
     dest.mkdir(parents=True, exist_ok=True)
-    for src in (*_files(root), root.joinpath(*BANNED)):
+    for src in (*_files(root), root.joinpath(*BANNED), root.joinpath(*HOLD_STUDY)):
         if src.exists():
             shutil.move(str(src), dest / src.name)
     return dest
@@ -112,7 +115,7 @@ def watch(
         root.joinpath(*FOLLOW_LIST),
         root / "state" / "meme-watch.json",
         EventLog(root.joinpath(*WATCH_DIR)),
-        Sources(RateLimiter({"dex": 0.3})),
+        Sources(RateLimiter({"dex": 0.3, "rug": 2.0})),
         lambda line: typer.echo(f"[wallet watch] {line}"),
     )
 
@@ -150,6 +153,8 @@ def follow_run(
     """Run the wallet-follow lane on the watch's live files. Simulated money only."""
     from trader.meme.feed import Tail
     from trader.meme.follow import FollowLane, write_banned
+    from trader.meme.follow_hold import HoldStudy
+    from trader.meme.walletwatch import load_watch_settings
 
     params = _params(config)
     root = data_root()
@@ -187,6 +192,15 @@ def follow_run(
         min_liquidity_from=state["min_liquidity_from"],
         unpriced_from=state["unpriced_from"],
     )
+    study: HoldStudy | None = None
+    try:
+        watch = load_watch_settings(configs_root() / "meme" / "watch.yaml")
+        study = HoldStudy(lane, watch.price_for_min)
+        # Reason: the start replays the whole run, so the study's file is written anew each time.
+        root.joinpath(*HOLD_STUDY).unlink(missing_ok=True)
+    except Exception as exc:  # noqa: BLE001 (the study only measures; the lane must run)
+        typer.echo(f"[follow] hold study off: {type(exc).__name__}: {exc}")
+        study = None
     tail = Tail(root.joinpath(*WATCH_DIR))
     stop = {"now": False}
 
@@ -196,8 +210,26 @@ def follow_run(
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
 
+    def _study(use: Callable[[HoldStudy], Any]) -> Any:
+        """Use the study if it is on. A fault in it turns it off and never stops the lane."""
+        nonlocal study
+        if study is None:
+            return None
+        try:
+            return use(study)
+        except Exception as exc:  # noqa: BLE001
+            typer.echo(f"[follow] hold study stopped: {type(exc).__name__}: {exc}")
+            study = None
+            return None
+
     def _apply(events: Any) -> None:
-        rows = [r for e in events for r in lane.step(e)]
+        rows: list[dict[str, Any]] = []
+        studied = len(study.rows) if study else 0
+        for e in events:
+            done_now = lane.step(e)
+            rows += done_now
+            _study(partial(_feed_study, e, done_now))
+        _study(lambda s: _append(root.joinpath(*HOLD_STUDY), s.rows[studied:]))
         fresh = [r for r in rows if r["ts"] > state["journaled_until"]]
         if fresh:
             log_file.parent.mkdir(parents=True, exist_ok=True)
@@ -213,6 +245,7 @@ def follow_run(
             summary_file,
             {
                 **lane.summary(),
+                "hold_study": _study(lambda s: s.summary()),
                 "updated_utc": datetime.now(UTC).isoformat(),
                 "run_start": state["run_start"],
             },
@@ -231,6 +264,18 @@ def follow_run(
             break
         time.sleep(poll_s)
     typer.echo("[follow] stopped")
+
+
+def _feed_study(e: dict[str, Any], done: list[dict[str, Any]], study: Any) -> None:
+    study.on_event(e, done)
+
+
+def _append(path: Path, rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in rows)
 
 
 def _line(r: dict[str, Any]) -> str:

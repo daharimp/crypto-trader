@@ -372,6 +372,9 @@ they sell; summary `data/state/follow-summary.json`, journal `data/logs/follow-e
 A coin whose pool holds under $16,000 at the buy is skipped (`small_pool`, ADR-093).
 A held coin without a price for 30 minutes of working feed is closed as a full loss (`unpriced`,
 ADR-098).
+The summary's `hold_study` (ADR-099) shows what holding on after a time-limit or wallet-sold sale
+would have changed, as a share of the original buy; one row per sale is in
+`data/logs/follow-hold-study.jsonl`. It is measurement only and is rebuilt at every start.
 A settings `version` change archives the run under `data/archive/follow/` at the next start
 and begins a new one, as Moonbot does.
 

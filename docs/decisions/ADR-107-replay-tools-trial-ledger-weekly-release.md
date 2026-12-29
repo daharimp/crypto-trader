@@ -33,7 +33,8 @@ An audit on 2026-12-29 found three things that slow learning down or make it unr
 ## Check
 
 The command reproduces the EXP-2026-045 base: main dev 162.5%/yr with a 70.5% drop, hold 105.7%
-and 79.8%; degen dev 161.2% and 90.4%, hold 2.7% and 95.1%.
+and 79.8%; degen dev 161.2% and 90.4%, hold 2.7% and 95.1%. That test used 8-16% of equity a
+trade. Since ADR-102 the files say 4-8%, so the same numbers now need `--change "old:size=2"`.
 
 ## Limits
 

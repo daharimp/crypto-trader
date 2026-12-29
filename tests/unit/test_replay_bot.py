@@ -107,12 +107,34 @@ def test_sealed_window_opens_once_per_candidate(tmp_path: Path) -> None:
     ledger = tmp_path / "LEDGER.md"
     ledger.write_text(rb.LEDGER.read_text(encoding="utf-8"), encoding="utf-8")
     end = datetime(2027, 6, 1, tzinfo=UTC)
-    rb.open_forward(ledger, "main", "wide", {"size": "0.5"}, end)
-    assert "| main | wide | size=0.5 | 2027-06-01 |" in ledger.read_text(encoding="utf-8")
-    rb.open_forward(ledger, "degen", "wide", {"size": "0.5"}, end)
-    for name, change in (("wide", {"size": "0.4"}), ("renamed", {"size": "0.5"})):
+    rb.open_forward(ledger, MAIN, "main", "wide", {"size": "0.5"}, end)
+    low, high = (f"{(MAIN.risk[k].value / 2).normalize():f}" for k in rb.SIZE_KEYS)
+    row = f"| main | wide | {rb.SIZE_KEYS[1]}={high} {rb.SIZE_KEYS[0]}={low} | 2027-06-01 |"
+    assert row in ledger.read_text(encoding="utf-8")
+    rb.open_forward(ledger, MAIN, "degen", "wide", {"size": "0.5"}, end)
+    spelled_out = {rb.SIZE_KEYS[0]: low, rb.SIZE_KEYS[1]: high}
+    for name, change in (
+        ("wide", {"size": "0.4"}),
+        ("renamed", {"size": "0.5"}),
+        ("zero", {"size": "0.50"}),
+        ("exponent", {"size": "5e-1"}),
+        ("keys", spelled_out),
+    ):
         with pytest.raises(ValueError, match="already opened"):
-            rb.open_forward(ledger, "main", name, change, end)
+            rb.open_forward(ledger, MAIN, "main", name, change, end)
+    # The same bet after the file itself was halved is still the same candidate.
+    raw = MAIN.model_dump()
+    for k in rb.SIZE_KEYS:
+        raw["risk"][k]["value"] /= 2
+    halved = type(MAIN).model_validate(raw)
+    with pytest.raises(ValueError, match="already opened"):
+        rb.open_forward(ledger, halved, "main", "later", {"size": "1"}, end)
+    rb.open_forward(ledger, MAIN, "main", "smaller", {"size": "0.4"}, end)
+
+
+def test_a_name_cannot_break_the_ledger_row() -> None:
+    with pytest.raises(ValueError, match="name"):
+        rb.parse_change("a|b:size=0.5")
 
 
 def test_command_prints_the_rule_before_the_results(
@@ -152,3 +174,19 @@ def test_bad_requests_exit_2_and_open_nothing(
 def test_an_unresolved_account_exits_3() -> None:
     # The test suite's default configs are all TBD.
     assert rb.main(["main", "--loss-limit", "15"]) == 3
+
+
+def test_one_coin_replays(small: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert rb.main(["main", "--data", str(small), "--jobs", "1", "--coins", "BTC"]) == 0
+    assert "coins BTC;" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("first", "last"), [(0, 105), (60, 120)])
+def test_candles_that_miss_part_of_a_window_get_a_plain_error(
+    small: Path, capsys: pytest.CaptureFixture[str], first: int, last: int
+) -> None:
+    for f in small.glob("*_4h.csv"):
+        head, *rows = f.read_text().splitlines()
+        f.write_text("\n".join([head, *rows[first * 6 : last * 6]]) + "\n")
+    assert rb.main(["main", "--data", str(small), "--jobs", "1"]) == 2
+    assert "do not cover" in capsys.readouterr().err

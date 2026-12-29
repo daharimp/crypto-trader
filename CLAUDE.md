@@ -65,7 +65,7 @@ is retired, ADR-103):
 - Closed-trade results (count, win rate, net P&L, average R) before and after each bot's
   `SETTINGS_CHANGED` line that turned the AI on, never split by deploy time.
 - Proposals: changes to the AI prompt, `ask_from_r`, `follow_bars`, `daily_call_budget` or the
-  model list (`configs/assistant.yaml`) are paper-only tuning and may auto-merge on green CI.
+  model list (`configs/assistant.yaml`) are paper-only tuning and may auto-merge on green CI in the Monday release.
   Any change to a stop, take-profit, size, leverage or other perps risk value waits for the
   owner.
 - Wallet-follow freeze (UD-50, ADR-103): until the pass-or-stop review on 2027-02-28, do not

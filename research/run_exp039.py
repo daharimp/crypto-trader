@@ -134,7 +134,9 @@ class ScoredAccount(PaperPerpsAccount):
         strength, *views = self.parts[market][at]
         long = side == PerpSide.LONG
         agree = sum(0.5 if v is None else float(bool(v) == long) for v in views) / 2
-        return (sum(v == side for v in votes) / len(votes) + strength + agree) / 3
+        # Reason: with no other coin the live score counts breadth as 0.5 (perps.confidence).
+        breadth = sum(v == side for v in votes) / len(votes) if votes else 0.5
+        return (breadth + strength + agree) / 3
 
     def open(self, market, side, marks, now):  # type: ignore[no-untyped-def]
         """Refuse a weak setup, else size it by its score."""

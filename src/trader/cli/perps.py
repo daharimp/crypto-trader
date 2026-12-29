@@ -18,6 +18,7 @@ import typer
 from trader.common.paths import data_root
 from trader.data.frames import columns
 from trader.data.store import DatasetStore
+from trader.perps import ai_mode
 from trader.perps.backtest import Bar, run_perps_backtest
 from trader.perps.params import (
     PerpsConfigUnresolvedError,
@@ -187,7 +188,7 @@ def _ai_for(
         return (
             None,
             cfg,
-            f"AI decisions {params.ai_decisions} but no key or model: rules only",
+            "AI step has no key or model: rules only",
             None,
         )
     client = FreeReviewer(
@@ -220,9 +221,8 @@ def _ai_for(
     if ta_cfg.mode != "off" and ta_cfg.models:
         analyst = make_analyst(raw, ta_cfg, intel_numbers(root), root / "state")
         panel += f" + TA analyst ({ta_cfg.mode})"
-    status = f"AI decisions {params.ai_decisions} ({panel}), up to {budget} requests a day"
-    if params.ai_authority == "full":
-        status += ", full authority (ADR-087)"
+    # Reason: what the AI may do comes from the saved run, not the config (ADR-106).
+    status = f"AI step on ({panel}), up to {budget} requests a day"
     return ask, cfg, status, analyst
 
 
@@ -374,7 +374,9 @@ def validate(account: str = typer.Option("main", "--account", help=ACCOUNT_HELP)
         f"daily loss limit {params.daily_loss_limit_pct}%, take-profit ladder {ladder}, "
         f"cooldown after a losing trade {f'{rest} hours' if rest else 'off'}, "
         f"AI decisions {params.ai_decisions or 'off'}"
-        + (", AI authority full (ADR-087)" if params.ai_authority == "full" else "")
+        + (", AI authority full" if params.ai_authority == "full" else "")
+        # Reason: the running account may differ (pull-back or `/ai`, ADR-106).
+        + (" (default; `perps paper status` shows the mode now)" if params.ai_decisions else "")
     )
 
 
@@ -520,6 +522,8 @@ def paper_run(
             account=account,
             # Reason: without a key or model the account runs on its rules, whatever the config.
             stamp=stamp(ai_cfg if ai_ask else None),  # type: ignore[arg-type]
+            # Reason: a rules-only copy is the yardstick; it never reads an AI mode (ADR-106).
+            ai_mode_root=None if account in RULES_ONLY else data_root() / "approvals",
         )
     except (SessionStateError, ValueError) as exc:
         typer.echo(f"perps session not started: {exc}", err=True)
@@ -544,6 +548,8 @@ def paper_run(
 
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
+    if (mode := _ai_mode_status(session)) is not None:
+        ai_status += f"; {ai_mode.line(mode)}"
     alerter.send(f"session {'resumed' if resumed else 'started'} (simulated money); {ai_status}")
     refresh_intel = _intel_refresher(params)
     failing = tend_failing = False
@@ -577,9 +583,24 @@ def paper_run(
                 if not failing:
                     alerter.send(f"cycle failed, will retry: {type(exc).__name__}: {exc}")
                 failing = True
+        if session.ai_mode_root is not None and (mode := _ai_mode_status(session)) is not None:
+            ai_mode.publish(session.ai_mode_root, mode)  # ADR-106: what /ai shows
         refresh_intel()
         time.sleep(60)
     typer.echo("perps paper session stopped")
+
+
+def _ai_mode_status(session: Any) -> dict[str, Any] | None:
+    """The account's true AI mode now (ADR-106); None for one that has no AI mode."""
+    if session.account not in ai_mode.ACCOUNTS or session.params.ai_decisions is None:
+        return None
+    return ai_mode.status(
+        session.params,
+        session.meta,
+        session.account,
+        session.state_path.parent,
+        session.ai_ask is not None,
+    )
 
 
 def _companions(account: str, host: Any, say: Callable[..., Any]) -> list[Any]:
@@ -670,6 +691,8 @@ def paper_status(account: str = typer.Option("main", "--account", help=ACCOUNT_H
         f"fees ${Decimal(s['fees_paid_usd']):.2f}, {s['cycles']} bars processed, "
         f"last bar {s['last_bar']}"
     )
+    if s["ai_mode"] != "off":
+        typer.echo(f"  AI mode: {s['ai_mode']}")
     for p in s["positions"]:
         typer.echo(
             f"  {p['side']} {p['market']}: ${p['size_usd']} position on "

@@ -195,6 +195,15 @@ From then on every alert goes to Telegram too (ntfy keeps working), each proposa
 **Take** and **Skip** buttons, and `/threshold 70` sets the auto-take confidence (101 = never).
 `/wait 20` sets how many minutes a proposal waits for your tap, `/wait 0` lets the confidence
 decide at once with no buttons, and `/settings` shows both.
+
+`/ai` lists the AI mode each perps bot really runs, whether it was pulled back, and the gap to
+its rules-only copy (ADR-106). `/ai main full`, `/ai degen exits` or `/ai all rules` changes it
+with no restart or reset; each bot takes it up at its next candle check (1h or 4h) and says so.
+`rules`: the AI is graded but changes nothing. `exits`: it may close, bank and tighten stops at
+any R and skip an entry, never open. `full`: it may also open on a confirmed setup and re-enter.
+After a pull-back (5 points behind the copy) the alert gives the command that turns it back on.
+Changing the mode, or lifting a pull-back, starts the comparison with the copy again.
+
 Only your chat is obeyed. To revoke, send `/revoke` to @BotFather and remove the two lines.
 
 The page is at `https://localhost-0.tail5a8036.ts.net/approve/` (the dashboard links to it).

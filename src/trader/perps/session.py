@@ -33,6 +33,9 @@ from .ai_authority import apply_steer
 from .ai_authority import guard as authority_guard
 from .ai_decisions import AiTradeDecisions, Ask
 from .ai_decisions import step as ai_step
+from .ai_mode import MODES as AI_MODES
+from .ai_mode import saved_mode
+from .ai_mode import sync as sync_ai_mode
 from .ai_ta import TaAnalyst
 from .approval_gate import Gate, ai_reasons, announce, decide_now, expire_old, mid_bar_opens
 from .approval_gate import propose as propose_entry
@@ -61,6 +64,8 @@ NOTIFY = {
     "TAKE_PROFIT",
     "SETTINGS_CHANGED",
     "APPROVAL_FAILED",  # ADR-088
+    "AI_MODE_CHANGED",  # ADR-106
+    "AI_AUTHORITY_REVOKED",
 }
 
 # (symbol, timeframe) -> [[open_time_ms, open, high, low, close, volume], ...] oldest first;
@@ -134,6 +139,19 @@ def describe(event: dict[str, Any]) -> str:
         )
     if kind == "APPROVAL_FAILED":
         return f"approval files not writable, so no trade was proposed or opened: {event['error']}"
+    if kind == "AI_MODE_CHANGED":
+        return (
+            f"AI mode changed from {event['old']} to {event['new']} (your command): "
+            f"{AI_MODES[event['new']]}. The comparison with its rules-only copy starts again"
+        )
+    if kind == "AI_AUTHORITY_REVOKED":
+        now = "rules (changes nothing)" if event["ai_now"] == "shadow" else "limited"
+        return (
+            f"AI PULLED BACK to {now}: {event['own_return_pct']}% against "
+            f"{event['shadow_return_pct']}% for its rules-only copy, past the "
+            f"{event['max_lag_pts']}-point limit. Turn it back on in Telegram with: "
+            f"{event.get('turn_on', '/ai')}"
+        )
     if kind == "SETTINGS_CHANGED":
         changed = event.get("changed")
         what = "this run did not record its earlier values"
@@ -185,6 +203,9 @@ class PerpsSession:
     ai_cfg: AiTradeDecisions | None = None
     ai_ta: TaAnalyst | None = None  # ADR-083: the panel's technical analyst
     account: str = "main"
+    # ADR-106: ``data/approvals``, where the owner's AI mode for this account is stored. None
+    # (the rules-only copies, replays) never reads one.
+    ai_mode_root: Path | None = None
     # ADR-088: one-tap approval. New entries on the newest bar become proposals the user takes
     # or skips; ``approval_notify`` gets each new one with its rundown.
     approval: Gate | None = None
@@ -415,6 +436,7 @@ class PerpsSession:
             expire_old(
                 self.approval, acct, self.meta, new[-1], now
             )  # ADR-088: a new bar decides afresh
+        sync_ai_mode(acct, self.meta, self.account, self.ai_mode_root, now, bool(new))  # ADR-106
         # ADR-087: full AI authority is pulled back when it trails its rules-only copy.
         authority_guard(acct, self.meta, self.account, self.state_path.parent, now)
         equity_points: list[dict[str, Any]] = []
@@ -649,6 +671,7 @@ def read_status(state_path: Path) -> dict[str, Any] | None:
         "start_equity_usd": meta["start_equity_usd"],
         "equity_usd": meta.get("equity_usd", acct["cash_usd"]),
         "max_drawdown_pct": meta["max_drawdown_pct"],
+        "ai_mode": saved_mode(meta),  # ADR-106: the true mode, after any pull-back
         "fees_paid_usd": acct["fees_paid_usd"],
         "positions": [
             {

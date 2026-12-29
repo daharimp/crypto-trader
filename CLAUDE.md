@@ -65,3 +65,4 @@ The daily scheduled review also checks the AI step on every perps bot, from the 
   model list (`configs/assistant.yaml`) are paper-only tuning and may auto-merge on green CI.
   Any change to a stop, take-profit, size, leverage or other perps risk value waits for the
   owner.
+- Weekly release (ADR-107): AI and strategy changes to running perps bots merge together on Mondays (UTC), not when ready; bug, safety and owner-requested changes any time. See `CONTRIBUTING.md`.

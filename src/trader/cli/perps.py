@@ -15,7 +15,7 @@ from typing import Any
 
 import typer
 
-from trader.common.paths import data_root
+from trader.common.paths import configs_root, data_root
 from trader.data.frames import columns
 from trader.data.store import DatasetStore
 from trader.perps import ai_mode
@@ -172,7 +172,6 @@ def _ai_for(
 
     from trader.assistant.free_review import KEY_ENV, FreeReviewer
     from trader.assistant.spend import guard_for
-    from trader.common.paths import configs_root
     from trader.intel import market as market_intel
     from trader.perps.ai_news import fetch_news
     from trader.perps.ai_panel import make_ask
@@ -287,7 +286,6 @@ def _approval_for(account: str, alerter: Any, step: Any) -> tuple[Any, Any]:
     import os
     from urllib.parse import urlencode
 
-    from trader.common.paths import configs_root
     from trader.perps.approval_gate import Gate
     from trader.perps.approvals import ApprovalStore, Proposal, load_settings
     from trader.session.telegram import tap_data
@@ -524,6 +522,7 @@ def paper_run(
             stamp=stamp(ai_cfg if ai_ask else None),  # type: ignore[arg-type]
             # Reason: a rules-only copy is the yardstick; it never reads an AI mode (ADR-106).
             ai_mode_root=None if account in RULES_ONLY else data_root() / "approvals",
+            ai_mode_config=None if account in RULES_ONLY else configs_root() / "ai_modes.yaml",
         )
     except (SessionStateError, ValueError) as exc:
         typer.echo(f"perps session not started: {exc}", err=True)
@@ -594,12 +593,16 @@ def _ai_mode_status(session: Any) -> dict[str, Any] | None:
     """The account's true AI mode now (ADR-106); None for one that has no AI mode."""
     if session.account not in ai_mode.ACCOUNTS or session.params.ai_decisions is None:
         return None
+    asked = ai_mode.pending(
+        session.meta, session.account, session.ai_mode_root, session.ai_mode_config
+    )
     return ai_mode.status(
         session.params,
         session.meta,
         session.account,
         session.state_path.parent,
         session.ai_ask is not None,
+        None if asked is None else asked["mode"],
     )
 
 

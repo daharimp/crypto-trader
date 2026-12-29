@@ -200,9 +200,11 @@ decide at once with no buttons, and `/settings` shows both.
 its rules-only copy (ADR-106). `/ai main full`, `/ai degen exits` or `/ai all rules` changes it
 with no restart or reset; each bot takes it up at its next candle check (1h or 4h) and says so.
 `rules`: the AI is graded but changes nothing. `exits`: it may close, bank and tighten stops at
-any R and skip an entry, never open. `full`: it may also open on a confirmed setup and re-enter.
+any R and skip an entry, never open. `limited`: the older limits, acting on positions from 1R up.
+`full`: it may also open on a confirmed setup and re-enter.
 After a pull-back (5 points behind the copy) the alert gives the command that turns it back on.
-Changing the mode, or lifting a pull-back, starts the comparison with the copy again.
+`configs/ai_modes.yaml` holds choices made on a card (UD-51: main and degen `full`); each applies
+once, and any later `/ai` command wins. Changing the mode, or lifting a pull-back, starts the comparison with the copy again.
 
 Only your chat is obeyed. To revoke, send `/revoke` to @BotFather and remove the two lines.
 

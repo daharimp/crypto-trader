@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from pathlib import Path
 from typing import Any
@@ -69,24 +69,30 @@ def test_without_a_choice_nothing_changes(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("chosen", "runs"),
-    [("rules", ("shadow", None)), ("exits", ("act", "exits")), ("full", ("act", "full"))],
+    [
+        ("rules", ("shadow", None)),
+        ("limited", ("act", None)),
+        ("exits", ("act", "exits")),
+        ("full", ("act", "full")),
+    ],
 )
 def test_a_choice_is_applied_saved_and_journaled_once(
     tmp_path: Path, chosen: str, runs: tuple[str, str | None]
 ) -> None:
-    a, meta = _acct(authority=None), {"ai_authority": {"own_start": "1", "shadow_start": "1"}}
+    default = "full" if chosen == "limited" else None
+    a, meta = _acct(authority=default), {"ai_authority": {"own_start": "1", "shadow_start": "1"}}
     assert mode.write_choice(tmp_path, "spot-perps", chosen, T0)
     mode.sync(a, meta, "spot-perps", tmp_path, T0)
     assert _runs(a) == runs and meta["ai_authority"] == {}  # new baseline to come
     assert meta["ai_mode"]["mode"] == chosen  # type: ignore[index]
     (e,) = a.events
     assert (e["event"], e["old"], e["new"], e["who"]) == (
-        "AI_MODE_CHANGED", "limited", chosen, "owner"
+        "AI_MODE_CHANGED", default or "limited", chosen, "owner"
     )  # fmt: skip
     assert "at_utc" in e and chosen in describe(e) and "AI_MODE_CHANGED" in NOTIFY
     # A restart loads the config again; the saved choice still rules, even if the file is lost.
     (tmp_path / "settings" / "spot-perps.json").unlink()
-    b = _acct(authority=None)
+    b = _acct(authority=default)
     mode.sync(b, meta, "spot-perps", tmp_path, T0)
     assert _runs(b) == runs and b.events == []
 
@@ -124,7 +130,7 @@ def test_bad_files_and_rules_only_copies_change_nothing(tmp_path: Path) -> None:
         mode.sync(a, meta, name, tmp_path, T0)
         assert _runs(a) == (None, None) and meta == {}
     assert not mode.write_choice(tmp_path, "main-rules", "full", T0)
-    assert not mode.write_choice(tmp_path, "main", "limited", T0)
+    assert not mode.write_choice(tmp_path, "main", "yolo", T0)
 
 
 # --- the 5-point guard -----------------------------------------------------------------------
@@ -132,7 +138,11 @@ def test_bad_files_and_rules_only_copies_change_nothing(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("chosen", "to", "after"),
-    [("full", "act", ("act", None)), ("exits", "shadow", ("shadow", None))],
+    [
+        ("full", "act", ("act", None)),
+        ("exits", "shadow", ("shadow", None)),
+        ("limited", "shadow", ("shadow", None)),
+    ],
 )
 def test_only_a_new_command_lifts_a_pull_back(
     tmp_path: Path, chosen: str, to: str, after: tuple[str, str | None]
@@ -164,9 +174,94 @@ def test_only_a_new_command_lifts_a_pull_back(
     assert f"turn back on with /ai main {chosen}" in mode.line(st)
     mode.write_choice(root, "main", chosen, T0)
     cycle()
-    assert _runs(a) == ("act", chosen)
+    assert _runs(a) == ("act", None if chosen == "limited" else chosen)
     assert meta["ai_authority"]["own_start"] == "9400"  # type: ignore[index]
     assert [x["event"] for x in a.events[-2:]] == ["AI_MODE_CHANGED", "AI_AUTHORITY_BASELINE"]
+
+
+# --- the choice shipped in configs/ai_modes.yaml (UD-51) --------------------------------------
+
+SHIPPED = SHIPPED_CONFIGS / "ai_modes.yaml"
+NOW = datetime(2026, 12, 29, 4, 0, tzinfo=UTC)
+
+
+def test_the_shipped_file_holds_ud_51_for_main_and_degen_only() -> None:
+    got = {a: mode.read_shipped(SHIPPED, a) for a in (*mode.ACCOUNTS, "main-rules", "degen-rules")}
+    assert {a for a, c in got.items() if c} == {"main", "degen"}
+    for c in (got["main"], got["degen"]):
+        assert c is not None and (c["mode"], c["ref"]) == ("full", "UD-51")
+        assert c["at"] == "2026-12-29T01:39:36+00:00"
+
+
+def test_the_shipped_choice_applies_once_and_a_later_pull_back_sticks(tmp_path: Path) -> None:
+    root = tmp_path / "approvals"
+    meta: dict[str, Any] = {
+        "equity_usd": "9000", "last_bar": "b1", "ai_authority": dict(REVOKED)
+    }  # fmt: skip
+    _copy(tmp_path, "9900")
+
+    def cycle(a: PaperPerpsAccount) -> list[str]:
+        a.events.clear()
+        mode.sync(a, meta, "main", root, NOW, config=SHIPPED)
+        auth.guard(a, meta, "main", tmp_path, NOW)
+        return [e["event"] for e in a.events]
+
+    a = _acct()
+    assert cycle(a) == ["AI_MODE_CHANGED", "AI_AUTHORITY_BASELINE"]
+    e = a.events[0]
+    assert (e["old"], e["new"], e["who"], e["ref"]) == ("limited", "full", "owner", "UD-51")
+    assert "was limited, pulled back" in describe(e)
+    assert _runs(a) == ("act", "full") and meta["ai_authority"]["own_start"] == "9000"
+    a = _acct()  # a restart
+    assert cycle(a) == [] and _runs(a) == ("act", "full")
+
+    meta["equity_usd"] = "8400"
+    assert cycle(a) == ["AI_AUTHORITY_REVOKED"] and _runs(a) == ("act", None)
+    for again in (a, _acct(), _acct()):  # the next cycle and two restarts: still pulled back
+        assert cycle(again) == [] and _runs(again) == ("act", None)
+    # The same mode by hand turns it back on, twice over.
+    for _ in range(2):
+        mode.write_choice(root, "main", "full", NOW)
+        assert cycle(a) == ["AI_MODE_CHANGED", "AI_AUTHORITY_BASELINE"]
+        assert _runs(a) == ("act", "full") and a.events[0]["ref"] == "telegram"
+        meta["equity_usd"] = str(D(meta["equity_usd"]) * D("0.9"))
+        assert cycle(a) == ["AI_AUTHORITY_REVOKED"]
+    # Losing the Telegram file does not bring the older shipped choice back.
+    (root / "settings" / "main.json").unlink()
+    a = _acct()
+    assert cycle(a) == [] and _runs(a) == ("act", None)
+
+
+def test_a_telegram_command_sent_before_the_first_cycle_wins(tmp_path: Path) -> None:
+    mode.write_choice(tmp_path, "degen", "rules", NOW)
+    a, meta = _acct(), {}
+    for _ in range(2):
+        mode.sync(a, meta, "degen", tmp_path, NOW, config=SHIPPED)
+        assert _runs(a) == ("shadow", None)
+    assert [e["new"] for e in a.events] == ["rules"]
+
+
+def test_a_bad_or_missing_shipped_file_and_other_accounts_change_nothing(tmp_path: Path) -> None:
+    f = tmp_path / "ai_modes.yaml"
+    good = "mode: full, ref: UD-1, approved_by: owner, approved_at: '2026-12-29T01:00:00+00:00'"
+    cases = [None, "", "[", "accounts: 3", "accounts: {main: full}"] + [
+        "accounts: {main: {" + good.replace(*swap) + "}}"
+        for swap in (("full", "yolo"), ("owner", "someone"), ("+00:00", ""), ("ref: UD-1, ", ""),
+                     ("mode: full", "mode: [full]"), ("2026-12-29T01:00:00+00:00", "soon"))
+    ]  # fmt: skip
+    for text in cases:
+        if text is not None:
+            f.write_text(text)
+        a, meta = _acct(), {"ai_authority": dict(REVOKED)}
+        mode.sync(a, meta, "main", tmp_path, NOW, config=f)
+        assert "ai_mode" not in meta and a.events == [], text
+    for name in ("main-hybrid", "spot-perps", "main-500", "degen-500", "spot-perps-500"):
+        a, meta = _acct(), {}
+        mode.sync(a, meta, name, tmp_path, NOW, config=SHIPPED)
+        assert meta == {} and a.events == []
+    copy, meta = _acct(None, None), {}
+    mode.sync(copy, meta, "main-rules", tmp_path, NOW, config=SHIPPED)
+    assert _runs(copy) == (None, None) and meta == {}
 
 
 # --- what exits may do -----------------------------------------------------------------------
@@ -277,7 +372,7 @@ def test_a_session_switches_at_its_next_bar_and_saves_the_mode(tmp_path: Path) -
     feed.closes.append(feed.closes[-1] * 0.99)
     events = s.cycle(feed.now())
     assert "AI_MODE_CHANGED" in [e["event"] for e in events]
-    assert any("from full to exits" in x for x in sent)
+    assert any("now exits (was full)" in x for x in sent)
     assert "EXITS ONLY" in seen[-1]["your_authority"]
     assert read_status(s.state_path)["ai_mode"] == "exits"  # type: ignore[index]
     # The history readers take the new event like any other.
@@ -303,7 +398,7 @@ def test_ai_command_writes_only_valid_choices_from_the_owner(tmp_path: Path) -> 
     handle_update(_client(fake, chat=None), _msg("/ai main full"), tmp_path, list)
     assert fake.calls == [] and mode.read_choice(tmp_path, "main") is None
     for bad in ("/ai main", "/ai main yolo", "/ai top10 full", "/ai main-rules full",
-                "/ai main limited", "/ai main full now", "/ai ../x full"):  # fmt: skip
+                "/ai main act", "/ai main full now", "/ai ../x full"):  # fmt: skip
         handle_update(_client(fake), _msg(bad), tmp_path, list)
         assert "Usage" in fake.calls[-1][1]["text"], bad
     assert list(tmp_path.iterdir()) == []
@@ -368,4 +463,8 @@ def test_startup_line_shows_the_mode_of_the_run_not_of_the_config(
     monkeypatch.setenv("TRADER_DATA_DIR", str(tmp_path))
     s.account = "spot-perps"
     (copy,) = _companions("spot-perps", s, print)
-    assert copy.ai_mode_root is None and _ai_mode_status(copy) is None
+    assert copy.ai_mode_root is None and copy.ai_mode_config is None
+    s.account, s.ai_mode_config = "main", SHIPPED
+    st = _ai_mode_status(s)
+    assert st is not None and "full asked, starts at its next" in mode.line(st)
+    assert _ai_mode_status(copy) is None

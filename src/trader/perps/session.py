@@ -141,7 +141,8 @@ def describe(event: dict[str, Any]) -> str:
         return f"approval files not writable, so no trade was proposed or opened: {event['error']}"
     if kind == "AI_MODE_CHANGED":
         return (
-            f"AI mode changed from {event['old']} to {event['new']} (your command): "
+            f"AI mode is now {event['new']} (was {event['old']}"
+            f"{', pulled back' if event.get('was_pulled_back') else ''}), your choice: "
             f"{AI_MODES[event['new']]}. The comparison with its rules-only copy starts again"
         )
     if kind == "AI_AUTHORITY_REVOKED":
@@ -206,6 +207,7 @@ class PerpsSession:
     # ADR-106: ``data/approvals``, where the owner's AI mode for this account is stored. None
     # (the rules-only copies, replays) never reads one.
     ai_mode_root: Path | None = None
+    ai_mode_config: Path | None = None  # ``configs/ai_modes.yaml``: a choice made on a card
     # ADR-088: one-tap approval. New entries on the newest bar become proposals the user takes
     # or skips; ``approval_notify`` gets each new one with its rundown.
     approval: Gate | None = None
@@ -436,7 +438,9 @@ class PerpsSession:
             expire_old(
                 self.approval, acct, self.meta, new[-1], now
             )  # ADR-088: a new bar decides afresh
-        sync_ai_mode(acct, self.meta, self.account, self.ai_mode_root, now, bool(new))  # ADR-106
+        sync_ai_mode(  # ADR-106
+            acct, self.meta, self.account, self.ai_mode_root, now, bool(new), self.ai_mode_config
+        )
         # ADR-087: full AI authority is pulled back when it trails its rules-only copy.
         authority_guard(acct, self.meta, self.account, self.state_path.parent, now)
         equity_points: list[dict[str, Any]] = []

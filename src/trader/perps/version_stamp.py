@@ -45,6 +45,7 @@ def ai_version(cfg: ai_decisions.AiTradeDecisions) -> str:
         ai_decisions.SYSTEM,
         ai_decisions.NO_LADDER,
         ai_authority.PROMPT,
+        ai_authority.EXITS_PROMPT,
         ai_panel.CHALLENGER,
         ai_panel.MACRO,
         ai_panel.ORCHESTRATOR,

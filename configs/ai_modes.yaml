@@ -1,0 +1,14 @@
+# The AI mode the owner chose for a paper perps account outside Telegram (ADR-106). PAPER ONLY.
+#
+# Each entry counts as ONE owner command given at `approved_at`, exactly like `/ai <bot> <mode>`:
+# the bot takes it up once, journals AI_MODE_CHANGED with its `ref`, lifts an older pull-back and
+# starts the comparison with the rules-only copy again. It never repeats: a later 5-point
+# pull-back sticks, and any later `/ai` command wins. An account not listed keeps its mode.
+# Modes: rules, limited, exits, full. No size, stop, leverage or ladder value is set here.
+#
+# Owner's card, 2026-12-29 01:39:36 UTC, "Which AI mode should main and degen start in with the
+# new switch?": "Full authority" ("The AI can also open trades on a confirmed setup and re-enter.
+# Code still sets every size and stop.").
+accounts:
+  main: {mode: full, ref: UD-51, approved_by: owner, approved_at: "2026-12-29T01:39:36+00:00"}
+  degen: {mode: full, ref: UD-51, approved_by: owner, approved_at: "2026-12-29T01:39:36+00:00"}

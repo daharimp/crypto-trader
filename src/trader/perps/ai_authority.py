@@ -279,9 +279,7 @@ def gap_points(meta: dict[str, Any], account: str, state_dir: Path) -> Decimal |
 
 def turn_on_command(account: str, before: str) -> str:
     """The Telegram command that lifts a pull-back from mode ``before`` (ADR-106)."""
-    if before in ("exits", "full"):
-        return f"/ai {account} {before}"
-    return f"/ai {account} exits or /ai {account} full"  # ``limited`` cannot be chosen
+    return f"/ai {account} {before}"
 
 
 def guard(

@@ -8,12 +8,14 @@ reset or a redeploy:
 * ``exits``: it may close, take profit and tighten a stop at any R, and skip a due entry; it may
   not open or re-enter.
 * ``full``: ``ai_authority: full`` (ADR-087), including an open on a confirmed setup.
-* ``limited``: not a choice, only what an account runs without one or after a pull-back from
-  ``full``: the ADR-059/076 limits (``act`` without authority).
+* ``limited``: the ADR-059/076 limits (``act`` without authority): what most accounts run
+  without a choice, and where a pull-back from ``full`` lands.
 
-Without a choice nothing here changes the account. The pull-back (``ai_authority.guard``) still
-applies to a choice, and only a *new* command (a new ``id``) lifts it. Every mode keeps the
-code's sizing and stops; the rules-only copies never read a choice.
+``configs/ai_modes.yaml`` can carry an owner's choice made outside Telegram; it counts as one
+command given at its ``approved_at``. Without any choice nothing here changes the account.
+The pull-back (``ai_authority.guard``) still applies to a choice, and only a *new* command (a
+new ``id``) lifts it. Every mode keeps the code's sizing and stops; the rules-only copies never
+read a choice.
 
 Files under ``data/approvals`` (the only folder the Telegram service can see):
 
@@ -32,6 +34,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from .ai_authority import SHADOWS, gap_points, turn_on_command
 from .approvals import merge_setting
 from .params import PerpsParams
@@ -41,14 +45,15 @@ log = logging.getLogger(__name__)
 
 MODES = {
     "rules": "asked and graded, changes nothing",
+    "limited": "acts on positions from its R threshold up, may skip or re-enter; never opens",
     "exits": "may close, bank and tighten stops at any R and skip an entry; never opens",
     "full": "also opens on a confirmed setup and re-enters",
 }
-LIMITED = "acts on positions from its R threshold up, may skip or re-enter; never opens its own"
 ACCOUNTS = tuple(SHADOWS)
 # mode -> (ai_decisions, ai_authority)
 _PARAMS = {
     "rules": ("shadow", None),
+    "limited": ("act", None),
     "exits": ("act", "exits"),
     "full": ("act", "full"),
 }
@@ -67,7 +72,72 @@ def read_choice(root: Path, account: str) -> dict[str, str] | None:
         return None
     if not all(isinstance(v, str) and v for v in c.values()) or c["mode"] not in MODES:
         return None
-    return c
+    return c if _when(c["at"]) is not None else None
+
+
+def read_shipped(config: Path | None, account: str) -> dict[str, str] | None:
+    """
+    The owner's choice in ``configs/ai_modes.yaml`` as one command, or None.
+
+    Args:
+        config (Path | None): The file; missing or malformed counts as no choice.
+        account (str): Account name.
+
+    Returns:
+        dict[str, str] | None: ``{"mode", "id", "at", "ref"}``; the id is the same on every read.
+    """
+    if config is None:
+        return None
+    try:
+        e = yaml.safe_load(config.read_text(encoding="utf-8"))["accounts"][account]
+        mode, ref, by, at = e["mode"], e["ref"], e["approved_by"], e["approved_at"]
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
+        return None
+    if not all(isinstance(v, str) and v for v in (mode, ref, by, at)):
+        return None
+    if by != "owner" or mode not in MODES or _when(at) is None:
+        return None
+    return {"mode": mode, "id": f"{ref}@{at}", "at": at, "ref": ref}
+
+
+def _when(at: object) -> datetime | None:
+    """An ISO time with a zone, or None."""
+    try:
+        t = datetime.fromisoformat(str(at))
+    except ValueError:
+        return None
+    return t if t.tzinfo is not None else None
+
+
+def pending(
+    meta: dict[str, Any], account: str, root: Path | None, config: Path | None
+) -> dict[str, str] | None:
+    """
+    The owner's command the bot has not taken up yet, or None.
+
+    The shipped choice counts only if it is newer than the stored Telegram command and than the
+    last command taken up, so it applies once and never undoes a later command or a pull-back.
+
+    Args:
+        meta (dict[str, Any]): The session's saved facts.
+        account (str): Account name.
+        root (Path | None): ``data/approvals``.
+        config (Path | None): ``configs/ai_modes.yaml``.
+
+    Returns:
+        dict[str, str] | None: ``{"mode", "id", "at"}``, with ``ref`` for a shipped choice.
+    """
+    done = meta.get("ai_mode") or {}
+    stored = read_choice(root, account) if root is not None else None
+    shipped = read_shipped(config, account)
+    if shipped is not None:
+        at = _when(shipped["at"])
+        others = [_when(x["at"]) for x in (stored, done) if x and x.get("at")]
+        if at is not None and all(t is None or at > t for t in others):
+            return shipped
+    if stored is not None and stored["id"] != done.get("id"):
+        return stored
+    return None
 
 
 def write_choice(root: Path, account: str, mode: str, now: datetime) -> bool:
@@ -127,6 +197,7 @@ def sync(
     root: Path | None,
     at: datetime,
     take_new: bool = True,
+    config: Path | None = None,
 ) -> None:
     """
     Take up a new command and run the account in the mode the owner chose.
@@ -142,12 +213,13 @@ def sync(
         root (Path | None): ``data/approvals``; None reads no command.
         at (datetime): Event time.
         take_new (bool): False when this cycle has no new bar and so saves nothing.
+        config (Path | None): ``configs/ai_modes.yaml``; None reads no shipped choice.
     """
     # Reason: a rules-only copy has no AI step and is the yardstick; it never reads a choice.
     if account not in ACCOUNTS or acct.params.ai_decisions is None:
         return
-    asked = read_choice(root, account) if root is not None and take_new else None
-    if asked is not None and asked["id"] != (meta.get("ai_mode") or {}).get("id"):
+    asked = pending(meta, account, root, config) if take_new else None
+    if asked is not None:
         revoked = bool((meta.get("ai_authority") or {}).get("revoked"))
         old = _now(meta, _default(acct.params.ai_decisions, acct.params.ai_authority))
         meta["ai_mode"] = {**asked, "since": at.isoformat(), "by": "owner"}
@@ -155,7 +227,8 @@ def sync(
         if old != asked["mode"] or revoked:
             meta["ai_authority"] = {}
             acct._log(at, "AI_MODE_CHANGED", old=old, new=asked["mode"], who="owner",
-                      asked_at=asked["at"], was_pulled_back=revoked)  # fmt: skip
+                      ref=asked.get("ref", "telegram"), asked_at=asked["at"],
+                      was_pulled_back=revoked)  # fmt: skip
     mode = (meta.get("ai_mode") or {}).get("mode")
     if mode in _PARAMS:
         decisions, authority = _PARAMS[mode]
@@ -165,7 +238,12 @@ def sync(
 
 
 def status(
-    params: PerpsParams, meta: dict[str, Any], account: str, state_dir: Path, asks: bool
+    params: PerpsParams,
+    meta: dict[str, Any],
+    account: str,
+    state_dir: Path,
+    asks: bool,
+    waiting: str | None = None,
 ) -> dict[str, Any]:
     """
     An account's true AI mode now, as plain values for ``/ai`` and the startup alert.
@@ -176,6 +254,7 @@ def status(
         account (str): Account name.
         state_dir (Path): ``data/state`` (the rules-only copy's file is read there).
         asks (bool): Whether the bot has a model and key to ask.
+        waiting (str | None): Mode of a command not taken up yet (``pending``).
 
     Returns:
         dict[str, Any]: Mode, the mode before a pull-back, its time, the gap in points (None
@@ -195,6 +274,7 @@ def status(
         "gap_pts": None if gap is None else f"{gap:.1f}",
         "since": rec.get("since"),
         "asks": asks,
+        "waiting": waiting,
         "last_cycle_utc": meta.get("last_cycle_utc"),
     }
 
@@ -244,7 +324,7 @@ def line(st: dict[str, Any], waiting: str | None = None) -> str:
 
     Args:
         st (dict[str, Any]): Output of ``status``.
-        waiting (str | None): A mode asked for that the bot has not taken up yet.
+        waiting (str | None): A mode asked for since the bot's report; None: the report's own.
 
     Returns:
         str: The true mode, any pull-back with the command that lifts it, and the gap.
@@ -262,7 +342,7 @@ def line(st: dict[str, Any], waiting: str | None = None) -> str:
         parts.append(f"{abs(gap):.1f} points {way} its rules copy since {_day(st.get('since'))}")
     if not st.get("asks"):
         parts.append("the AI is not running (no key or model)")
-    if waiting:
+    if waiting := waiting or st.get("waiting"):
         parts.append(f"{waiting} asked, starts at its next candle check")
     return "; ".join(parts)
 
@@ -279,7 +359,7 @@ def overview(root: Path) -> str:
             )
             continue
         out.append(f"{a}: {line(st, waiting)}")
-    return "\n".join([*out, f"limited: {LIMITED}", USAGE])
+    return "\n".join([*out, USAGE])
 
 
 def command(root: Path, text: str, now: datetime) -> str:

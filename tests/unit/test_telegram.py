@@ -151,3 +151,27 @@ def test_alerter_also_sends_to_telegram_without_ntfy() -> None:
     assert body["text"].startswith("[main hybrid] Approve short SOL?\nSHORT SOL")
     assert body["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "a|m|1|take"
     assert not Alerter(None, "ntfy", "x").send("nothing configured")
+
+
+def test_wait_and_settings_commands(tmp_path: Path) -> None:
+    _pending(tmp_path)
+    fake = Fake()
+
+    def msg(text: str) -> dict[str, Any]:
+        return {"update_id": 4, "message": {"chat": {"id": int(OWNER)}, "text": text}}
+
+    names = lambda: ["main-hybrid"]  # noqa: E731
+    handle_update(_client(fake), msg("/wait 0"), tmp_path, names)
+    assert ap.ApprovalStore(tmp_path, "main-hybrid").wait(SETTINGS) == 0
+    assert "no wait" in fake.calls[-1][1]["text"]
+    handle_update(_client(fake), msg("/wait 999"), tmp_path, names)
+    assert "must be" in fake.calls[-1][1]["text"]
+    handle_update(_client(fake), msg("/settings"), tmp_path, names)
+    assert fake.calls[-1][1]["text"].startswith(
+        "main-hybrid: wait 0 min, auto-take at confidence 70+"
+    )
+
+    for bad in ("/wait \u00b2", "/wait --5", "/wait soon"):  # never silent, never applied
+        handle_update(_client(fake), msg(bad), tmp_path, names)
+        assert "Usage" in fake.calls[-1][1]["text"]
+    assert ap.ApprovalStore(tmp_path, "main-hybrid").wait(SETTINGS) == 0

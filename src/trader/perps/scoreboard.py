@@ -161,25 +161,48 @@ def _is_mode_change(e: Row) -> bool:
     return e.get("event") in MODE_EVENTS
 
 
-def _base_bar(start: Row, baseline: Row, bars: list[datetime], ai_eq: dict[datetime, float]) -> int:
-    """Index of the last shared bar before ``start`` took effect."""
-    i = max(bisect.bisect_right(bars, _t(start)) - 1, 0)
-    before = max(i - 1, 0)
-    # Reason: an event is journaled at the start or at the end of a bar's cycle. The guard's
-    # events carry the equity they saw, which tells the two apart; one bar matters, since the
-    # move that triggers a pullback belongs to the time before it.
-    seen, lost = num(start.get("equity_usd")), num(start.get("own_return_pct"))
-    if seen is None and lost is not None:
-        seen = float(baseline["equity_usd"]) * (1 + lost / 100)
-    if seen is None:
-        return before
-    return i if abs(ai_eq[bars[i]] - seen) <= abs(ai_eq[bars[before]] - seen) else before
+def _saw_the_newer(seen: float, at: datetime, equity: dict[datetime, float]) -> bool:
+    """Whether equity ``seen`` at ``at`` is that bar's own, not the bar before's."""
+    bars = sorted(equity)
+    i = bisect.bisect_right(bars, at)
+    return i < 2 or abs(equity[bars[i - 1]] - seen) <= abs(equity[bars[i - 2]] - seen)
 
 
-def _gap(start: Row, baseline: Row, ai: dict[datetime, float], rules: dict[datetime, float]) -> Row:
-    """Both returns and their gap over the shared bars from ``start``, with its noise."""
-    bars = sorted(set(ai) & set(rules))
-    bars = bars[_base_bar(start, baseline, bars, ai) :] if bars else []
+def _after_decisions(revoked: Row, events: list[Row], equity: dict[datetime, float]) -> bool:
+    """
+    Whether a pull-back came at the end of its cycle, after that bar's trades had opened.
+
+    The guard runs before and after a cycle's decisions. The log order tells which when the
+    account opened something; else the return the guard saw does, counted from the newest baseline.
+    """
+    k = events.index(revoked)
+    opened = [
+        i
+        for i, e in enumerate(events)
+        if e.get("event") == "OPENED" and e["at_utc"] == revoked["at_utc"]
+    ]
+    if opened:
+        return opened[0] < k
+    based = [e for e in events[:k] if e.get("event") == "AI_AUTHORITY_BASELINE"]
+    own = num(revoked.get("own_return_pct"))
+    if not based or own is None:
+        return False
+    return _saw_the_newer(float(based[-1]["equity_usd"]) * (1 + own / 100), _t(revoked), equity)
+
+
+def _gap(start: Row, ai: dict[datetime, float], rules: dict[datetime, float]) -> Row:
+    """
+    Both returns and their gap over the shared bars from ``start``, with its noise.
+
+    Counted from the equity of the bar that had just closed: its move is older than ``start``.
+    A baseline counts from the equity it names, as the guard does.
+    """
+    bars, at = sorted(set(ai) & set(rules)), _t(start)
+    first = bisect.bisect_right(bars, at) - 1
+    if start["event"] == "AI_AUTHORITY_BASELINE" and bars:
+        shared = {b: ai[b] for b in bars}
+        first -= not _saw_the_newer(float(start["equity_usd"]), at, shared)
+    bars = bars[max(first, 0) :]
     if len(bars) < 2:
         return {"error": "no shared bars yet"}
     a, b = ((s[bars[-1]] / s[bars[0]] - 1) * 100 for s in (ai, rules))
@@ -242,18 +265,31 @@ def account_board(
     marks = [e for e in events if e.get("event") == "AI_AUTHORITY_BASELINE" or _is_mode_change(e)]
     if baseline is None or not c_events:
         return {"error": "no AI baseline or no rules-only copy yet"}
-    start, t0 = marks[-1], _t(baseline)
-    since = _t(start)
+    start = marks[-1]
+    # Reason: a mode change starts the comparison afresh, often in the same cycle; the window
+    # then starts with the change, not with the older equity the new baseline names.
+    changed = [e for e in marks if _is_mode_change(e) and e["at_utc"] == start["at_utc"]]
+    start = changed[-1] if changed else start
     curves = [
         {_t(p): float(p["equity_usd"]) for p in rows if (num(p["equity_usd"]) or 0) > 0}
         for rows in (equity, c_equity)
     ]
     ai, rules = trades(events), trades(c_events)
     pair(ai, rules)
+    closes = sorted(curves[0])
+
+    def bar(t: datetime) -> datetime:
+        """The bar decided on at ``t``; the copy decides it minutes before or after."""
+        i = bisect.bisect_right(closes, t)
+        return closes[i - 1] if i else t
+
     calls = [
         e
         for e in events
-        if e.get("event") == "AI_DECISION" and e.get("applied") and e.get("side") and _t(e) >= t0
+        if e.get("event") == "AI_DECISION"
+        and e.get("applied")
+        and e.get("side")
+        and _t(e) >= _t(baseline)
     ]
     skips = [e for e in calls if e["action"] == "skip"]
 
@@ -263,17 +299,23 @@ def account_board(
             for e in skips
         )
 
-    def parts(first: datetime) -> dict[str, list[tuple[Trade, float | None]]]:
+    def parts(mark: Row) -> dict[str, list[tuple[Trade, float | None]]]:
+        first = bar(_t(mark))
+        late = mark["event"] == "AI_AUTHORITY_REVOKED" and _after_decisions(mark, events, curves[0])
+
+        def counts(t: Trade) -> bool:
+            return bar(t.opened) > first or (bar(t.opened) == first and not late)
+
         out: dict[str, list[tuple[Trade, float | None]]] = defaultdict(list)
         for a in ai:
-            if a.opened >= first and (a.mate is None or a.mate.opened >= first):
+            if counts(a) and (a.mate is None or counts(a.mate)):
                 out["matched" if a.mate else "ai_only"].append((a, effect(a, a.mate)))
         for c in rules:
-            if c.opened >= first and c.mate is None:
+            if counts(c) and c.mate is None:
                 out["skipped" if skipped(c) else "missed"].append((c, effect(None, c)))
         return out
 
-    now = parts(since)
+    now = parts(start)
     done = {k: [(t, x) for t, x in v if x is not None] for k, v in now.items()}
     sections: Row = {}
     for k in ("matched", "skipped", "missed", "ai_only"):
@@ -290,15 +332,15 @@ def account_board(
         total["readable"] = False
     return {
         "window_from_event": {
-            k: start.get(k) for k in ("event", "at_utc", "ai_now", "to", "changed") if start.get(k)
+            k: start.get(k) for k in ("event", "at_utc", "ai_now", "new", "changed") if start.get(k)
         },  # fmt: skip
         "waits_for_approval": waits,
-        "return_gap": _gap(start, baseline, *curves),
-        "gap_since_baseline": _gap(baseline, baseline, *curves),
+        "return_gap": _gap(start, *curves),
+        "gap_since_baseline": _gap(baseline, *curves),
         **sections,
         "all_trades": total,
         "_calls": [(e["action"], *_call_effect(e, ai, rules)) for e in calls],
-        "_parts": [(k, t, x) for k, v in parts(t0).items() for t, x in v if x is not None],
+        "_parts": [(k, t, x) for k, v in parts(baseline).items() for t, x in v if x is not None],
     }
 
 

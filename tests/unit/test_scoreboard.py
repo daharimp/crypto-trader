@@ -43,6 +43,11 @@ def _base(bar: int = 0, equity: str = "100") -> dict[str, Any]:
             "shadow_equity_usd": "100"}  # fmt: skip
 
 
+def _revoked(bar: int, own: str) -> dict[str, Any]:
+    return {"event": "AI_AUTHORITY_REVOKED", "at_utc": _at(bar), "own_return_pct": own,
+            "ai_now": "act"}  # fmt: skip
+
+
 def _equity(values: list[float]) -> Rows:
     return [
         {"at_utc": (T0 + i * H4).isoformat(), "equity_usd": str(v)} for i, v in enumerate(values)
@@ -90,23 +95,63 @@ def test_open_trades_wait_and_are_counted() -> None:
 
 # --- the window ------------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    ("change", "from_bar"),
+    "change",
     [
-        # A mode change is taken from the bar before it: this bar's decisions already used it.
-        ({"event": "AI_MODE_CHANGED", "to": "shadow"}, 9),
-        ({"event": "SETTINGS_CHANGED", "changed": {"ai_authority": {"to": "full"}}}, 9),
-        # The guard names the return it saw: here the move of bar 10 set it off.
-        ({"event": "AI_AUTHORITY_REVOKED", "own_return_pct": "-6.00", "ai_now": "act"}, 10),
+        {"event": "AI_MODE_CHANGED", "new": "rules"},
+        {"event": "SETTINGS_CHANGED", "changed": {"ai_authority": {"to": "full"}}},
+        {"event": "AI_AUTHORITY_REVOKED", "own_return_pct": "-6.00", "ai_now": "act"},
+        {"event": "AI_AUTHORITY_REVOKED", "own_return_pct": "0.00", "ai_now": "act"},
     ],
 )
-def test_the_window_starts_at_the_latest_mode_change(change: dict[str, Any], from_bar: int) -> None:
+def test_the_window_starts_at_the_latest_mode_change(change: dict[str, Any]) -> None:
+    """Bar 10 closed before the change, so its -6% move belongs to the old mode."""
     ai_eq = _equity([100.0] * 10 + [94.0] * 10 + [96.0] * 10)
     ai = [_base(), *_trade(2, 1.0), {**change, "at_utc": _at(10)}, *_trade(12, 1.0)]
     b = sb.account_board(ai, ai_eq, [*_trade(2, 0.0), *_trade(12, 0.0)], FLAT)
     assert b["window_from_event"]["event"] == change["event"]
-    assert b["return_gap"]["from_utc"] == (T0 + from_bar * H4).isoformat()
+    assert b["return_gap"]["from_utc"] == (T0 + 10 * H4).isoformat()
     assert b["matched"]["trades"] == 1  # the first trade is older than the mode
     assert b["gap_since_baseline"]["gap_pts"] == -4.0
+
+
+def test_a_baseline_taken_again_with_a_mode_change_starts_at_the_same_bar() -> None:
+    """The new baseline names bar 9's equity, but bar 10 also closed before the change."""
+    ai = [_base(), {"event": "AI_MODE_CHANGED", "at_utc": _at(10), "new": "full"}, _base(10)]
+    b = sb.account_board(ai, _equity([100.0] * 10 + [94.0] * 20), _trade(1, 1.0), FLAT)
+    assert b["return_gap"]["from_utc"] == (T0 + 10 * H4).isoformat()
+    assert b["return_gap"]["gap_pts"] == 0
+
+
+def test_a_pullback_is_read_against_the_newest_baseline() -> None:
+    """The move of bar 20 set it off, so that bar's trades still ran under the old mode."""
+    ai_eq = _equity([120.0] * 5 + [100.0] * 14 + [99.0] + [94.0] * 10)
+    ai = [_base(0, "120"), {"event": "AI_MODE_CHANGED", "at_utc": _at(6), "new": "full"},
+          _base(6, "100"), _revoked(20, "-6.00")]  # fmt: skip
+    b = sb.account_board(ai, ai_eq, _trade(20, 1.0), FLAT)
+    assert b["return_gap"]["gap_pts"] == 0
+    assert b["missed"]["trades"] == 0
+
+
+@pytest.mark.parametrize("late", [2, 3, 7])
+def test_a_pair_opened_on_the_bar_of_a_mode_change_stays_a_pair(late: int) -> None:
+    """The copy may decide a minute before or after its account."""
+    change = {"event": "AI_MODE_CHANGED", "at_utc": _at(10, 3), "new": "full"}
+    b = sb.account_board(
+        [_base(), change, *_trade(10, 1.0, late=3)], FLAT, _trade(10, 0.0, late=late), FLAT
+    )
+    assert [b[k]["trades"] for k in ("matched", "ai_only", "missed")] == [1, 0, 0]
+
+
+@pytest.mark.parametrize(("at_the_end", "counted"), [(True, 0), (False, 1)])
+def test_trades_of_the_revoking_cycle_follow_the_mode_they_opened_under(
+    at_the_end: bool, counted: int
+) -> None:
+    """The guard runs before and after a cycle's decisions; the log order tells which."""
+    trade, pulled = _trade(10, 1.0), _revoked(10, "-6.00")
+    cycle = [trade[0], pulled] if at_the_end else [pulled, trade[0]]
+    ai = [_base(), *cycle, trade[1]]
+    b = sb.account_board(ai, FLAT, _trade(10, 0.0, late=5), FLAT)
+    assert [b[k]["trades"] for k in ("matched", "ai_only", "missed")] == [counted, 0, 0]
 
 
 def test_other_settings_changes_and_unmatched_bars_do_not_move_the_window() -> None:

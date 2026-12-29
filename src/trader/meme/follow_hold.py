@@ -31,7 +31,8 @@ from typing import Any
 from trader.meme.follow import FollowLane
 from trader.meme.follow_unpriced import UnpricedClock
 
-REASONS = frozenset({"time_stop", "wallet_sold"})
+LIMIT_REASONS = frozenset({"time_stop", "hold_price", "hold_pool"})  # the last two: ADR-100
+REASONS = LIMIT_REASONS | {"wallet_sold"}
 SHADOW_USD = 200.0
 WINDOW_S = 600.0  # what the coin did in the last 10 minutes before the sale
 MIN_SEEN_S = 300.0  # fewer seconds of prices than this: too little to call flat
@@ -180,7 +181,7 @@ class HoldStudy:
         if (
             sale is not None
             and sale.sold_at is None
-            and sale.row["reason"] == "time_stop"
+            and sale.row["reason"] in LIMIT_REASONS
             and wallet in sale.row["wallets"]
         ):
             sale.sold_at = now

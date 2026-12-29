@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -42,7 +43,9 @@ class Server:
             # fail-archive / fail-stopped-archive: the archive fails always / once stopped.
             "docker": f"""echo "$@" >>"{self.calls}"
 case "$*" in
-  "ps "*service=moonbot-500*) [ -f "{self.container}" ] && echo c1 ;;
+  "ps -q "*) [ -f "{tmp}/fail-ps-running" ] && exit 1
+    [ -f "{self.container}" ] && [ ! -f "{tmp}/stopped" ] && echo c1 ;;
+  "ps -aq "*service=moonbot-500*) [ -f "{self.container}" ] && echo c1 ;;
   "compose run "*)
     [ -f "{tmp}/fail-archive" ] && echo "NOT archived" && exit 3
     [ -f "{tmp}/fail-stopped-archive" ] && [ -f "{tmp}/stopped" ] && exit 3
@@ -106,6 +109,43 @@ def test_a_failed_final_archive_keeps_the_stopped_container(server: Server) -> N
     assert server.container.exists() and "final archive failed" in server.alerts()[0]
     (server.tmp / "fail-stopped-archive").unlink()
     assert server.run()[-1] == "rm c1"
+
+
+def _age_marker(server: Server, hours: float) -> None:
+    marker = server.state / "retire-failed-moonbot-500"
+    then = time.time() - hours * 3600
+    os.utime(marker, (then, then))
+
+
+def test_a_lasting_final_archive_failure_never_says_the_bot_still_runs(server: Server) -> None:
+    (server.tmp / "fail-stopped-archive").touch()
+    server.run()
+    for _ in range(3):  # the next runs, 15 minutes apart: the same problem, no new alert
+        assert server.run() == [ARCHIVE]
+    assert len(server.alerts()) == 1
+    _age_marker(server, 7)
+    server.run()
+    assert len(server.alerts()) == 2  # the 6-hour reminder tells the same truth
+    for alert in server.alerts():
+        assert "it is stopped" in alert and "still running" not in alert
+
+
+def test_a_new_phase_alerts_at_once(server: Server) -> None:
+    (server.tmp / "fail-archive").touch()
+    server.run()
+    assert "still running" in server.alerts()[0]
+    (server.tmp / "fail-archive").unlink()
+    (server.tmp / "fail-stopped-archive").touch()
+    server.run()  # within 6 hours of the first alert, but now the bot is stopped
+    assert len(server.alerts()) == 2 and "it is stopped" in server.alerts()[1]
+
+
+def test_an_unknown_container_state_is_not_guessed(server: Server) -> None:
+    (server.tmp / "fail-archive").touch()
+    (server.tmp / "fail-ps-running").touch()
+    assert server.run() == [ARCHIVE]
+    assert "could not be checked" in server.alerts()[0]
+    assert "stopped" not in server.alerts()[0] and "still running" not in server.alerts()[0]
 
 
 def test_it_waits_for_the_deploy_and_never_stops_a_listed_service(server: Server) -> None:

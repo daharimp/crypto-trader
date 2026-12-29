@@ -1,0 +1,118 @@
+EXP-2026-046 results (2026-12-29). Does checking more often than every 4 hours catch better trades?
+Coins BTC ETH SOL; real PaperPerpsAccount; live configs before UD-49 (8-16% size); rules only.
+Cells, pass rule and what is not modelled: research/run_exp046.py, committed before the runs.
+Candles: Binance spot 5m klines (public archive), aggregated. Past data, not a forecast.
+
+RESULT: no cell passes on any account (3 accounts on 15m candles, main also on 5m).
+- Main, the 4h rule re-read more often, Sharpe dev/hold: 4h 1.41/1.18, 60m 1.20/0.81, 15m 0.90/0.51,
+  5m 0.52/0.21. Fees explain over half of the 15m loss; the rest is false turns.
+- The rule on 1h/15m/5m candles of its own loses on main and degen, and nearly everything at 15m/5m. It
+  keeps 4h-scale stops, so this does not rule out a purpose-built fast trader.
+- Watching between closes and acting only on a confirmed setup (W): 5m and 15m worse, 60m not
+  distinguishable from the control once other clocks are considered (below).
+- Re-entering the same day after a stop (R) helps main in dev and hurts it in hold. No evidence to adopt.
+- Turns visible inside a 4h candle: acting at the first sign got a 0.1-0.3% better price on average, but
+  about 3 in 10 of those early signs were gone by the close, and a round trip costs 0.14%.
+
+LIMITS (independent review): the 00/04/08 clock is the best of 16 possible clocks for main in both
+windows (Sharpe dev 1.38 vs mean 1.25, hold 1.17 vs 0.97), so part of the control's lead is luck and
+the size of each loss is overstated. Against the control on the same clock (0-3h), main: F60 and F15
+worse 8/8, W15 worse 6/8, W60 mixed. Known harmless gap: under R a stop on the very next bar after a
+re-entry could re-enter at once (0 cases in main R15; other cells not counted).
+Staggering four clocks (one decides each hour) does nothing: returns correlate 0.95+, Sharpe and
+drops equal the average single clock (run_exp046_phase.py, a look after the results).
+
+Columns: dev 2020-10..2023 | hold 2024..2026-11-23: return % a year, Sharpe, max drawdown, trades a
+month, share stopped, fees % of equity a year, worst day | recent: $ on 2026-12-27 from $10,000 on
+2026-11-24 | p: bootstrap share, then pass steps 1-4.
+degen      15m C4    | dev  163.1%  1.36  91%  38.4   56%  104% -18.0% | hold    8.2%  0.80  95%  41.1   55%  126% -22.8% | recent    8966
+degen      15m F15   | dev   26.6%  0.85  97%  65.8   32%  126% -17.9% | hold  -41.1%  0.41  99%  72.6   29%  178% -22.8% | recent    8998 | p 0.00 nnYn
+degen      15m F60   | dev   98.1%  1.17  94%  48.4   44%  112% -17.3% | hold  -34.6%  0.48  98%  52.6   42%  144% -22.8% | recent    9003 | p 0.00 nnYn
+degen      15m N15   | dev  -92.1% -0.87 100% 396.2    2%  604% -22.7% | hold  -95.4% -1.08 100% 398.7    2%  848% -23.9% | recent    5010 | p 0.00 nnnn
+degen      15m N60   | dev  -60.9%  0.03 100%  96.6   19%  153% -18.3% | hold  -78.8% -0.23 100% 103.1   18%  224% -25.4% | recent    8859 | p 0.00 nnnn
+degen      15m R15   | dev   59.9%  1.04  96%  45.1   57%  105% -25.0% | hold  -33.1%  0.56  98%  45.7   57%  136% -26.7% | recent   10601 | p 0.04 nnYn
+degen      15m R240  | dev   11.1%  0.84  98%  49.3   58%  107% -35.1% | hold  -49.6%  0.46  99%  49.6   57%  145% -39.4% | recent   11670 | p 0.02 nnYn
+degen      15m R60   | dev  213.3%  1.49  88%  40.6   57%  115% -19.1% | hold  -12.8%  0.68  97%  42.8   56%  130% -22.8% | recent    8185 | p 0.51 nYnn
+degen      15m W15   | dev   96.2%  1.16  93%  42.6   50%  101% -21.4% | hold  -32.2%  0.49  98%  47.0   46%  133% -22.8% | recent    8728 | p 0.00 nnnn
+degen      15m W60   | dev  145.9%  1.32  90%  39.6   53%  104% -18.0% | hold  -17.5%  0.62  97%  42.7   53%  126% -22.8% | recent    8592 | p 0.01 nnnn
+degen      15m WR15  | dev    0.7%  0.74  99%  50.4   50%  101% -25.0% | hold  -63.6%  0.21 100%  52.6   47%  146% -25.6% | recent   10847 | p 0.00 nnYn
+main       15m C4    | dev  162.3%  1.41  71%  30.2   38%   72% -18.3% | hold  106.3%  1.18  80%  30.9   36%   85% -18.2% | recent   10710
+main       15m F15   | dev   47.5%  0.90  91%  60.6   18%   97% -18.2% | hold  -10.4%  0.51  95%  65.0   16%  129% -17.8% | recent   11104 | p 0.00 nnYn
+main       15m F60   | dev  108.6%  1.20  78%  41.7   26%   83% -18.3% | hold   29.9%  0.81  91%  43.2   25%  100% -17.8% | recent   11104 | p 0.01 nnYn
+main       15m N15   | dev  -91.1% -1.24 100% 409.9    1%  469% -21.4% | hold  -94.7% -1.53 100% 410.3    1%  653% -21.1% | recent    6196 | p 0.00 nnnn
+main       15m N60   | dev  -48.0% -0.00  98%  96.6    8%  124% -16.5% | hold  -58.2% -0.07  98% 102.2    7%  174% -19.3% | recent    7864 | p 0.00 nnnn
+main       15m R15   | dev  232.9%  1.60  74%  32.6   38%   77% -19.1% | hold   32.0%  0.83  89%  32.7   37%   86% -27.9% | recent   11026 | p 0.27 nnYn
+main       15m R240  | dev  193.7%  1.48  82%  34.5   40%   75% -24.1% | hold   25.1%  0.81  91%  34.2   36%   88% -26.8% | recent   10778 | p 0.13 nnYn
+main       15m R60   | dev  195.5%  1.50  75%  31.2   39%   75% -19.2% | hold   69.9%  1.02  80%  31.5   36%   86% -21.2% | recent   10517 | p 0.34 nnnn
+main       15m W15   | dev  101.8%  1.18  81%  34.6   31%   71% -18.2% | hold   19.7%  0.74  89%  37.7   28%   91% -18.2% | recent   10782 | p 0.00 nnYn
+main       15m W60   | dev  152.5%  1.37  76%  31.3   35%   73% -18.3% | hold   82.4%  1.08  83%  32.7   33%   86% -18.2% | recent   10737 | p 0.07 nnYn
+main       15m WR15  | dev  128.3%  1.28  83%  37.7   32%   77% -19.3% | hold  -26.8%  0.38  97%  40.2   29%   94% -27.9% | recent   11093 | p 0.00 nnYn
+main       5m  C4    | dev  162.4%  1.41  71%  30.2   38%   72% -18.3% | hold  110.8%  1.19  80%  30.9   36%   85% -17.8% | recent   10707
+main       5m  F5    | dev   -4.4%  0.52  96%  86.8   12%  113% -18.2% | hold  -39.1%  0.21  98%  91.3   11%  161% -17.8% | recent   10868 | p 0.00 nnYn
+main       5m  N5    | dev  -90.8% -1.01 100% 1281.1    0% 1880% -23.8% | hold  -94.3% -1.19 100% 1277.3    0% 1962% -25.9% | recent    4645 | p 0.00 nnnn
+main       5m  R5    | dev  140.3%  1.32  83%  35.0   39%   75% -24.2% | hold    5.1%  0.68  92%  34.8   37%   89% -33.2% | recent   10875 | p 0.00 nnYn
+main       5m  W5    | dev  119.6%  1.25  78%  40.8   26%   81% -18.3% | hold   36.0%  0.84  87%  42.7   25%   99% -17.8% | recent   10742 | p 0.01 nnYn
+main       5m  WR5   | dev   95.2%  1.15  88%  46.2   28%   84% -24.2% | hold  -24.0%  0.43  95%  47.4   25%  106% -33.3% | recent   10756 | p 0.00 nnYn
+spot-perps 15m C4    | dev   72.6%  1.88  26%  23.3   21%    9% -14.2% | hold   11.3%  0.65  20%  23.6   10%    9%  -5.9% | recent   10438
+spot-perps 15m F15   | dev   62.4%  1.71  28%  54.8    8%   15% -14.1% | hold    1.5%  0.17  32%  61.0    3%   17%  -5.5% | recent   10459 | p 0.00 nnYn
+spot-perps 15m F60   | dev   65.9%  1.78  27%  35.1   13%   11% -12.9% | hold    5.0%  0.35  29%  37.2    5%   12%  -5.5% | recent   10448 | p 0.01 nnYn
+spot-perps 15m N15   | dev  -49.8% -2.53  90% 407.4    1%   86%  -5.2% | hold  -53.3% -3.74  89% 413.2    0%   89%  -4.7% | recent    9207 | p 0.00 nnnn
+spot-perps 15m N60   | dev   14.0%  0.64  33%  93.3    5%   24%  -6.4% | hold  -11.9% -0.60  44%  99.8    2%   25%  -5.5% | recent    9741 | p 0.00 nnnn
+spot-perps 15m R15   | dev   79.9%  1.94  26%  24.5   21%    9% -12.7% | hold   10.2%  0.60  21%  23.8   10%    9%  -5.9% | recent   10438 | p 0.47 nYYn
+spot-perps 15m R240  | dev   75.4%  1.85  25%  25.4   21%   10% -12.1% | hold    9.8%  0.58  22%  24.2   10%   10%  -5.9% | recent   10438 | p 0.23 nnYn
+spot-perps 15m R60   | dev   85.0%  2.00  26%  23.4   20%    9% -14.2% | hold   11.0%  0.64  21%  23.7   10%    9%  -5.9% | recent   10438 | p 0.89 nYYn
+spot-perps 15m W15   | dev   65.3%  1.77  29%  27.7   16%   10% -11.9% | hold    4.2%  0.31  24%  30.6    7%   11%  -5.9% | recent   10448 | p 0.00 nnYn
+spot-perps 15m W60   | dev   72.1%  1.88  24%  24.5   18%    9% -14.2% | hold    9.9%  0.59  22%  25.2    9%   10%  -5.9% | recent   10393 | p 0.10 nYnn
+spot-perps 15m WR15  | dev   67.9%  1.76  30%  29.6   16%   10% -11.0% | hold    3.6%  0.28  25%  31.0    7%   11%  -5.9% | recent   10448 | p 0.00 nnYn
+
+Early turns inside the 4h candle, 2020-10 to 2026-12:
+BTC: 502 turns kept at the 4h close, 499 visible earlier (median 235 min); acting at the first sign got a better price by mean 0.12% median 0.13%; 199 false turns gone by the close
+ETH: 579 turns kept at the 4h close, 571 visible earlier (median 235 min); acting at the first sign got a better price by mean 0.21% median 0.11%; 258 false turns gone by the close
+SOL: 538 turns kept at the 4h close, 532 visible earlier (median 235 min); acting at the first sign got a better price by mean 0.32% median 0.20%; 259 false turns gone by the close
+
+Clocks and staggering (C4):
+main dev clock +0h     155%/y Sharpe 1.38 daily-close drop 69%
+main dev clock +1h     115%/y Sharpe 1.23 daily-close drop 81%
+main dev clock +2h     115%/y Sharpe 1.23 daily-close drop 73%
+main dev clock +3h     105%/y Sharpe 1.19 daily-close drop 83%
+main dev staggered     124%/y Sharpe 1.27 daily-close drop 75% (correlation 0.95)
+main hold clock +0h     106%/y Sharpe 1.18 daily-close drop 79%
+main hold clock +1h      54%/y Sharpe 0.94 daily-close drop 83%
+main hold clock +2h      57%/y Sharpe 0.96 daily-close drop 84%
+main hold clock +3h      32%/y Sharpe 0.82 daily-close drop 88%
+main hold staggered      67%/y Sharpe 1.00 daily-close drop 81% (correlation 0.96)
+main recent clock +0h     109%/y Sharpe 1.23 daily-close drop 40%
+main recent clock +1h     150%/y Sharpe 1.34 daily-close drop 38%
+main recent clock +2h      21%/y Sharpe 0.88 daily-close drop 42%
+main recent clock +3h     206%/y Sharpe 1.48 daily-close drop 37%
+main recent staggered     111%/y Sharpe 1.23 daily-close drop 39% (correlation 1.00)
+degen dev clock +0h     177%/y Sharpe 1.40 daily-close drop 89%
+degen dev clock +1h      89%/y Sharpe 1.14 daily-close drop 93%
+degen dev clock +2h     133%/y Sharpe 1.28 daily-close drop 92%
+degen dev clock +3h      98%/y Sharpe 1.16 daily-close drop 92%
+degen dev staggered     130%/y Sharpe 1.27 daily-close drop 91% (correlation 0.96)
+degen hold clock +0h       8%/y Sharpe 0.80 daily-close drop 95%
+degen hold clock +1h     -32%/y Sharpe 0.51 daily-close drop 98%
+degen hold clock +2h      -9%/y Sharpe 0.70 daily-close drop 97%
+degen hold clock +3h     -25%/y Sharpe 0.57 daily-close drop 98%
+degen hold staggered     -12%/y Sharpe 0.66 daily-close drop 96% (correlation 0.97)
+degen recent clock +0h     -69%/y Sharpe 0.48 daily-close drop 43%
+degen recent clock +1h     -76%/y Sharpe 0.36 daily-close drop 44%
+degen recent clock +2h     -86%/y Sharpe 0.10 daily-close drop 47%
+degen recent clock +3h     -73%/y Sharpe 0.41 daily-close drop 44%
+degen recent staggered     -77%/y Sharpe 0.34 daily-close drop 44% (correlation 1.00)
+spot-perps dev clock +0h      73%/y Sharpe 1.88 daily-close drop 22%
+spot-perps dev clock +1h      78%/y Sharpe 1.87 daily-close drop 25%
+spot-perps dev clock +2h      78%/y Sharpe 1.87 daily-close drop 23%
+spot-perps dev clock +3h      69%/y Sharpe 1.85 daily-close drop 20%
+spot-perps dev staggered      75%/y Sharpe 1.88 daily-close drop 21% (correlation 0.97)
+spot-perps hold clock +0h      11%/y Sharpe 0.65 daily-close drop 19%
+spot-perps hold clock +1h       8%/y Sharpe 0.49 daily-close drop 20%
+spot-perps hold clock +2h       8%/y Sharpe 0.51 daily-close drop 21%
+spot-perps hold clock +3h       7%/y Sharpe 0.46 daily-close drop 21%
+spot-perps hold staggered       9%/y Sharpe 0.53 daily-close drop 20% (correlation 0.97)
+spot-perps recent clock +0h      59%/y Sharpe 1.79 daily-close drop 6%
+spot-perps recent clock +1h      63%/y Sharpe 1.91 daily-close drop 6%
+spot-perps recent clock +2h      43%/y Sharpe 1.41 daily-close drop 7%
+spot-perps recent clock +3h      65%/y Sharpe 1.97 daily-close drop 6%
+spot-perps recent staggered      57%/y Sharpe 1.77 daily-close drop 6% (correlation 1.00)

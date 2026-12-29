@@ -1,0 +1,59 @@
+EXP-2026-047 results (2026-12-29). Do the 1h and 4h candles together (confluence) beat the 4h rule?
+Coins BTC ETH SOL; real PaperPerpsAccount; configs before UD-49 (8-16% size); rules only. Cells, clocks,
+pass rule and what is not modelled: research/run_exp047.py, committed before the dev and hold runs.
+Candles: Binance spot klines (public archive). Past data, not a forecast.
+
+RESULT: none of the 30 account-and-rule pairs passes. Main and degen should not change on this evidence.
+- Holding only while 1h and 4h agree (BOTH) lowers Sharpe on every account in both windows and makes
+  about 1.4 to 2.6 times as many trades.
+- Closest: spot-perps IN-T (open only when the 50/200 trend on 1h candles agrees with the 4h side). It
+  passes steps 1-3 and misses step 4 (0.93, 0.95 needed): Sharpe 1.87 -> 1.90 dev, 0.53 -> 0.66 hold,
+  a quarter fewer trades. Main IN-T is a tie or worse; degen IN-T is worse in dev, better in hold.
+- Independent review of spot-perps IN-T (looks after the fact, not passes): still ahead at 1.5x and 2x
+  fees and at two nearby average lengths; worse in 2020, 2023 and 2024; dev is a tie without its best
+  month. Moving the 1h reading in time removes most of the gain. It is the best of 30 comparisons, so
+  at most a lead for a forward paper test.
+
+CORRECTION: the first run of AGAIN-M lost many re-entries to a bug found in review. It was fixed and all
+its 36 runs repeated; the rows below are the fixed ones and no verdict changed.
+
+LIMITS: the clocks are not fully independent (a stopped coin comes back at 00:00 UTC on each; scores and
+daily moves stay on the standard clock). BOTH cells score a disagreeing coin as no vote; voting with its
+4h side instead moves Sharpe by at most 0.05.
+
+Columns, averages of the four clocks: dev 2020-10..2023 | hold 2024..2026-11-23: return % a year, Sharpe,
+max drawdown, trades a month, clocks on which Sharpe beat C4 | recent: $ on 2026-12-27 from $10,000 on
+2026-11-24 | p: bootstrap share, then pass steps 1-4.
+main       C4       | dev  123.9% sh  1.26 dd  78% tr/mo 30.6 better 0/4 | hold   61.4% sh  0.97 dd  85% tr/mo 31.5 better 0/4 | recent  11022
+main       BOTH-T   | dev   34.4% sh  0.79 dd  89% tr/mo 60.7 better 0/4 | hold    9.6% sh  0.63 dd  80% tr/mo 63.1 better 0/4 | recent   9308 | p 0.05 nnnn
+main       BOTH-M   | dev   59.9% sh  0.95 dd  83% tr/mo 55.0 better 0/4 | hold  -30.0% sh  0.21 dd  91% tr/mo 55.5 better 0/4 | recent  12074 | p 0.03 nnYn
+main       IN-T     | dev  100.9% sh  1.17 dd  72% tr/mo 24.2 better 1/4 | hold   64.1% sh  0.97 dd  84% tr/mo 24.7 better 2/4 | recent  11071 | p 0.49 nYYn
+main       IN-M     | dev   88.5% sh  1.11 dd  77% tr/mo 24.6 better 0/4 | hold   24.8% sh  0.75 dd  83% tr/mo 25.1 better 0/4 | recent  10329 | p 0.17 nYnn
+main       IN-S     | dev   54.6% sh  0.92 dd  81% tr/mo 19.7 better 0/4 | hold  -13.9% sh  0.41 dd  84% tr/mo 21.0 better 0/4 | recent   7810 | p 0.01 nnnn
+main       DIP      | dev  105.6% sh  1.19 dd  80% tr/mo 22.4 better 1/4 | hold   -4.6% sh  0.52 dd  91% tr/mo 23.4 better 0/4 | recent  10230 | p 0.07 nnnn
+main       SIZE-T   | dev  111.0% sh  1.21 dd  75% tr/mo 30.6 better 0/4 | hold   78.6% sh  1.04 dd  83% tr/mo 31.5 better 3/4 | recent  11173 | p 0.58 nYYn
+main       SIZE-M   | dev   98.9% sh  1.16 dd  76% tr/mo 30.6 better 0/4 | hold   56.3% sh  0.91 dd  86% tr/mo 31.5 better 2/4 | recent  10245 | p 0.30 nYnn
+main       LEAD-M   | dev  105.2% sh  1.18 dd  79% tr/mo 34.0 better 0/4 | hold   47.0% sh  0.90 dd  84% tr/mo 35.1 better 1/4 | recent  11319 | p 0.08 nYYn
+main       AGAIN-M  | dev   90.1% sh  1.12 dd  79% tr/mo 24.8 better 0/4 | hold   24.1% sh  0.75 dd  84% tr/mo 25.3 better 0/4 | recent  10329 | p 0.18 nYnn
+degen      C4       | dev  121.4% sh  1.24 dd  93% tr/mo 39.3 better 0/4 | hold  -17.9% sh  0.61 dd  97% tr/mo 41.9 better 0/4 | recent   9164
+degen      BOTH-T   | dev   30.6% sh  0.82 dd  97% tr/mo 63.7 better 0/4 | hold  -34.2% sh  0.39 dd  97% tr/mo 67.2 better 0/4 | recent   9996 | p 0.07 nnYn
+degen      BOTH-M   | dev   10.4% sh  0.65 dd  96% tr/mo 56.7 better 0/4 | hold  -46.1% sh  0.20 dd  96% tr/mo 57.3 better 0/4 | recent  15050 | p 0.05 nnYn
+degen      IN-T     | dev   88.6% sh  1.12 dd  93% tr/mo 31.9 better 0/4 | hold    8.9% sh  0.76 dd  87% tr/mo 33.3 better 4/4 | recent  10897 | p 0.59 nYYn
+degen      IN-M     | dev    0.1% sh  0.64 dd  98% tr/mo 31.8 better 0/4 | hold    4.4% sh  0.72 dd  89% tr/mo 32.7 better 4/4 | recent  11634 | p 0.10 nnYn
+degen      IN-S     | dev    0.6% sh  0.57 dd  91% tr/mo 25.6 better 0/4 | hold  -60.2% sh -0.05 dd  98% tr/mo 27.6 better 0/4 | recent   7636 | p 0.00 nYnn
+degen      DIP      | dev   29.1% sh  0.80 dd  95% tr/mo 29.5 better 0/4 | hold  -50.0% sh  0.16 dd  99% tr/mo 31.0 better 0/4 | recent   8265 | p 0.02 nnnn
+degen      SIZE-T   | dev  121.9% sh  1.23 dd  90% tr/mo 39.3 better 2/4 | hold  -10.5% sh  0.64 dd  96% tr/mo 41.9 better 3/4 | recent   8839 | p 0.59 nYnn
+degen      SIZE-M   | dev  139.0% sh  1.28 dd  89% tr/mo 39.3 better 4/4 | hold  -22.5% sh  0.49 dd  96% tr/mo 41.9 better 0/4 | recent   9351 | p 0.35 nYYn
+degen      LEAD-M   | dev  112.3% sh  1.21 dd  93% tr/mo 41.8 better 2/4 | hold  -22.5% sh  0.58 dd  97% tr/mo 44.7 better 2/4 | recent   9435 | p 0.27 nYYn
+degen      AGAIN-M  | dev   11.1% sh  0.71 dd  98% tr/mo 32.1 better 0/4 | hold   -6.3% sh  0.65 dd  90% tr/mo 33.1 better 3/4 | recent  11647 | p 0.11 nnYn
+spot-perps C4       | dev   74.5% sh  1.87 dd  25% tr/mo 23.6 better 0/4 | hold    8.7% sh  0.53 dd  21% tr/mo 23.9 better 0/4 | recent  10438
+spot-perps BOTH-T   | dev   31.4% sh  1.34 dd  23% tr/mo 57.7 better 0/4 | hold   -0.8% sh  0.03 dd  27% tr/mo 61.1 better 0/4 | recent   9940 | p 0.01 nnnn
+spot-perps BOTH-M   | dev   19.0% sh  0.99 dd  20% tr/mo 54.4 better 0/4 | hold   -2.2% sh -0.07 dd  27% tr/mo 54.6 better 0/4 | recent  10346 | p 0.00 nnnn
+spot-perps IN-T     | dev   74.9% sh  1.90 dd  24% tr/mo 17.9 better 4/4 | hold   11.3% sh  0.66 dd  17% tr/mo 18.3 better 4/4 | recent  10471 | p 0.93 YYYn
+spot-perps IN-M     | dev   66.4% sh  1.81 dd  24% tr/mo 18.7 better 1/4 | hold   10.6% sh  0.62 dd  18% tr/mo 19.2 better 4/4 | recent  10433 | p 0.64 nYnn
+spot-perps IN-S     | dev   66.6% sh  1.82 dd  29% tr/mo 14.6 better 1/4 | hold   10.6% sh  0.63 dd  16% tr/mo 14.9 better 4/4 | recent  10260 | p 0.59 nnnn
+spot-perps DIP      | dev   71.3% sh  1.89 dd  24% tr/mo 16.6 better 2/4 | hold    9.3% sh  0.55 dd  19% tr/mo 16.9 better 2/4 | recent  10376 | p 0.55 nYnn
+spot-perps SIZE-T   | dev   90.4% sh  1.91 dd  27% tr/mo 23.6 better 4/4 | hold    9.8% sh  0.55 dd  22% tr/mo 23.9 better 3/4 | recent  10332 | p 0.67 YYnn
+spot-perps SIZE-M   | dev   83.7% sh  1.88 dd  27% tr/mo 23.6 better 2/4 | hold    7.9% sh  0.47 dd  24% tr/mo 23.9 better 1/4 | recent  10123 | p 0.42 nnnn
+spot-perps LEAD-M   | dev   71.9% sh  1.84 dd  26% tr/mo 27.3 better 2/4 | hold    7.4% sh  0.46 dd  20% tr/mo 28.3 better 0/4 | recent  10505 | p 0.14 nYYn
+spot-perps AGAIN-M  | dev   65.3% sh  1.79 dd  24% tr/mo 18.8 better 1/4 | hold   10.8% sh  0.63 dd  18% tr/mo 19.3 better 4/4 | recent  10432 | p 0.59 nYnn

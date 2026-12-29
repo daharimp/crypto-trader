@@ -885,6 +885,38 @@ every scheduled job reported. Alerts it can send, and what to do:
 - `cannot read the crypto-trader-ops clone`: the status push's clone in `~/crypto-trader-ops`
   is missing or broken; `bash scripts/ops/push_status.sh` recreates it.
 
+### 8d. Off-server backup and outside heartbeat (ADR-104)
+
+After each hourly status push the server also copies to `crypto-trader-ops`:
+
+- `backups/`: every finished run under `data/archive`, one `.tar.gz` each, copied once about an
+  hour after it was archived and never changed. `backups/manifest.jsonl` holds the checksums.
+- `candles/kraken/`: the stored Kraken candles, refreshed about once a week.
+
+**Not** backed up: `.env`, `data/approvals` (approval tokens) and the raw meme recorder files
+under `data/meme` (too large). Keep your own copy of `.env`. At most 20 MB is added per push, so
+the first copy can take a few hours; a file over 45 MB is skipped and alerts. A backup problem
+alerts as `off-server backup: ...` and never stops the status push (log: `push_status.log`).
+
+Check that the copies can be used, on any computer with a clone of `crypto-trader-ops`:
+
+```bash
+bash scripts/ops/restore_check.sh ~/crypto-trader-ops                      # check all
+bash scripts/ops/restore_check.sh ~/crypto-trader-ops --only perps-paper --to ~/restored
+```
+
+`--to` writes the files laid out like `data/` and never overwrites one. A name ending in `.r2`
+is a second copy of a run folder that changed after its first copy.
+
+**Heartbeat.** The server cannot report its own death, so GitHub does it. Once, in
+`crypto-trader-ops`: add `docs/operations/ops-repo-heartbeat.yml` as
+`.github/workflows/ops-repo-heartbeat.yml`, then run it by hand from the Actions tab. **Commit
+it from your own GitHub account**: GitHub emails whoever last changed the schedule. Turn on
+email for failed workflows in GitHub -> Settings -> Notifications -> Actions. It fails when the
+newest status commit or `health.json` is over 3 hours old, once per outage and then once a day.
+On that email: open the server; if it is up, read `push_status.log` (no new status commit) or
+`watchdog.log` (old `health.json`) in `~/.local/state/crypto-trader-ops/`.
+
 ## 9. Emergency without the server
 
 Log in to Kraken, cancel the open orders, and sell manually. The bot will detect the balance

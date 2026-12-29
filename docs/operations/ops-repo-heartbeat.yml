@@ -1,0 +1,112 @@
+# Outside heartbeat (ADR-104). Copy to .github/workflows/ops-repo-heartbeat.yml in the private
+# crypto-trader-ops repo (it does nothing here). GitHub runs it, so it still works when the
+# server is down: the run fails, and GitHub emails the owner, when the newest server "status"
+# commit or health.json is over 3 hours old.
+#
+# Emails go to whoever last changed the cron line, so the owner should commit this file, with
+# GitHub -> Settings -> Notifications -> Actions set to email on failed workflows.
+#
+# No spam: one failed run when an outage starts, then one a day while it lasts. The runs in
+# between pass with a warning. A new outage after a recovery always fails again.
+name: Server heartbeat
+
+on:
+  schedule:
+    # Every 2 hours, half an hour after the server's push at :20. Each run is billed as one
+    # minute (about 370 a month); '50 * * * *' notices up to an hour sooner for twice that.
+    - cron: "50 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read # the commit list and health.json
+  actions: read # this workflow's own earlier failed runs
+
+concurrency:
+  group: server-heartbeat
+
+jobs:
+  heartbeat:
+    name: Server pushed in the last 3 hours
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the last push
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }} # built in and read-only, no stored secret
+        run: |
+          import json
+          import os
+          import sys
+          import time
+          import urllib.request
+          from datetime import datetime, timedelta, timezone
+
+          LIMIT = timedelta(hours=3)
+          REMIND = timedelta(hours=23)  # under 24, so a late run does not skip a day
+          BASE = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}"
+
+
+          def get(path, accept="application/vnd.github+json"):
+              headers = {"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": accept}
+              for attempt in range(3):
+                  try:
+                      request = urllib.request.Request(f"{BASE}/{path}", headers=headers)
+                      with urllib.request.urlopen(request, timeout=20) as reply:
+                          return json.load(reply)
+                  except (OSError, ValueError) as exc:
+                      error = exc
+                      time.sleep(attempt * float(os.environ.get("RETRY_DELAY", "10")))
+              raise error
+
+
+          def when(text):
+              moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+              return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+          def newest_status():
+              for item in get("commits?per_page=100"):
+                  commit = item["commit"]
+                  server = commit["author"]["email"] == "ops@localhost"
+                  if server and commit["message"].startswith("status "):
+                      return when(commit["committer"]["date"])
+              return None  # none among the last 100 commits: far too old
+
+
+          def health_time():
+              try:
+                  health = get("contents/health.json", "application/vnd.github.raw+json")
+                  return when(health["generated_utc"])
+              except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                  print(f"health.json is missing or unreadable ({type(exc).__name__})")
+                  return None
+
+
+          def already_alerted(now, seen):
+              """A failed run of this workflow since this outage passed the limit, under a day old."""
+              since = now - REMIND
+              if seen is not None:
+                  since = max(since, seen + LIMIT)
+              ref = os.environ["GITHUB_WORKFLOW_REF"].split("@")[0]
+              name = ref.rsplit("/", 1)[-1]
+              runs = get(f"actions/workflows/{name}/runs?status=failure&per_page=20")
+              return any(when(r["created_at"]) >= since for r in runs["workflow_runs"])
+
+
+          now = datetime.now(timezone.utc)
+          seen = {"status commit": newest_status(), "health.json": health_time()}
+          stale = {k: t for k, t in seen.items() if t is None or now - t > LIMIT}
+          for name, moment in seen.items():
+              age = "not found" if moment is None else f"{(now - moment).total_seconds() / 3600:.1f} h old"
+              print(f"{name}: {age}")
+          if not stale:
+              print("The server is reporting.")
+              sys.exit(0)
+          text = f"The server is silent: {' and '.join(stale)} over 3 hours old or missing."
+          times = [t for t in stale.values() if t is not None]
+          if already_alerted(now, min(times) if len(times) == len(stale) else None):
+              print(f"::warning::{text} Already alerted in the last day, so this run passes.")
+              sys.exit(0)
+          print(f"::error::{text} Check the server (RUNBOOK 8d).")
+          sys.exit(1)

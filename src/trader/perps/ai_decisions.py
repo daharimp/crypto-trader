@@ -427,10 +427,16 @@ def apply(
         held = acct.positions.get(c.market)
         # Reason: R is read before the call can close the position; the grade needs it.
         unit = None if held is None else r_unit(acct, c.market)
+        # Reason: the bank stands even when the stop named with it may not move (ADR-108).
+        bank_stop = why is None and c.action == "take_profit" and c.stop_price is not None
+        stop_why = _stop_refusal(acct, c, fills) if bank_stop else None
         done = why is None and mode == "act" and c.action != "hold"
         if done:
             assert q is not None
             _do(acct, c, q, fills, now, clock, skipped, steer)
+        extra = {}
+        if bank_stop and done and c.market in acct.positions:
+            extra = {"stop_moved": stop_why is None, "stop_refused": stop_why}
         acct._log(
             now,
             "AI_DECISION",
@@ -450,6 +456,7 @@ def apply(
             price=None if c.market not in fills else str(fills[c.market]),
             r_unit=None if unit is None else str(unit),
             confidence=c.confidence,
+            **extra,
         )
     return skipped
 
@@ -494,15 +501,21 @@ def _refuse(
         if (r := r_now(acct, c.market, fills[c.market])) is None or r <= 0:
             return "take_profit only on a winning position"
     if c.action == "tighten_stop":
-        assert p is not None
-        old, px = acct.stop_price(p), fills[c.market]
-        sign = Decimal(1) if p.side == PerpSide.LONG else Decimal(-1)
-        if c.stop_price is None or old is None:
-            return "tighten_stop needs stop_price and a current stop"
-        if (c.stop_price - old) * sign <= 0:
-            return "new stop is not tighter than the current one"
-        if (px - c.stop_price) * sign < px * MIN_STOP_GAP:
-            return "new stop is at or past the price"
+        return _stop_refusal(acct, c, fills)
+    return None
+
+
+def _stop_refusal(acct: PaperPerpsAccount, c: AiCall, fills: dict[str, Decimal]) -> str | None:
+    """Why the call's ``stop_price`` may not become the open position's stop, or None."""
+    p = acct.positions[c.market]
+    old, px = acct.stop_price(p), fills[c.market]
+    sign = Decimal(1) if p.side == PerpSide.LONG else Decimal(-1)
+    if c.stop_price is None or old is None:
+        return "tighten_stop needs stop_price and a current stop"
+    if (c.stop_price - old) * sign <= 0:
+        return "new stop is not tighter than the current one"
+    if (px - c.stop_price) * sign < px * MIN_STOP_GAP:
+        return "new stop is at or past the price"
     return None
 
 
@@ -549,6 +562,10 @@ def _do(
         acct._close_part(m, c.close_pct / HUNDRED, fills[m], now, "AI")
         if m in acct.positions:
             acct.positions[m].ai_banks += 1
+            # Reason: "bank half and move the stop to breakeven" is one answer. The stop used to
+            # be dropped without a word (ADR-108); it moves only if it is tighter.
+            if c.stop_price is not None and _stop_refusal(acct, c, fills) is None:
+                acct.positions[m].moved_stop = c.stop_price
 
 
 def step(

@@ -117,7 +117,9 @@ def describe(event: dict[str, Any]) -> str:
         return (
             f"take-profit {event['step']} on {side} {m} at {event['exit']}: closed "
             f"${event['closed_size_usd']} (${event['pnl_usd']} before ${event['fees_usd']} fees), "
-            f"${event['remaining_size_usd']} still open; stop moved up"
+            f"${event['remaining_size_usd']} still open"
+            # Reason: a ladder step moves the stop; an AI bank only when its own line says so.
+            f"{'' if event['step'] == 'AI' else '; stop moved up'}"
         )
     if kind == "DAY_HALTED":
         return (
@@ -132,9 +134,15 @@ def describe(event: dict[str, Any]) -> str:
         )
     if kind == "AI_DECISION":
         verbs = {"take_profit": f"take {event.get('close_pct')}% profit", "close": "exit now"}
+        stop = str(event["stop_price"]) if event.get("stop_price") else ""
+        if stop and event["action"] == "take_profit":
+            why = event.get("stop_refused")
+            moved = f" and move the stop to {stop}" if event.get("stop_moved") else ""
+            stop = f" (stop not moved to {stop}: {why})" if why else moved
+        elif stop:
+            stop = f" to {stop}"
         return (
-            f"AI on {m}: {verbs.get(event['action'], event['action'].replace('_', ' '))}"
-            f"{' to ' + str(event['stop_price']) if event.get('stop_price') else ''}; "
+            f"AI on {m}: {verbs.get(event['action'], event['action'].replace('_', ' '))}{stop}; "
             f"{event.get('reason') or 'no reason given'}"
         )
     if kind == "APPROVAL_FAILED":

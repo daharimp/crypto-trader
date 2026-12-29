@@ -1,0 +1,45 @@
+2026-12-20T02:04 degen-500 ETH short 1558.62 | below the 50-bar 1452
+2026-12-21T03:04 degen-500 SOL short 58.95 | below the 50-bar average (57.2
+2026-12-22T22:04 degen-500 SOL short 61.45 | under the 50-bar (57.35
+2026-12-23T03:04 degen-500 BTC short 47331.9 | under the 50-bar ($45,530
+2026-12-23T14:04 degen-500 ETH short 1507.05 | below the 50-bar average at $1,475
+2026-12-25T01:04 degen-500 BTC short 49373.3 | below the 50-bar average $46,209
+2026-12-28T15:04 degen-500 BTC short 48576.7 | below the 50-bar $47,751.
+2026-12-28T16:04 degen-500 BTC short 48462.2 | below the 50-bar ($47,790
+2026-12-20T16:02 degen BTC short 46338.2 | under the 50-bar average ($46,069
+2026-12-21T03:02 degen SOL short 58.88 | under the 50-bar (57.2
+2026-12-25T00:03 degen BTC short 49137.1 | under the 50-bar average ($46,209
+2026-12-19T16:03 main-500 ETH short 1561.37 | below SMA50 $1,446
+2026-12-19T20:03 main-500 BTC short 46870.4 | below SMA50 46,114
+2026-12-20T04:03 main-500 SOL short 59.38 | below SMA50 57.0
+2026-12-28T08:03 main-500 BTC short 47909.8 | below the 50-bar at 47,718
+2026-12-18T00:17 main-hybrid ETH short 1454.01 | below the 50-bar ($1,438
+2026-12-18T00:24 main-hybrid SOL short 56.34 | above the 50-bar average ($57.17
+2026-12-20T04:05 main-hybrid SOL short 59.4 | below the 50-bar $57.0
+2026-12-21T16:05 main-hybrid ETH short 1476.8 | below the 50-bar average ($1,463,
+2026-12-21T16:05 main-hybrid SOL short 57.6 | below the 50-bar average ($57.28
+2026-12-21T20:05 main-hybrid ETH short 1475.45 | below the 50-bar $1,463
+2026-12-22T00:06 main-hybrid ETH short 1484.25 | below SMA50 $1,463
+2026-12-22T00:06 main-hybrid SOL short 58.05 | under SMA50 $57.28
+2026-12-28T12:05 main-hybrid BTC short 48094.9 | under the 50-bar (47,751
+2026-12-29T00:05 main-hybrid ETH short 1574.92 | under the 200-bar $1,528
+2026-12-20T04:01 paper BTC short 46458.8 | below SMA50 46,119
+2026-12-18T04:04 spot-perps-500 LINK short 7.53572 | below SMA50 7.18
+2026-12-20T04:03 spot-perps-500 BTC short 46405.5 | below SMA50 46,119
+2026-12-23T08:03 spot-perps-500 DOGE short 0.0495778 | below SMA50 0.0472
+2026-12-23T08:03 spot-perps-500 LINK short 7.7247 | below the 50-bar average (7.53
+2026-12-23T16:04 spot-perps-500 LINK short 7.62194 | below the 50-bar average at 7.56
+2026-12-23T20:04 spot-perps-500 LINK short 7.69668 | below the 50-bar average at 7.58
+2026-12-24T20:03 spot-perps-500 ETH long 1530.59 | below the 50-bar average (1496
+2026-12-26T00:04 spot-perps-500 XRP short 0.81827 | below the 50-bar average (0.779
+2026-12-18T00:02 spot-perps SOL short 56.36 | above SMA50 57.17
+2026-12-18T00:02 spot-perps ETH short 1446.62 | under SMA50 1,438
+2026-12-21T00:02 spot-perps XRP short 0.77734 | under SMA50 0.768
+2026-12-21T16:02 spot-perps SOL short 57.6 | below SMA50 57.28
+2026-12-21T16:02 spot-perps ETH short 1476.43 | below SMA50 1463
+  1. quote both averages: 396
+  1. side is opposite to the quoted 50/200 pair: 81
+  2. above/below claims: 677
+  2. claims the price contradicts: 39
+  AI calls: 1704
+  1. distinct coin and 4h bar among the opposite ones: 40

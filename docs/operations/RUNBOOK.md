@@ -374,6 +374,9 @@ they sell; summary `data/state/follow-summary.json`, journal `data/logs/follow-e
 A coin whose pool holds under $16,000 at the buy is skipped (`small_pool`, ADR-093).
 A held coin without a price for 30 minutes of working feed is closed as a full loss (`unpriced`,
 ADR-098).
+A coin that reaches the 30-minute limit is held up to 45 minutes (`HOLD_EXTENDED`, ADR-100) and sold
+sooner if its price falls 10% from its high since then (`hold_price`), its pool shrinks 20%
+(`hold_pool`), or any other exit fires.
 The summary's `hold_study` (ADR-099) shows what holding on after a time-limit or wallet-sold sale
 would have changed, as a share of the original buy; one row per sale is in
 `data/logs/follow-hold-study.jsonl`. It is measurement only and is rebuilt at every start.

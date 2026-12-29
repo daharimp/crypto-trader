@@ -81,6 +81,7 @@ def test_a_restart_keeps_the_run_and_a_position_in_a_small_pool(_isolated_data: 
         saved = json.loads(state.read_text())
         starts.append(saved.pop("min_liquidity_from"))
         assert saved.pop("unpriced_from")  # the start of a later rule (ADR-098)
+        assert saved.pop("adaptive_hold_from")  # and of the next one (ADR-100)
         assert saved == run
         summary = json.loads((state.parent / "follow-summary.json").read_text())
         assert [p["mint"] for p in summary["open"]] == ["M1"]

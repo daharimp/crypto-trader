@@ -137,6 +137,18 @@ def test_one_alert_per_outage_then_daily(
     assert r.returncode == code, r.stdout + r.stderr
 
 
+def test_second_signal_going_stale_alerts_on_its_own(github: GitHub) -> None:
+    # health.json has been old for a day and was reminded about; then the pushes stop too.
+    github.health = {"generated_utc": _ago(24)}
+    github.commit(3.5)
+    github.failures = [4.0]
+    r = github.check()
+    assert r.returncode == 1 and "status commit" in r.stdout.split("::error::")[-1]
+
+    github.failures = [4.0, 0.2]  # that alert is out: quiet again
+    assert github.check().returncode == 0
+
+
 def test_missing_data_and_api_errors_fail(github: GitHub) -> None:
     github.health = {"other": 1}
     r = github.check()  # no status commit at all, unreadable health.json

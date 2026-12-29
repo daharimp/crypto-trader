@@ -6,8 +6,9 @@
 # Emails go to whoever last changed the cron line, so the owner should commit this file, with
 # GitHub -> Settings -> Notifications -> Actions set to email on failed workflows.
 #
-# No spam: one failed run when an outage starts, then one a day while it lasts. The runs in
-# between pass with a warning. A new outage after a recovery always fails again.
+# No spam: one failed run when either signal goes silent, then one a day while it lasts. The
+# runs in between pass with a warning. Each signal has its own clock, so a long-stale health.json
+# never hides that the pushes stopped too.
 name: Server heartbeat
 
 on:
@@ -83,15 +84,22 @@ jobs:
                   return None
 
 
-          def already_alerted(now, seen):
-              """A failed run of this workflow since this outage passed the limit, under a day old."""
+          def already_alerted(now, seen, failures):
+              """A failed run since this signal passed the limit, under a day old.
+
+              A signal that is missing has no start time, so any failure in the last day counts.
+              """
               since = now - REMIND
               if seen is not None:
                   since = max(since, seen + LIMIT)
+              return any(moment >= since for moment in failures)
+
+
+          def failed_runs():
               ref = os.environ["GITHUB_WORKFLOW_REF"].split("@")[0]
               name = ref.rsplit("/", 1)[-1]
               runs = get(f"actions/workflows/{name}/runs?status=failure&per_page=20")
-              return any(when(r["created_at"]) >= since for r in runs["workflow_runs"])
+              return [when(r["created_at"]) for r in runs["workflow_runs"]]
 
 
           now = datetime.now(timezone.utc)
@@ -104,8 +112,8 @@ jobs:
               print("The server is reporting.")
               sys.exit(0)
           text = f"The server is silent: {' and '.join(stale)} over 3 hours old or missing."
-          times = [t for t in stale.values() if t is not None]
-          if already_alerted(now, min(times) if len(times) == len(stale) else None):
+          failures = failed_runs()
+          if all(already_alerted(now, moment, failures) for moment in stale.values()):
               print(f"::warning::{text} Already alerted in the last day, so this run passes.")
               sys.exit(0)
           print(f"::error::{text} Check the server (RUNBOOK 8d).")

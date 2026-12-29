@@ -4,7 +4,8 @@
 #
 # Reason: it builds its commit beside the clone (own index, no checkout, HEAD untouched) and
 # pushes that commit directly, so a slow, failed or killed backup leaves nothing behind that
-# the next status push would carry.
+# the next status push would carry. New git objects go to the staging folder, not the clone, so
+# hourly retries of a failing push do not fill the disk; the clone gets them with its next fetch.
 tool="$(cd "$(dirname "$0")" && pwd)/backup_tool.py"
 source "$(dirname "$0")/common.sh"
 exec 8>"$OPS_STATE/backup.lock"
@@ -28,11 +29,16 @@ stage_new() {
   # shellcheck disable=SC2086  # BACKUP_ARGS is a list of options
   timeout 900 nice -n 10 python3 -I "$tool" pack --data "$REPO/data" --out "$stage/out" \
     --existing "$stage/existing" --run-manifest "$stage/manifest.jsonl" \
-    --candle-manifest "$stage/manifest.json" --problems "$stage/problems" ${BACKUP_ARGS:-}
+    --candle-manifest "$stage/manifest.json" --problems "$stage/problems" \
+    --cache "$OPS_STATE/backup-hashes.json" --complete "$stage/complete" ${BACKUP_ARGS:-}
 }
 
-push_new() {
+# Reason: a subshell, so these settings never reach the fetch below.
+push_new() (
+  mkdir -p "$stage/objects"
+  objects="$(cd "$OPS_REPO_DIR" && cd "$(git rev-parse --git-path objects)" && pwd)" || return 1
   export GIT_INDEX_FILE="$stage/index"
+  export GIT_OBJECT_DIRECTORY="$stage/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects"
   local f blob tree commit
   g read-tree origin/main || return 1
   while IFS= read -r -d '' f; do
@@ -42,33 +48,58 @@ push_new() {
   tree="$(g write-tree)" || return 1
   commit="$(g -c user.name="crypto-trader server" -c user.email="ops@localhost" \
     commit-tree "$tree" -p origin/main -m "backup $(date -u +%FT%TZ)")" || return 1
-  timeout "${BACKUP_PUSH_TIMEOUT:-600}" git -C "$OPS_REPO_DIR" push --quiet origin "$commit:refs/heads/main"
+  # Reason: pushed by address, not as "origin", so git does not point origin/main at a commit
+  # that the clone does not hold yet.
+  timeout -k 10 "${BACKUP_PUSH_TIMEOUT:-600}" git -C "$OPS_REPO_DIR" \
+    push --quiet "$(g remote get-url --push origin)" "$commit:refs/heads/main" 8>&-
+)
+
+# Reason: 8>&- so no git helper left running can keep the backup lock.
+fetch_main() {
+  timeout -k 10 "${BACKUP_FETCH_TIMEOUT:-120}" git -C "$OPS_REPO_DIR" fetch --quiet origin main 8>&-
 }
 
-problem=""
+# One problem per line. When not everything was looked at, last time's problems still stand.
+marker="$OPS_STATE/backup-problem"
+problems="$stage/problems"
+: >"$problems"
+push_failed="the push to crypto-trader-ops failed (status pushes are not affected)"
+not_prepared="could not prepare the copies"
 if ! stage_new; then
-  problem="could not prepare the copies"
-else
-  problem="$(head -5 "$stage/problems" | paste -sd ';' -)"
-  if [ -n "$(find "$stage/out" -type f -print -quit)" ]; then
-    # One more try on the newest main, in case a review was committed in between.
-    if push_new || { g fetch --quiet origin main && push_new; }; then
-      echo "$(date -u +%FT%TZ) backup pushed: $(find "$stage/out" -type f | wc -l) files"
-    else
-      problem="the push to crypto-trader-ops failed (status pushes are not affected)"
-    fi
+  echo "$not_prepared" >>"$problems"
+elif [ -n "$(find "$stage/out" -type f -print -quit)" ]; then
+  # One more try on the newest main, in case a review was committed in between.
+  if push_new || { fetch_main && push_new; }; then
+    echo "$(date -u +%FT%TZ) backup pushed: $(find "$stage/out" -type f | wc -l) files"
+  else
+    echo "$push_failed" >>"$problems"
   fi
 fi
+if [ ! -f "$stage/complete" ] && [ -f "$marker" ]; then
+  grep -vxF -e "$push_failed" -e "$not_prepared" "$marker" >>"$problems" || true
+fi
+sort -u -o "$problems" "$problems"
 
-# Alert on a new or changed problem and weekly while it lasts; say so once it is gone.
-marker="$OPS_STATE/backup-problem"
-if [ -z "$problem" ]; then
+# Alert on every new problem and weekly while any lasts; say so once all are gone.
+if [ ! -s "$problems" ]; then
   if [ -f "$marker" ]; then notify "off-server backup is fine again"; rm -f "$marker"; fi
   exit 0
 fi
-echo "$problem"
-if [ "$(cat "$marker" 2>/dev/null)" != "$problem" ] || [ -n "$(find "$marker" -mmin +10080)" ]; then
-  printf '%s\n' "$problem" >"$marker"
-  notify "off-server backup: $problem. Log: $OPS_STATE/push_status.log"
+cat "$problems"
+if [ ! -f "$marker" ] || [ -n "$(find "$marker" -mmin +10080)" ]; then
+  cp "$problems" "$stage/tell"
+else
+  grep -vxF -f "$marker" "$problems" >"$stage/tell" || true
+  # Reason: keep the time of the last alert, so the weekly reminder is not put off.
+  touch -r "$marker" "$stage/alerted"
+fi
+cp "$problems" "$marker"
+if [ -s "$stage/tell" ]; then
+  text="$(head -5 "$stage/tell" | paste -sd ';' - | sed 's/;/; /g')"
+  more=$(($(wc -l <"$problems") - $(head -5 "$stage/tell" | wc -l)))
+  if [ "$more" -gt 0 ]; then text="$text (and $more more)"; fi
+  notify "off-server backup: $text. Log: $OPS_STATE/push_status.log"
+else
+  touch -r "$stage/alerted" "$marker"
 fi
 exit 1

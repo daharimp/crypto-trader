@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import gzip
 import hashlib
 import json
 import os
@@ -41,6 +42,27 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def load_cache(path: Path) -> dict[str, list[Any]]:
+    """Known hashes, ``{file: [size, mtime_ns, ctime_ns, sha256]}``; damaged means empty."""
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_archive(target: Path, files: list[Path]) -> None:
+    """Write a ``.tar.gz`` whose bytes depend only on the file names and contents."""
+    with target.open("wb") as raw, gzip.GzipFile("", "wb", fileobj=raw, mtime=0) as gz:
+        with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tar:
+            for path in sorted(files):
+                # Reason: a fresh TarInfo has fixed mode, owner and time (0).
+                info = tarfile.TarInfo(path.name)
+                with path.open("rb") as fh:
+                    info.size = os.fstat(fh.fileno()).st_size
+                    tar.addfile(info, fh)
+
+
 def allowed(name: str) -> bool:
     """True for a plain result file whose name does not look like a secret."""
     low = name.lower()
@@ -67,10 +89,33 @@ class Packer:
         self.stamp = time.strftime(STAMP, time.gmtime(self.now))
         self.used = 0
         self.problems: list[str] = []
+        self.complete = True  # False when this push was full before everything was looked at
+        self.cache_path = Path(args.cache) if args.cache else None
+        self.cache = load_cache(self.cache_path) if self.cache_path else {}
 
     def fits(self, size: int) -> bool:
         """Whether a file fits this push; a big one goes alone, so it is never stuck."""
         return self.used == 0 or self.used + size <= self.budget
+
+    def file_hash(self, path: Path, key: str) -> str:
+        """SHA-256 of a file, read again only when its size or times changed.
+
+        Reason: the change time (ctime) also moves when an edit keeps the size and the mtime.
+        """
+        st = path.stat()
+        seen = [st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+        known = self.cache.get(key)
+        if not isinstance(known, list) or known[:-1] != seen:
+            known = [*seen, sha256(path)]
+            self.cache[key] = known
+        return str(known[-1])
+
+    def save_cache(self) -> None:
+        """Keep the known hashes for the next hour; losing them only costs one more read."""
+        if self.cache_path:
+            tmp = self.cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.cache), "utf-8")
+            tmp.replace(self.cache_path)
 
     def unreadable(self, exc: OSError) -> None:
         """Report a folder that cannot be listed (one that does not exist yet is fine)."""
@@ -96,9 +141,11 @@ class Packer:
             if total + entry["bytes"] > self.max_total:
                 staged.unlink()
                 self.problems.append(f"backups/ reached {self.max_total // MB} MB; copying stopped")
+                self.complete = False
                 break
             if not self.fits(entry["bytes"]):
                 staged.unlink()
+                self.complete = False
                 break  # Reason: the next hourly push goes on from here.
             self.used += entry["bytes"]
             total += entry["bytes"]
@@ -124,11 +171,16 @@ class Packer:
         except OSError as exc:
             self.problems.append(f"archive/{source}: unreadable ({exc.strerror})")
             return None
-        copies = [e for e in entries if e["source"] == source]
-        if not keep or (copies and {f["name"]: f["bytes"] for f in copies[-1]["files"]} == sizes):
-            return None
-        if newest > self.settled:
+        if not keep or newest > self.settled:
             return None  # Reason: the bot may still be moving files into this folder.
+        copies = [e for e in entries if e["source"] == source]
+        try:
+            hashes = {p.name: self.file_hash(p, f"{source}/{p.name}") for p in keep}
+        except OSError as exc:
+            self.problems.append(f"archive/{source}: unreadable ({exc.strerror})")
+            return None
+        if copies and {f["name"]: f["sha256"] for f in copies[-1]["files"]} == hashes:
+            return None
         # Reason: a folder that changed after its copy gets a second archive; the first stays.
         tail = f".r{len(copies) + 1}" if copies else ""
         rel = f"backups/{'loose' if source == '.' else source}{tail}.tar.gz"
@@ -141,10 +193,7 @@ class Packer:
         target = self.out / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
-            files = [{"name": p.name, "bytes": sizes[p.name], "sha256": sha256(p)} for p in keep]
-            with tarfile.open(target, "w:gz") as tar:
-                for p in keep:
-                    tar.add(p, arcname=p.name, recursive=False)
+            write_archive(target, keep)
         except OSError as exc:
             target.unlink(missing_ok=True)
             self.problems.append(f"archive/{source}: unreadable ({exc.strerror})")
@@ -155,13 +204,16 @@ class Packer:
             "bytes": target.stat().st_size,
             "sha256": sha256(target),
             "at": self.stamp,
-            "files": files,
+            "files": [{"name": n, "bytes": sizes[n], "sha256": h} for n, h in hashes.items()],
         }
         if entry["bytes"] > self.max_file:
             fault = f"{entry['bytes'] / MB:.0f} MB compressed, over the {self.max_file // MB} MB"
             fault += " limit, not copied"
         else:
             fault = check_archive(target, entry, None) or ""
+            if fault:  # Reason: a wrong remembered hash must not block this folder for good.
+                for p in keep:
+                    self.cache.pop(f"{source}/{p.name}", None)
         if fault:
             target.unlink()
             self.problems.append(f"archive/{source}: {fault}")
@@ -194,6 +246,7 @@ class Packer:
                 self.problems.append(f"candles {path.name}: over the file limit, not copied")
                 continue
             if not self.fits(size):
+                self.complete = False
                 break
             target = self.out / "candles" / "kraken" / path.name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -257,6 +310,9 @@ def pack(args: argparse.Namespace) -> int:
     packer.candles(Path(args.candle_manifest))
     packer.runs(Path(args.run_manifest))
     Path(args.problems).write_text("".join(p + "\n" for p in packer.problems), "utf-8")
+    if packer.complete and args.complete:
+        Path(args.complete).touch()
+    packer.save_cache()
     return 0
 
 
@@ -298,6 +354,8 @@ def main() -> int:
     p = sub.add_parser("pack")
     for name in ("data", "out", "existing", "run-manifest", "candle-manifest", "problems"):
         p.add_argument(f"--{name}", required=True)
+    p.add_argument("--cache", default="", help="where known file hashes are kept between runs")
+    p.add_argument("--complete", default="", help="file created when everything was looked at")
     p.add_argument("--max-file-mb", type=float, default=45)
     p.add_argument("--max-push-mb", type=float, default=20)
     p.add_argument("--max-total-mb", type=float, default=1000)

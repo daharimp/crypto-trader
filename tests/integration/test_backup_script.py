@@ -33,6 +33,29 @@ def server(tmp_path: Path) -> Server:
     return s
 
 
+def backup(server: Server, args: str = "") -> subprocess.CompletedProcess[str]:
+    """Only the backup step, as push_status.sh starts it."""
+    server.env["BACKUP_ARGS"] = args
+    return subprocess.run(
+        ["bash", str(ROOT / "scripts/ops/backup_data.sh")],
+        env=server.env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def refuse_backups(server: Server) -> Path:
+    """Make the ops repo refuse backup commits only."""
+    hook = server.remote / "hooks" / "pre-receive"
+    hook.write_text(
+        "#!/bin/sh\nread old new ref\n"
+        'case "$(git log -1 --format=%s "$new")" in backup*) exit 1;; esac\n'
+    )
+    hook.chmod(0o755)
+    return hook
+
+
 def put(server: Server, rel: str, data: bytes | str, when: float = OLD) -> Path:
     """Write a file under the server's data folder, last changed at ``when``."""
     path = server.bot / "data" / rel
@@ -187,12 +210,7 @@ def test_candles_are_copied_about_weekly(server: Server) -> None:
 
 def test_failed_backup_push_never_stops_the_status(server: Server) -> None:
     put(server, f"archive/{RUN}/state.json", "{}")
-    hook = server.remote / "hooks" / "pre-receive"
-    hook.write_text(
-        "#!/bin/sh\nread old new ref\n"
-        'case "$(git log -1 --format=%s "$new")" in backup*) exit 1;; esac\n'
-    )
-    hook.chmod(0o755)
+    hook = refuse_backups(server)
 
     push(server, 1)
     push(server, 2)
@@ -219,3 +237,131 @@ def test_restore_check_catches_damage(server: Server) -> None:
     r = check(repo)
     assert r.returncode == 1 and "2 checked, 2 bad" in r.stdout
     assert check(server.tmp / "bot").returncode == 2  # nothing to check is not a pass
+
+
+def test_failed_pushes_do_not_grow_the_clone(server: Server) -> None:
+    put(server, f"archive/{RUN}/events.jsonl", os.urandom(300_000))
+    put(server, "candles/kraken/BTC-1h.json", "[1]")
+    push(server, 1)
+    _git(server.clone, "fetch", "-q", "origin", "main")  # the clone is current before counting
+    put(server, "archive/follow/run2/a.json", os.urandom(300_000))
+    hook = refuse_backups(server)
+
+    def objects() -> dict[str, int]:
+        root = server.clone / ".git" / "objects"
+        return {str(p): p.stat().st_size for p in root.rglob("*") if p.is_file()}
+
+    before = objects()
+    for _ in range(3):
+        assert backup(server).returncode == 1
+        time.sleep(1.1)  # a new second, so any time stamp in the bytes would differ
+    assert objects() == before
+
+    hook.unlink()
+    assert backup(server).returncode == 0
+    push(server, 2)
+    _git(server.clone, "fsck", "--connectivity-only")
+    assert restore(server).returncode == 0
+
+
+def test_archive_bytes_depend_only_on_names_and_content(tmp_path: Path) -> None:
+    made = []
+    for i, when in enumerate((OLD, OLD + 5000)):
+        root = tmp_path / str(i)
+        folder = root / "data/archive/follow/run"
+        folder.mkdir(parents=True)
+        for name in "ab" if i else "ba":
+            path = folder / f"{name}.json"
+            path.write_text(name * 1000)
+            path.chmod(0o600 if i else 0o644)
+            os.utime(path, (when, when))
+        os.utime(folder, (when, when))
+        for name in ("existing", "runs", "candles"):
+            (root / name).write_text("")
+        subprocess.run(
+            ["python3", "-I", str(ROOT / "scripts/ops/backup_tool.py"), "pack"]
+            + [f"--data={root / 'data'}", f"--out={root / 'out'}"]
+            + [f"--existing={root / 'existing'}", f"--problems={root / 'problems'}"]
+            + [f"--run-manifest={root / 'runs'}", f"--candle-manifest={root / 'candles'}"],
+            check=True,
+        )
+        made.append((root / "out/backups/follow/run.tar.gz").read_bytes())
+        time.sleep(1.1)
+    assert made[0] == made[1]
+
+
+def test_same_size_edit_is_copied_again(server: Server) -> None:
+    path = put(server, f"archive/{RUN}/state.json", '{"a": 1}')
+    push(server, 1)
+    put(server, f"archive/{RUN}/state.json", '{"a": 2}')  # same size and same mtime
+    push(server, 2)
+    assert f"backups/{RUN}.r2.tar.gz" in files(server)
+
+    os.utime(path, (OLD + 9, OLD + 9))  # touched, same content
+    push(server, 3)
+    assert backups(server) == 2
+    assert restore(server).returncode == 0
+
+
+def test_unchanged_files_are_not_hashed_again(server: Server) -> None:
+    put(server, f"archive/{RUN}/state.json", "{}")
+    push(server, 1)
+    cache = server.state / "backup-hashes.json"
+    known = json.loads(cache.read_text())
+    ((name, item),) = known.items()
+    assert name == f"{RUN}/state.json"
+    # A wrong hash for an unchanged file is believed, so the file was not read again ...
+    cache.write_text(json.dumps({name: [*item[:-1], "0" * 64]}))
+    assert backup(server).returncode == 1  # ... and the packed copy is still checked
+    assert backups(server) == 1
+    cache.write_text("not json")  # a damaged cache only costs one more read
+    push(server, 2)
+    assert json.loads(cache.read_text()) == known and backups(server) == 1
+
+
+def test_a_sixth_problem_alerts_with_the_count(server: Server) -> None:
+    for i in range(5):
+        put(server, f"archive/follow/run{i}/x.bin", "x")
+    push(server, 1)
+    push(server, 2)
+    assert len(server.alerts()) == 1
+
+    put(server, "archive/follow/run9/x.bin", "x")
+    push(server, 3)
+    push(server, 4)
+    assert len(server.alerts()) == 2
+    assert "run9/x.bin" in server.alerts()[1] and "and 5 more" in server.alerts()[1]
+
+    for i in range(5):
+        shutil.rmtree(server.bot / f"data/archive/follow/run{i}")
+    push(server, 5)
+    assert len(server.alerts()) == 2  # fewer problems is not news
+    shutil.rmtree(server.bot / "data/archive/follow/run9")
+    push(server, 6)
+    assert len(server.alerts()) == 3 and "fine again" in server.alerts()[2]
+
+
+def test_push_failure_is_reported_next_to_other_problems(server: Server) -> None:
+    put(server, f"archive/{RUN}/state.json", "{}")
+    put(server, "archive/follow/run/x.bin", "x")
+    push(server, 0)
+    put(server, "archive/follow/run2/a.json", "{}")
+    refuse_backups(server)
+    push(server, 1)
+    assert len(server.alerts()) == 2
+    assert "the push" in server.alerts()[1] and "and 1 more" in server.alerts()[1]
+
+
+def test_hanging_fetch_is_cut_off(server: Server) -> None:
+    put(server, f"archive/{RUN}/state.json", "{}")
+    refuse_backups(server)
+    real = shutil.which("git")
+    stub = server.tmp / "bin" / "git"
+    stub.write_text(
+        '#!/bin/sh\ncase " $* " in *" fetch "*) exec sleep 50;; esac\n' + f'exec {real} "$@"\n'
+    )
+    stub.chmod(0o755)
+    server.env["BACKUP_FETCH_TIMEOUT"] = "1"
+    began = time.monotonic()
+    assert backup(server).returncode == 1
+    assert time.monotonic() - began < 20

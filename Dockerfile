@@ -25,5 +25,9 @@ COPY scripts ./scripts
 RUN mkdir -p /app/data /app/configs && chown -R trader:trader /app
 USER trader
 
+# ADR-105: the commit the bots stamp on their events. Last, so a new value reuses every layer.
+ARG TRADER_COMMIT=unknown
+ENV TRADER_COMMIT=${TRADER_COMMIT}
+
 ENTRYPOINT ["/app/.venv/bin/trader"]
 CMD ["version"]

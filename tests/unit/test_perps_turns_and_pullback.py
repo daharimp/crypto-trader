@@ -221,6 +221,7 @@ def test_companions_exist_only_for_the_accounts_without_a_copy_service(
     copies = _companions("spot-perps", host, said.append)
     assert [c.account for c in copies] == [COMPANIONS["spot-perps"]] and said == []
     assert copies[0].params.ai_decisions is None and copies[0].params.ai_authority is None
+    assert copies[0].stamp["ai_version"] == "none"  # ADR-105
 
 
 class _Copy:

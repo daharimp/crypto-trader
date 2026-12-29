@@ -14,6 +14,22 @@ exec 8>"$OPS_STATE/weekly-audit.lock"
 flock -n 8 || exit 0
 
 folder=data/reports/audit
+
+# AI scoreboard (ADR-105): once a UTC day, from the logs already on disk (seconds, no network).
+# Report only: a failure alerts once a day, is retried after 6 hours and never stops the audit.
+board="$folder/scoreboard.json" failed="$OPS_STATE/scoreboard-failed"
+if [ ! -f "$OPS_STATE/deploy-hold" ] &&
+  [ "$(date -u -r "$board" +%F 2>/dev/null || true)" != "$(date -u +%F)" ] &&
+  [ -z "$(find "$failed" -mmin -360 2>/dev/null || true)" ]; then
+  if docker compose run --rm -T cli audit scoreboard; then
+    rm -f "$failed"
+  else
+    [ "$(date -u -r "$failed" +%F 2>/dev/null || true)" = "$(date -u +%F)" ] ||
+      notify "AI scoreboard failed to run on the server (see weekly_audit.log)"
+    touch "$failed"
+  fi
+fi
+
 newest="$(ls -1t "$folder"/weekly-*.md 2>/dev/null | head -1 || true)"
 due=no
 if [ -z "$newest" ]; then

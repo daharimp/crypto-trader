@@ -826,6 +826,16 @@ with the next status push). It changes no setting; a proposal waits for you. It 
 auto-deploy is on hold, alerts once a day if it fails, and logs to `weekly_audit.log`. To run
 it by hand: `docker compose run --rm -T cli audit weekly`.
 
+**AI scoreboard (ADR-105).** The same script first writes `data/reports/audit/scoreboard.{json,md}`
+once a UTC day from the logs on disk: each AI account against its rules-only copy. Report only. A
+failure alerts once a day, is retried after 6 hours and stops nothing. By hand:
+`docker compose run --rm -T cli audit scoreboard`.
+
+**Version labels (ADR-105).** Bots stamp `code_version` and `ai_version` on their trades and AI
+decisions. Auto-deploy passes the commit into the build; a build by hand needs it too, or the
+bots stamp `unknown`:
+`TRADER_COMMIT=$(git log -1 --format=%h -- src pyproject.toml uv.lock Dockerfile) docker compose build`.
+
 ### 8c. Watchdog over the watchers (ADR-072)
 
 The same 15-minute watchdog also checks that each bot runs the run the repo describes and that

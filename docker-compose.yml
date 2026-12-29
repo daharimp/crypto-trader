@@ -33,7 +33,11 @@ services:
     <<: *trader
     # The only build in this file: never move it to a profile-gated service. It moved here
     # from the retired spot `paper` service (ADR-071).
-    build: .
+    build:
+      context: .
+      # ADR-105: set by scripts/ops/autodeploy.sh; a build without it stamps "unknown".
+      args:
+        TRADER_COMMIT: ${TRADER_COMMIT:-unknown}
     command: ["perps", "paper", "run"]
 
   # A second, separate paper-only perps account with its own settings, state file and

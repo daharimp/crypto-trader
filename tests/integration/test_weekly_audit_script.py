@@ -30,6 +30,7 @@ class Server:
         self.alerts_file = tmp / "alerts.txt"
         self.docker_file = tmp / "docker.txt"
         self.fails = tmp / "fails"
+        self.board_fails = tmp / "board-fails"
         self.dow = tmp / "dow"
         self.audit.mkdir(parents=True)
         self.state.mkdir()
@@ -43,6 +44,9 @@ class Server:
         (bin_dir / "docker").write_text(
             "#!/bin/sh\n"
             'echo "$@" >>"' + str(self.docker_file) + '"\n'
+            'case "$*" in *" scoreboard")\n'
+            '  [ -f "' + str(self.board_fails) + '" ] && exit 1\n'
+            '  touch "' + str(self.audit) + '/scoreboard.json"; exit 0;;\nesac\n'
             '[ -f "' + str(self.fails) + '" ] && exit 1\n'
             'touch "' + str(self.audit) + '/weekly-new.md"\n'
         )
@@ -67,8 +71,15 @@ class Server:
             ["bash", str(SCRIPT)], env=self.env, capture_output=True, text=True, timeout=60
         )
 
-    def runs(self) -> list[str]:
+    def _calls(self) -> list[str]:
         return self.docker_file.read_text().splitlines() if self.docker_file.exists() else []
+
+    def runs(self) -> list[str]:
+        return [c for c in self._calls() if not c.endswith("audit scoreboard")]
+
+    def boards(self) -> int:
+        """How often the daily scoreboard (ADR-105) was started."""
+        return self._calls().count("compose run --rm -T cli audit scoreboard")
 
     def alerts(self) -> list[str]:
         return self.alerts_file.read_text().splitlines() if self.alerts_file.exists() else []
@@ -121,3 +132,36 @@ def test_a_failure_alerts_once_a_day_and_never_takes_the_shared_lock(server: Ser
     server.fails.unlink()
     assert server.run().returncode == 0
     assert not (server.state / "audit-failed").exists()
+
+
+def _age(path: Path, hours: float) -> None:
+    t = time.time() - hours * 3600
+    os.utime(path, (t, t))
+
+
+def test_the_scoreboard_runs_once_a_day_whether_or_not_the_audit_is_due(server: Server) -> None:
+    server.report(days_old=1)
+    for _ in range(2):
+        assert server.run().returncode == 0
+    assert (server.boards(), server.runs()) == (1, [])
+    _age(server.audit / "scoreboard.json", 24)
+    server.run()
+    assert server.boards() == 2
+
+
+def test_a_deploy_hold_postpones_the_scoreboard(server: Server) -> None:
+    (server.state / "deploy-hold").write_text("resetting\n")
+    server.run()
+    assert server.boards() == 0
+
+
+def test_a_failed_scoreboard_never_stops_the_audit(server: Server) -> None:
+    server.board_fails.touch()
+    for _ in range(2):
+        assert server.run().returncode == 0
+    assert (server.boards(), len(server.runs()), len(server.alerts())) == (1, 1, 1)
+    assert "AI scoreboard failed" in server.alerts()[0]
+    _age(server.state / "scoreboard-failed", 7)
+    server.board_fails.unlink()
+    server.run()
+    assert server.boards() == 2 and not (server.state / "scoreboard-failed").exists()

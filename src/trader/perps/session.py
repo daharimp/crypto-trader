@@ -47,6 +47,7 @@ from .position_check import record_entries
 from .reversal import apply_reversals
 from .simulator import PaperPerpsAccount
 from .turn_exit import apply_turns
+from .version_stamp import STAMPED
 
 STATE_VERSION = 1
 TIMEFRAMES = {"1h": timedelta(hours=1), "4h": timedelta(hours=4)}
@@ -190,6 +191,8 @@ class PerpsSession:
     approval_notify: Callable[[Proposal, str], None] | None = None
     # A one-off ``--once`` run never tends proposals, so it makes none (it trades nothing new).
     once: bool = False
+    # ADR-105: code and AI version labels added to each ``STAMPED`` event (replays leave it empty).
+    stamp: dict[str, str] = field(default_factory=dict)
     # Whether this session has a run on disk (loaded or saved); see ``_save``.
     _on_disk: bool = field(default=False, init=False, repr=False)
 
@@ -265,6 +268,9 @@ class PerpsSession:
     def _flush_events(self) -> list[dict[str, Any]]:
         assert self.acct is not None
         events, self.acct.events = self.acct.events, []
+        for e in events:
+            if e["event"] in STAMPED:
+                e.update(self.stamp)
         if events:
             self.events_path.parent.mkdir(parents=True, exist_ok=True)
             with self.events_path.open("a", encoding="utf-8") as f:

@@ -13,6 +13,7 @@ if [ ! -f "$OPS_STATE/installed" ]; then
 fi
 # Build the shared image so the watchdog's `trader ops health` exists. Running bots keep
 # their current image; nothing restarts until a deploy.
+set_code_version
 docker compose build --quiet
 
 key="$HOME/.ssh/crypto_trader_ops"

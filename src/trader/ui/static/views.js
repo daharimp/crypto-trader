@@ -35,7 +35,7 @@
   // Reason: the twins stay out of "All accounts" so its total still reads as the $10k runs.
   // ADR-079: the account names the server's trade chart and live stream use.
   const SERVER = { perps: 'main', degen: 'degen', spotperps: 'spot-perps', main500: 'main-500', degen500: 'degen-500', spotperps500: 'spot-perps-500' };
-  const TWINS = { main500: '$500 · leverage', degen500: '$500 · degen', spotperps500: '$500 · spot-perps', moon500: '$500 · Moonbot' };
+  const TWINS = { main500: '$500 · leverage', degen500: '$500 · degen', spotperps500: '$500 · spot-perps', moon500: '$500 · Moonbot (stopped)' };
   const winTiles = (trades) => {
     const k = trades.filter((t) => t.pnl != null), won = k.filter((t) => t.pnl > 0).length, net = k.reduce((a, t) => a + t.pnl, 0);
     return [['Win rate', k.length ? `${Math.round(won / k.length * 100)}%` : '—', '', `${won} of ${k.length} closed trades`], ['Closed-trade result', signed(net), tone(net), 'after fees']];
@@ -87,7 +87,7 @@
     const a = D[key], who = key === 'moon' ? 'Moonbot' : 'The $500 Moonbot twin';
     if (!a) return { error: D.errors[key] || 'Loading…' };
     if (a.running && a.starting) return { error: `${who} is restarting${a.started_at ? ` (new run since ${when(a.started_at)})` : ''}: it replays the meme recorder's history before its account shows up, which can take a few minutes. A settings change archives the previous run first.`, status: 'starting…' };
-    if (!a.running) return { error: key === 'moon' ? 'Moonbot, the meme coin paper bot, has not started on this server yet. It starts once its remaining risk values are approved (configs/meme/moonbot.yaml) and its service is running.' : 'The $500 Moonbot twin has not started. On the server: docker compose up -d moonbot-500' };
+    if (!a.running) return { error: key === 'moon' ? 'Moonbot, the meme coin paper bot, has not started on this server yet. It starts once its remaining risk values are approved (configs/meme/moonbot.yaml) and its service is running.' : 'The $500 Moonbot twin was stopped for good on 2026-12-29, and it has no saved account on this server.' };
     const equity = num(a.equity_usd), start = num(a.start_equity_usd);
     const positions = (a.positions || []).map((p) => {
       const entry = num(p.entry_price), now = num(p.price_now), stop = num(p.stop_price);
@@ -109,7 +109,7 @@
         ...winTiles(trades), ['Wallets learned', `${a.smart_wallets ?? 0} · ${a.scam_wallets ?? 0}`, '', 'smart · scam']],
       health: [['Last update', a.updated_utc ? `${span(Date.now() - Date.parse(a.updated_utc))} ago` : '—'], ['Run started', when(a.started_at)],
         ['Closed trades', String(a.closed_trades ?? 0)], ['Coins skipped', String(a.skipped ?? 0)]],
-      note: 'Simulated money on Solana meme coins; it holds no wallet and cannot place a real order. Gains on open coins use the recorder’s latest price, before selling costs. A rug writes the rest of a position off at zero. Results are not a forecast; profit is not guaranteed.',
+      note: (key === 'moon500' ? 'Stopped for good on 2026-12-29 (owner decision): this is its final account, and coins still open then were never sold. ' : '') + 'Simulated money on Solana meme coins; it holds no wallet and cannot place a real order. Gains on open coins use the recorder’s latest price, before selling costs. A rug writes the rest of a position off at zero. Results are not a forecast; profit is not guaranteed.',
     };
   }
   // Every account in one view (owner, 2026-11-16): positions grouped by account, trades merged.

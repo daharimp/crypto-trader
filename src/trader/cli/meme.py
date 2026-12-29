@@ -115,7 +115,9 @@ MOONBOT_LOG = ("logs", "moonbot-events.jsonl")
 # Moonbot accounts (ADR-075): "" is the $10,000 run, "500" its $500 twin. Each has its own
 # settings file, state, summary, journal and archive folder, named moonbot[-<account>].
 MOONBOT_ACCOUNTS = ("", "500")
-ACCOUNT_OPTION = typer.Option("", "--account", help="Moonbot account: '' (main) or 500.")
+# Stopped for good (ADR-103): its files stay readable, but nothing may run it again.
+MOONBOT_RETIRED = frozenset({"500"})
+ACCOUNT_OPTION = typer.Option("", "--account", help="Moonbot account: '' (main) or 500 (retired).")
 
 
 def moonbot_name(account: str) -> str:
@@ -163,7 +165,8 @@ def _archive_moonbot_run(root: Path, state: dict[str, Any], account: str = "") -
     dest.mkdir(parents=True, exist_ok=True)
     state_file, summary_file, log_file = moonbot_files(root, account)
     ledger = root / "state" / f"{moonbot_name(account)}-ai.jsonl"
-    for src in (summary_file, log_file, state_file, ledger):
+    # Reason: the state goes last, so a start cut off half way archives the rest next time.
+    for src in (summary_file, log_file, ledger, state_file):
         if src.exists():
             shutil.move(str(src), dest / src.name)
     return dest
@@ -240,6 +243,9 @@ def moonbot_run(
     from trader.meme.feed import Tail
     from trader.meme.moonbot import Moonbot
 
+    if account in MOONBOT_RETIRED:
+        typer.echo(f"[{moonbot_name(account)}] not started: this account is retired (ADR-103)")
+        raise typer.Exit(EXIT_BLOCKED)
     params = _moonbot_params(config, account)
     root = data_root()
     state_file, summary_file, log_file = moonbot_files(root, account)
@@ -343,6 +349,32 @@ def _line(r: dict[str, Any]) -> str:
     if r["type"] == "AI_DECISION":
         return f"AI {r['action']} on {r['token'][:8]}: {r.get('reason', '')[:120]}"
     return f"daily loss limit reached; no new buys today (equity ${r['equity_usd']:,.2f})"
+
+
+@moonbot_app.command("archive")
+def moonbot_archive(account: str = ACCOUNT_OPTION) -> None:
+    """Copy a retired account's run to data/archive and check the copy (ADR-103)."""
+    from trader.meme.archive import ArchiveError, archive_copy
+
+    name = moonbot_name(account)
+    if account not in MOONBOT_RETIRED:
+        typer.echo(f"{name} is not retired; a settings version change archives its run")
+        raise typer.Exit(EXIT_BLOCKED)
+    root = data_root()
+    try:
+        dest, m = archive_copy(
+            *moonbot_files(root, account),
+            root / "state" / f"{name}-ai.jsonl",
+            root / "archive" / name,
+            datetime.now(UTC),
+        )
+    except ArchiveError as exc:
+        typer.echo(f"{name} NOT archived: {exc}")
+        raise typer.Exit(EXIT_BLOCKED) from exc
+    typer.echo(
+        f"{name} archived to {dest}: {len(m['files'])} files checked, "
+        f"{m['closed_trades']} closed, {m['open_positions']} open, equity ${m['equity_usd']}"
+    )
 
 
 @moonbot_app.command("replay")

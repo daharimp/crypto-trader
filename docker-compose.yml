@@ -95,10 +95,8 @@ services:
     <<: *trader
     command: ["meme", "moonbot", "run"]
 
-  # Moonbot's $500 twin (ADR-075): its own settings, state and journal; simulated money only.
-  moonbot-500:
-    <<: *trader
-    command: ["meme", "moonbot", "run", "--account", "500"]
+  # moonbot-500, its $500 twin (ADR-075), was retired on 2026-12-29 (owner, ADR-103):
+  # scripts/ops/retire.sh archives its run and removes the old container.
 
   # Wallet watch (ADR-085): followed wallets' trades from the public Solana feed and DexScreener
   # prices. Read-only: no wallet, no keys, cannot trade.

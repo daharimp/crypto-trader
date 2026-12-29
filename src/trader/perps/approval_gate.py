@@ -353,8 +353,17 @@ def decide_now(
         fills (dict[str, Decimal]): This bar's fill prices.
         at (datetime): Wall time; every new proposal expires at it.
     """
+    new = {p.id for p in gate.made}
     done = tend(gate, acct, meta, fills, at, acct.halted)
     ids = {p.id for p in done}
+    # Reason: this opens where a normal order does, at the bar's start, so its first bar is
+    # marked on the full high and low (stop, take-profits), not from a fill partway through it.
+    opened = meta.get("approval_opened") or {}
+    for p in done:
+        if p.id in new and p.outcome == "auto_taken":
+            opened.pop(p.market, None)
+    if not opened:
+        meta.pop("approval_opened", None)
     gate.decided.extend(done)
     gate.made = [p for p in gate.made if p.id not in ids]
 
@@ -384,9 +393,10 @@ def announce(gate: Gate, rich: Any | None, plain: Any) -> None:
 def decided_text(p: Proposal, threshold: int) -> str:
     """What a no-wait proposal became, for the notification (ADR-088, owner 2026-12-18)."""
     head = rundown(p, threshold).splitlines()
+    low = "no AI confidence" if p.confidence is None else f"confidence {p.confidence}"
     verdict = {
         "auto_taken": f"OPENED: confidence {p.confidence} >= {threshold}",
-        "auto_skipped": f"SKIPPED: confidence {p.confidence} below {threshold}",
+        "auto_skipped": f"SKIPPED: {low} (needs {threshold})",
     }.get(p.outcome or "", f"{(p.outcome or 'undecided').upper()} {p.note}".strip())
     body = [line for line in head[1:] if not line.startswith("No answer by")]
     return "\n".join([f"{head[0]} -> {verdict}", *body])

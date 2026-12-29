@@ -527,13 +527,13 @@ class PerpsSession:
                     acct.apply_signal(m, side, fills, at, closes_at)
                 if steered:
                     steer_after_orders(acct, self.meta, at)
-                record_entries(acct, self.meta, done_bars)  # ADR-089: for the AI's re-checks
                 if proposed_steers:
                     # Reason: an AI open waiting for a tap is neither opened nor refused yet.
                     self.meta.setdefault("ai_steer", {}).update(proposed_steers)
                 if gate is not None and gate.made and gate.wait_minutes() == 0:
                     # Owner, 2026-12-18: no wait; the confidence rule decides at once.
                     decide_now(gate, acct, self.meta, fills, at)
+                record_entries(acct, self.meta, done_bars)  # ADR-089: for the AI's re-checks
                 acct.check_day_loss(fills, at)
                 equity = acct.equity(fills)
                 peak = max(Decimal(self.meta["peak_equity_usd"]), equity)

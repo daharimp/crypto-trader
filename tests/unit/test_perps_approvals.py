@@ -333,3 +333,66 @@ def test_no_wait_decides_at_once_by_confidence(
     assert "ETH" not in s.acct.positions  # no confidence: skipped
     verdict = "OPENED" if opened else "SKIPPED"
     assert any(f"-> {verdict}" in t for t in sent)
+
+
+def test_a_no_wait_trade_is_stopped_by_a_wick_in_its_first_bar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trader.perps import session as sess
+    from trader.perps.approval_gate import Why
+
+    monkeypatch.setattr(sess, "ai_reasons", lambda ev: {("SOL", "short"): Why(80, "x")})
+    feed = Feed(DOWN)
+    s, _, _ = _gated(tmp_path, feed)
+    s.approval.store.save([], [], SETTINGS)  # type: ignore[union-attr]
+    ap.write_wait(tmp_path / "approvals", "main-hybrid", 0)
+    s.cycle(feed.now())
+    assert s.acct is not None and "SOL" in s.acct.positions
+    assert "SOL" in s.meta["entry_setup"]  # recorded on its own bar, as a normal open is
+    assert "approval_opened" not in s.meta
+    feed.closes.append(feed.closes[-1] * 0.995)
+    rows = feed(None, None)  # type: ignore[arg-type]
+    rows[-2][2] = rows[-2][4] * 3  # a spike far above the short's stop, then it settles
+    feed.rows = rows
+    events = s.cycle(feed.now())
+    closed = [e for e in events if e["event"] == "CLOSED" and e["market"] == "SOL"]
+    assert len(closed) == 1 and closed[0]["reason"] == "STOP_LOSS"
+
+
+def test_no_wait_respects_the_kill_switch(tmp_path: Path) -> None:
+    from trader.perps import approval_gate as ag
+
+    feed = Feed(DOWN)
+    s, _, _ = _gated(tmp_path, feed)
+    s.cycle(feed.now())
+    assert s.acct is not None and s.approval is not None
+    prices = {p.market: Decimal(p.price) for p in _pending(tmp_path)}
+    pend = [p for p in _pending(tmp_path) if p.market == "SOL"]
+    pend[0].confidence, pend[0].expires_at = 90, feed.now().isoformat()
+    s.approval.store.save(pend, [], SETTINGS)
+    s.approval.made = list(pend)
+    s.acct.halted = True
+    ag.decide_now(s.approval, s.acct, s.meta, prices, feed.now())
+    assert [p.outcome for p in s.approval.decided] == ["refused"]
+    assert s.acct.positions == {}
+
+
+@pytest.mark.parametrize("raw", ["-5", "9999", "0.9", "true", "null", "1e999", '"0"', "[0]"])
+def test_a_damaged_wait_falls_back_to_the_config(tmp_path: Path, raw: str) -> None:
+    store = ap.ApprovalStore(tmp_path, "main-hybrid")
+    store.settings_path.parent.mkdir(parents=True)
+    store.settings_path.write_text(f'{{"wait_minutes": {raw}}}')
+    assert store.wait(SETTINGS) == 20
+
+
+def test_two_settings_written_together_are_both_kept(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    store = ap.ApprovalStore(tmp_path, "main-hybrid")
+    store.save([], [], SETTINGS)
+    with ThreadPoolExecutor(2) as pool:
+        for n in range(1, 60):
+            a = pool.submit(ap.write_threshold, tmp_path, "main-hybrid", n)
+            b = pool.submit(ap.write_wait, tmp_path, "main-hybrid", n)
+            assert a.result() and b.result()
+            assert store.threshold(SETTINGS) == n and store.wait(SETTINGS) == n

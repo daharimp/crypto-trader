@@ -170,3 +170,8 @@ def test_wait_and_settings_commands(tmp_path: Path) -> None:
     assert fake.calls[-1][1]["text"].startswith(
         "main-hybrid: wait 0 min, auto-take at confidence 70+"
     )
+
+    for bad in ("/wait \u00b2", "/wait --5", "/wait soon"):  # never silent, never applied
+        handle_update(_client(fake), msg(bad), tmp_path, names)
+        assert "Usage" in fake.calls[-1][1]["text"]
+    assert ap.ApprovalStore(tmp_path, "main-hybrid").wait(SETTINGS) == 0

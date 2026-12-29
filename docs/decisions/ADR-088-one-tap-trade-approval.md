@@ -57,3 +57,7 @@ waits or if it waits at all". Telegram `/wait N` stores the wait in `settings/<a
 in the same cycle by the confidence threshold, at that bar's fill price, and the owner gets one
 message saying whether it opened or was skipped, with the rundown. `/settings` shows the
 current wait, threshold and pending count. The config value (20) is the default.
+
+2026-12-29: a no-wait trade opens at the same moment and price as a normal order, so its first
+bar is checked on the full high and low (stop, take-profits, liquidation). A tapped trade, which
+fills partway through a bar, is still marked on that bar's close only.

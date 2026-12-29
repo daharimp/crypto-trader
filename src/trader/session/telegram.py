@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -201,7 +202,7 @@ def handle_update(
     if text.startswith("/wait"):
         # Owner, 2026-12-18: "adjust how long it waits or if it waits at all".
         arg = text.split()[1:2]
-        if arg and arg[0].lstrip("-").isdigit():
+        if arg and re.fullmatch(r"-?[0-9]{1,6}", arg[0]):
             minutes = int(arg[0])
             ok = [a for a in accounts() if write_wait(root, a, minutes)]
             what = (
@@ -210,7 +211,7 @@ def handle_update(
                 else f"{minutes} min for your tap (never past the next candle)"
             )
             client.send(
-                f"Wait set to {what} on {', '.join(ok)}"
+                f"Wait set to {what} on {', '.join(ok)}, from the next proposal on"
                 if ok
                 else f"Wait must be 0-{MAX_WAIT} minutes (0 = no wait)"
             )

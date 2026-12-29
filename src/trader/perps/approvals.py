@@ -12,7 +12,8 @@ A proposal is decided by the first of:
   drops it;
 * the price running more than ``max_drift_r`` stop-distances away from the proposed entry
   (the setup is gone): dropped;
-* the wait ending (``wait_minutes``, always shorter than a bar). Owner, 2026-12-17 20:00 UTC:
+* the wait ending (``wait_minutes``, always shorter than a bar; the user's ``/wait`` changes
+  it, and 0 decides in the same cycle). Owner, 2026-12-17 20:00 UTC:
   "let ai take it if confidence level is at a certain level which user can adjust": it opens
   when the AI's confidence (0-100) is at least the threshold, else it is dropped.
 
@@ -24,7 +25,8 @@ Files under ``data/approvals/`` (the approval page may write only the last two):
 * ``<account>.json``: written by the bot only. ``{"account", "settings", "pending",
   "recent"}``; each proposal is a ``Proposal`` as a dict.
 * ``answers/<account>/<id>.json``: ``{"action": "take"|"skip", "token", "at"}``, one per tap.
-* ``settings/<account>.json``: ``{"auto_take_min_confidence": 0-100, "at"}``.
+* ``settings/<account>.json``: the user's ``auto_take_min_confidence`` (0-101) and
+  ``wait_minutes`` (0-240), each optional.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ import base64
 import hmac
 import json
 import os
+import threading
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -42,6 +45,8 @@ from typing import Any
 import yaml
 
 ACTIONS = ("take", "skip")
+# Reason: the page and the Telegram reader are threads of one process and share the file.
+_SETTINGS_LOCK = threading.Lock()
 RECENT = 40  # decided proposals kept in the file for the page
 # Owner, 2026-12-18 04:47 UTC: "i should be able to adjust how long it waits or if it waits at
 # all". 0 = no wait: the owner is told and the confidence rule decides at once. The account's
@@ -194,8 +199,11 @@ class ApprovalStore:
         """The user's setting ``key`` from the page or Telegram, if present and in range."""
         try:
             raw = json.loads(self.settings_path.read_text(encoding="utf-8"))
-            value = int(raw[key])
+            value = raw[key]
         except (OSError, ValueError, KeyError, TypeError):
+            return None
+        # Reason: 0.9 or true must not read as 0 (no wait) or 1; only a whole number counts.
+        if type(value) is not int:
             return None
         # Reason: a hand-edited or damaged file must not turn auto-take on for everything.
         return value if low <= value <= high else None
@@ -298,16 +306,17 @@ def _write_setting(root: Path, account: str, key: str, value: int) -> bool:
     if not (root / f"{account}.json").exists():
         return False
     path = ApprovalStore(root, account).settings_path
-    try:
-        current = json.loads(path.read_text(encoding="utf-8"))
-        current = current if isinstance(current, dict) else {}
-    except (OSError, ValueError):
-        current = {}
-    current[key] = value
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(current), encoding="utf-8")
-    os.replace(tmp, path)
+    with _SETTINGS_LOCK:
+        try:
+            current = json.loads(path.read_text(encoding="utf-8"))
+            current = current if isinstance(current, dict) else {}
+        except (OSError, ValueError):
+            current = {}
+        current[key] = value
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(current), encoding="utf-8")
+        os.replace(tmp, path)
     return True
 
 

@@ -193,6 +193,8 @@ Telegram, so nothing on the server is exposed. One time:
 
 From then on every alert goes to Telegram too (ntfy keeps working), each proposal comes with
 **Take** and **Skip** buttons, and `/threshold 70` sets the auto-take confidence (101 = never).
+`/wait 20` sets how many minutes a proposal waits for your tap, `/wait 0` lets the confidence
+decide at once with no buttons, and `/settings` shows both.
 Only your chat is obeyed. To revoke, send `/revoke` to @BotFather and remove the two lines.
 
 The page is at `https://localhost-0.tail5a8036.ts.net/approve/` (the dashboard links to it).

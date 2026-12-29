@@ -204,7 +204,7 @@ def handle_update(
         return
     if text.split()[:1] == ["/ai"]:
         # Owner, 2026-12-29: "always have the option to go full ai authority or not" (ADR-106).
-        client.send(ai_mode.command(root, text, datetime.now(UTC)))
+        client.send(ai_mode.command(root, text, _sent_at(msg)))
         return
     if text.startswith("/wait"):
         # Owner, 2026-12-18: "adjust how long it waits or if it waits at all".
@@ -265,6 +265,15 @@ def handle_update(
                 "Usage: /threshold 70. An unanswered proposal goes ahead when the AI's "
                 "confidence is at least this; 101 = never."
             )
+
+
+def _sent_at(msg: dict[str, Any]) -> datetime:
+    """When a message was sent (Telegram's ``date``), or now when that is missing or odd."""
+    now, date = datetime.now(UTC), msg.get("date")
+    # Reason: a message read late must not look newer than what happened since (ADR-106).
+    if type(date) is not int or not 0 < date <= now.timestamp():
+        return now
+    return datetime.fromtimestamp(date, UTC)
 
 
 def _quiet(client: TelegramClient, method: str, params: dict[str, Any]) -> None:

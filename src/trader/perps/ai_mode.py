@@ -13,8 +13,8 @@ reset or a redeploy:
 
 ``configs/ai_modes.yaml`` can carry an owner's choice made outside Telegram; it counts as one
 command given at its ``approved_at``. Without any choice nothing here changes the account.
-The pull-back (``ai_authority.guard``) still applies to a choice, and only a *new* command (a
-new ``id``) lifts it. Every mode keeps the code's sizing and stops; the rules-only copies never
+The pull-back (``ai_authority.guard``) still applies to a choice, and only a command
+sent *after* it lifts it. Every mode keeps the code's sizing and stops; the rules-only copies never
 read a choice.
 
 Files under ``data/approvals`` (the only folder the Telegram service can see):
@@ -109,11 +109,39 @@ def _when(at: object) -> datetime | None:
     return t if t.tzinfo is not None else None
 
 
+def _outdated(asked: dict[str, str], pulled_back_at: object, to: str) -> bool:
+    """
+    Whether a command is older than the pull-back and would give the AI back what it took.
+
+    The owner sent it before knowing about the pull-back, so it may only restrict: ``rules``
+    always, and any mode below ``full`` when the AI was pulled back from ``full`` (to ``act``).
+    """
+    sent, back = _when(asked["at"]), _when(pulled_back_at)
+    if sent is None or back is None or sent > back:
+        return False
+    return asked["mode"] != "rules" and (to != "act" or asked["mode"] == "full")
+
+
+def _stale(meta: dict[str, Any], asked: dict[str, str]) -> bool:
+    """``_outdated`` against the run's own pull-back, if it has one."""
+    rec = meta.get("ai_authority") or {}
+    when = rec.get("known_at") or rec.get("revoked_at")
+    return bool(rec.get("revoked")) and _outdated(asked, when, str(rec.get("to", "act")))
+
+
 def pending(
     meta: dict[str, Any], account: str, root: Path | None, config: Path | None
 ) -> dict[str, str] | None:
+    """The owner's command the bot will take up at its next cycle, or None."""
+    asked = _unseen(meta, account, root, config)
+    return None if asked is None or _stale(meta, asked) else asked
+
+
+def _unseen(
+    meta: dict[str, Any], account: str, root: Path | None, config: Path | None
+) -> dict[str, str] | None:
     """
-    The owner's command the bot has not taken up yet, or None.
+    The owner's newest command the bot has not seen yet, or None.
 
     The shipped choice counts only if it is newer than the stored Telegram command and than the
     last command taken up, so it applies once and never undoes a later command or a pull-back.
@@ -135,9 +163,13 @@ def pending(
         others = [_when(x["at"]) for x in (stored, done) if x and x.get("at")]
         if at is not None and all(t is None or at > t for t in others):
             return shipped
-    if stored is not None and stored["id"] != done.get("id"):
-        return stored
-    return None
+    if stored is None or stored["id"] == done.get("id"):
+        return None
+    if "ref" in done:  # Reason: a shipped choice was newer than this one when it was taken up.
+        sent, last = _when(stored["at"]), _when(done.get("at"))
+        if sent is not None and last is not None and sent <= last:
+            return None
+    return stored
 
 
 def write_choice(root: Path, account: str, mode: str, now: datetime) -> bool:
@@ -204,7 +236,8 @@ def sync(
 
     Call at the start of a cycle, before ``ai_authority.guard`` (which re-applies a pull-back).
     A command that changes the mode, or lifts a pull-back, is journaled as ``AI_MODE_CHANGED``
-    and starts the comparison with the rules-only copy afresh.
+    and starts the comparison with the rules-only copy afresh. One sent before the pull-back that
+    would lift it is only noted (``AI_MODE_COMMAND_OUTDATED``), once, and never acted on.
 
     Args:
         acct (PaperPerpsAccount): The account; only its AI settings change.
@@ -218,8 +251,15 @@ def sync(
     # Reason: a rules-only copy has no AI step and is the yardstick; it never reads a choice.
     if account not in ACCOUNTS or acct.params.ai_decisions is None:
         return
-    asked = pending(meta, account, root, config) if take_new else None
-    if asked is not None:
+    asked = _unseen(meta, account, root, config) if take_new else None
+    if asked is not None and _stale(meta, asked):
+        kept = {k: v for k, v in (meta.get("ai_mode") or {}).items() if k != "ref"}
+        meta["ai_mode"] = {**kept, **{k: v for k, v in asked.items() if k != "mode"}}
+        acct._log(at, "AI_MODE_COMMAND_OUTDATED", asked=asked["mode"], asked_at=asked["at"],
+                  ref=asked.get("ref", "telegram"),
+                  pulled_back_at=meta["ai_authority"].get("known_at")
+                  or meta["ai_authority"].get("revoked_at"))  # fmt: skip
+    elif asked is not None:
         revoked = bool((meta.get("ai_authority") or {}).get("revoked"))
         old = _now(meta, _default(acct.params.ai_decisions, acct.params.ai_authority))
         meta["ai_mode"] = {**asked, "since": at.isoformat(), "by": "owner"}
@@ -270,7 +310,7 @@ def status(
         "before": before,
         "chosen": (meta.get("ai_mode") or {}).get("mode"),
         "id": (meta.get("ai_mode") or {}).get("id"),
-        "pulled_back_at": rec.get("revoked_at") if now != before else None,
+        "pulled_back_at": (rec.get("known_at") or rec.get("revoked_at")) if now != before else None,
         "gap_pts": None if gap is None else f"{gap:.1f}",
         "since": rec.get("since"),
         "asks": asks,
@@ -353,6 +393,9 @@ def overview(root: Path) -> str:
     for a in ACCOUNTS:
         st, asked = _load(root / "ai" / f"{a}.json"), read_choice(root, a)
         waiting = asked["mode"] if asked and asked["id"] != st.get("id") else None
+        to = "act" if st.get("before") == "full" else "shadow"
+        if asked and _outdated(asked, st.get("pulled_back_at"), to):
+            waiting = None  # Reason: sent before the pull-back, so the bot will not act on it.
         if not st:
             out.append(
                 f"{a}: no report from the bot yet" + (f"; {waiting} asked" if waiting else "")
@@ -369,7 +412,7 @@ def command(root: Path, text: str, now: datetime) -> str:
     Args:
         root (Path): ``data/approvals``.
         text (str): The message, e.g. ``/ai main full``.
-        now (datetime): Current time.
+        now (datetime): When the owner sent it.
 
     Returns:
         str: The reply; anything not understood changes nothing and gets the usage text.

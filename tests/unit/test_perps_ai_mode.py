@@ -29,6 +29,12 @@ from trader.session.telegram import handle_update
 COPY_STEM = "perps-main-rules"
 
 
+@pytest.fixture(autouse=True)
+def _wall(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Reason: these runs live in January 2026, so the guard must not read today's clock.
+    monkeypatch.setattr(auth, "_wall", lambda: T0, raising=False)
+
+
 def _acct(decisions: str | None = "act", authority: str | None = "full") -> PaperPerpsAccount:
     p = fixture_params(**LADDER)
     p = dataclasses.replace(p, ai_decisions=decisions, ai_authority=authority)
@@ -172,7 +178,7 @@ def test_only_a_new_command_lifts_a_pull_back(
     st = mode.status(a.params, meta, "main", tmp_path, asks=True)
     assert st["before"] == chosen and st["gap_pts"] == "-6.0"
     assert f"turn back on with /ai main {chosen}" in mode.line(st)
-    mode.write_choice(root, "main", chosen, T0)
+    mode.write_choice(root, "main", chosen, T0 + timedelta(minutes=1))
     cycle()
     assert _runs(a) == ("act", None if chosen == "limited" else chosen)
     assert meta["ai_authority"]["own_start"] == "9400"  # type: ignore[index]
@@ -220,8 +226,8 @@ def test_the_shipped_choice_applies_once_and_a_later_pull_back_sticks(tmp_path: 
     for again in (a, _acct(), _acct()):  # the next cycle and two restarts: still pulled back
         assert cycle(again) == [] and _runs(again) == ("act", None)
     # The same mode by hand turns it back on, twice over.
-    for _ in range(2):
-        mode.write_choice(root, "main", "full", NOW)
+    for i in (1, 2):
+        mode.write_choice(root, "main", "full", NOW + timedelta(minutes=i))
         assert cycle(a) == ["AI_MODE_CHANGED", "AI_AUTHORITY_BASELINE"]
         assert _runs(a) == ("act", "full") and a.events[0]["ref"] == "telegram"
         meta["equity_usd"] = str(D(meta["equity_usd"]) * D("0.9"))
@@ -262,6 +268,147 @@ def test_a_bad_or_missing_shipped_file_and_other_accounts_change_nothing(tmp_pat
     copy, meta = _acct(None, None), {}
     mode.sync(copy, meta, "main-rules", tmp_path, NOW, config=SHIPPED)
     assert _runs(copy) == (None, None) and meta == {}
+
+
+# --- a command sent before the pull-back ------------------------------------------------------
+
+
+def _race(
+    tmp: Path, monkeypatch: Any, running: str, asked: str, delay_s: int = 40
+) -> tuple[PaperPerpsAccount, dict[str, Any], Path]:
+    """The owner sends ``asked`` while the model answers; the same cycle then pulls back."""
+    root, start = tmp / "approvals", T0
+    a = _acct(authority="full" if running == "full" else None)
+    rec = {"own_start": "10000", "shadow_start": "10000"}
+    meta: dict[str, Any] = {"equity_usd": "9000", "last_bar": "b1", "ai_authority": rec}
+    if running == "exits":
+        meta["ai_mode"] = {"mode": "exits", "id": "x", "at": T0.isoformat()}
+    mode.sync(a, meta, "main", root, start)
+    mode.write_choice(root, "main", asked, start + timedelta(seconds=delay_s))
+    _copy(tmp, "10000")
+    # The cycle's event time is its start; the pull-back really happens 90 seconds later.
+    monkeypatch.setattr(auth, "_wall", lambda: start + timedelta(seconds=90))
+    auth.guard(a, meta, "main", tmp, start)
+    assert meta["ai_authority"]["revoked"]
+    return a, meta, root
+
+
+@pytest.mark.parametrize(
+    ("running", "asked", "after", "now"),
+    [
+        ("full", "full", ("act", None), "limited"),
+        ("limited", "full", ("shadow", None), "rules"),
+        ("limited", "exits", ("shadow", None), "rules"),
+        ("exits", "limited", ("shadow", None), "rules"),
+    ],
+)
+def test_a_command_older_than_the_pull_back_never_lifts_it(
+    tmp_path: Path, monkeypatch: Any, running: str, asked: str,
+    after: tuple[str, str | None], now: str,
+) -> None:  # fmt: skip
+    a, meta, root = _race(tmp_path, monkeypatch, running, asked)
+    config = _acct(authority="full" if running == "full" else None).params
+
+    def shown() -> str:
+        waiting = mode.pending(meta, "main", root, None)
+        st = mode.status(config, meta, "main", tmp_path, True, waiting and waiting["mode"])
+        mode.publish(root, st)
+        return mode.overview(root).splitlines()[0]
+
+    # /ai tells the truth both before and after the bot has seen the old command.
+    told = f"main: AI mode {now}"
+    assert shown().startswith(told) and "asked" not in shown()
+    assert f"turn back on with /ai main {running}" in shown()
+    a.events.clear()
+    for bar in range(3):  # the next bars, the last ones after a restart
+        if bar == 2:
+            a = _acct(authority="full" if running == "full" else None)
+        mode.sync(a, meta, "main", root, T0 + timedelta(hours=4 * (bar + 1)))
+        auth.guard(a, meta, "main", tmp_path, T0)
+        assert _runs(a) == after
+        assert [e["event"] for e in a.events] == (["AI_MODE_COMMAND_OUTDATED"] if bar < 2 else [])
+    assert meta["ai_authority"]["revoked"] and saved(meta, config) == now
+    assert shown().startswith(told) and "asked" not in shown()
+    assert f"turn back on with /ai main {running}" in shown()
+    # A command sent after it does lift it.
+    mode.write_choice(root, "main", "full", T0 + timedelta(minutes=5))
+    mode.sync(a, meta, "main", root, T0 + timedelta(hours=20))
+    assert _runs(a) == ("act", "full") and meta["ai_authority"] == {}
+
+
+def saved(meta: dict[str, Any], config: Any) -> str:
+    return mode.saved_mode({**meta, "settings": {
+        "ai_decisions": config.ai_decisions, "ai_authority": config.ai_authority}})  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("running", "asked", "after"),
+    [
+        ("full", "rules", ("shadow", None)),
+        ("full", "exits", ("act", "exits")),
+        ("full", "limited", ("act", None)),
+        ("exits", "rules", ("shadow", None)),
+        ("limited", "rules", ("shadow", None)),
+    ],
+)
+def test_an_older_command_that_restricts_the_ai_still_counts(
+    tmp_path: Path, monkeypatch: Any, running: str, asked: str, after: tuple[str, str | None]
+) -> None:
+    a, meta, root = _race(tmp_path, monkeypatch, running, asked)
+    waiting = mode.pending(meta, "main", root, None)
+    assert waiting is not None and waiting["mode"] == asked
+    a.events.clear()
+    for _ in range(2):
+        mode.sync(a, meta, "main", root, T0 + timedelta(hours=4))
+        assert _runs(a) == after and [e["event"] for e in a.events] == ["AI_MODE_CHANGED"]
+
+
+def test_the_same_instant_counts_as_older(tmp_path: Path, monkeypatch: Any) -> None:
+    a, meta, root = _race(tmp_path, monkeypatch, "full", "full", delay_s=90)
+    mode.sync(a, meta, "main", root, T0)
+    assert meta["ai_authority"]["revoked"] and "mode" not in meta["ai_mode"]
+
+
+def test_a_shipped_choice_older_than_the_pull_back_never_lifts_it(tmp_path: Path) -> None:
+    rec = {**REVOKED, "revoked_at": "2026-12-29T01:39:36+00:00"}
+    a, meta = _acct(), {"ai_authority": rec}
+    for _ in range(2):
+        mode.sync(a, meta, "main", tmp_path, NOW, config=SHIPPED)
+    assert meta["ai_authority"]["revoked"]
+    assert [e["event"] for e in a.events] == ["AI_MODE_COMMAND_OUTDATED"]
+
+
+@pytest.mark.parametrize("name", ["main", "degen"])
+def test_ud_51_lifts_the_december_18_pull_backs(name: str, tmp_path: Path) -> None:
+    # As saved on the server on 2026-12-29; degen's record predates the ``to`` key.
+    at = {"main": "2026-12-18T20:02:22.904847+00:00", "degen": "2026-12-18T01:02:35.717164+00:00"}
+    rec = {**REVOKED, "revoked_at": at[name]}
+    if name == "degen":
+        del rec["to"]
+    a, meta = _acct(), {"ai_authority": rec}
+    mode.sync(a, meta, name, tmp_path, NOW, config=SHIPPED)
+    assert _runs(a) == ("act", "full") and meta["ai_authority"] == {}
+    assert a.events[-1]["ref"] == "UD-51"
+
+
+def test_a_newer_shipped_choice_is_not_undone_by_an_older_telegram_one(tmp_path: Path) -> None:
+    mode.write_choice(tmp_path, "main", "rules", T0)
+    a, meta = _acct(), {}
+    for _ in range(3):
+        mode.sync(a, meta, "main", tmp_path, NOW, config=SHIPPED)
+        assert _runs(a) == ("act", "full")
+
+
+def test_telegram_stores_when_the_owner_sent_it_not_when_it_was_read(tmp_path: Path) -> None:
+    def stored(date: object) -> datetime:
+        msg = _msg("/ai main full")
+        msg["message"]["date"] = date
+        handle_update(_client(Fake()), msg, tmp_path, list)
+        return datetime.fromisoformat(mode.read_choice(tmp_path, "main")["at"])  # type: ignore[index]
+
+    assert stored(int(NOW.timestamp()) - 86400 * 30) == NOW - timedelta(days=30)
+    for odd in (None, "soon", 10**18, True):  # unusable or in the future: the time it is read
+        assert abs(stored(odd) - datetime.now(UTC)) < timedelta(minutes=1)
 
 
 # --- what exits may do -----------------------------------------------------------------------

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -261,6 +261,10 @@ def _same_bar(
     return own, theirs
 
 
+def _wall() -> datetime:
+    return datetime.now(UTC)
+
+
 def _returns(rec: dict[str, Any], own: Decimal, theirs: Decimal) -> tuple[Decimal, Decimal]:
     """Percent return of the account and of its copy since the baseline."""
     mine = (own / Decimal(rec["own_start"]) - 1) * 100
@@ -294,7 +298,8 @@ def guard(
     for the rest of the run a full-authority account runs with the ADR-059/076 limits
     (``ai_authority`` None), and any other acting account in shadow (``ai_decisions``
     "shadow": it still asks and is graded, but changes nothing). A missing or unreadable
-    copy changes nothing. Only a new ``/ai`` command lifts it (ADR-106, ``ai_mode.sync``).
+    copy changes nothing. Only an ``/ai`` command sent after it lifts it (ADR-106,
+    ``ai_mode.sync``).
     """
     full = acct.params.ai_authority == "full"
     if not full and acct.params.ai_decisions != "act":
@@ -315,7 +320,10 @@ def guard(
     rec.update(last_own_pct=f"{mine:.2f}", last_shadow_pct=f"{copy:.2f}")
     if mine - copy <= -MAX_LAG_PTS:
         to = "act" if full else "shadow"
-        rec.update(revoked=True, revoked_at=at.isoformat(), to=to)
+        # Reason: ``at`` is the cycle's start, and the models may have answered for minutes since;
+        # a command sent meanwhile is still older than this pull-back (ADR-106).
+        known = max(at, _wall())
+        rec.update(revoked=True, revoked_at=at.isoformat(), known_at=known.isoformat(), to=to)
         acct._log(
             at,
             "AI_AUTHORITY_REVOKED",

@@ -73,3 +73,4 @@ is retired, ADR-103):
   passes only if the mean return per trade since 2026-12-29 is above zero with a 95% range that
   excludes zero; otherwise the lane is archived and stopped, with the owner's OK. The meme lanes
   are research, not a path to live.
+- Weekly release (ADR-107): AI and strategy changes to running perps bots merge together on Mondays (UTC), not when ready; bug, safety and owner-requested changes any time. See `CONTRIBUTING.md`.

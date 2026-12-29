@@ -1,12 +1,12 @@
 # Moonbot $500 twin, PAPER ONLY (ADR-069, ADR-075): simulated money, no wallet, no keys, no
 # transactions. A separate account next to configs/meme/moonbot.yaml (its v4 rules) on the same
-# recorder files; the $10,000 Moonbot run is never touched. Own state
+# recorder files; the $10,000 Moonbot run is never touched. RETIRED 2026-12-29 (owner, UD-50,
+# ADR-103): nothing runs it; this file stays so its history reads correctly. Own state
 # (data/state/moonbot-500.json), summary and journal (data/logs/moonbot-500-events.jsonl).
 # v1 (2026-12-15): owner decision UD-43 (card, "Same, plus bigger bets on best setups"): $500,
 # and the entry score sizes each buy from 6% (the weakest qualifying score) to 24% of equity (a
 # perfect score). Stop, take-profits, trail, time stop, costs, filters and signals are copied
-# from moonbot.yaml with their approvals. The filters and signals sections must stay equal to
-# moonbot.yaml's (a test checks it): change both together, and raise this file's version too.
+# from moonbot.yaml v4 with their approvals.
 schema_version: "1.0.0"
 kind: MoonbotConfig
 version: 1

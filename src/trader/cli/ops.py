@@ -89,7 +89,7 @@ def run_watchers(
     Returns:
         tuple[list[Problem], dict[str, Any]]: Problems and the snapshot's ``watchers`` block.
     """
-    from trader.cli.meme import MOONBOT_ACCOUNTS, moonbot_files, moonbot_name
+    from trader.cli.meme import MOONBOT_ACCOUNTS, MOONBOT_RETIRED, moonbot_files, moonbot_name
     from trader.cli.perps import ACCOUNTS, RETIRED, account_paths
 
     root = data_root()
@@ -106,8 +106,9 @@ def run_watchers(
         state, events = account_paths(root, name)
         bots[name] = (events, _has_open(state, "positions"), None)
     moons: list[dict[str, Any]] = []
-    # Reason: Moonbot and its $500 twin (ADR-075) run the same checks on their own files.
     for account in MOONBOT_ACCOUNTS:
+        if account in MOONBOT_RETIRED:
+            continue  # Reason: a stopped account never updates again (ADR-103)
         moon_name = moonbot_name(account)
         state_file, summary_file, log_file = moonbot_files(root, account)
         version, start = _moonbot_spec(moon_name)

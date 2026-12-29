@@ -40,6 +40,7 @@ PROPOSED = {
     "time_stop_min_gain_pct": 20,
     "swap_fee_pct": 1,
     "network_fee_usd": 0.05,
+    "min_liquidity_usd": 50000,  # the synthetic pools here hold $60-80k; v5 ships $300k
 }
 
 
@@ -195,6 +196,7 @@ def test_shipped_settings_are_the_owner_approved_values() -> None:
     assert p.trail_pct_after_tp2 == 35 and p.time_stop_hours == 6
     assert p.time_stop_min_gain_pct == 20
     assert p.swap_fee_pct == 1 and p.network_fee_usd == Decimal("0.05")
+    assert p.version == 5 and p.filters.min_liquidity_usd == 300000  # UD-50
 
 
 def _with_tbd(tmp_path: Path) -> Path:
@@ -469,7 +471,7 @@ def test_a_settings_version_change_archives_the_run(_isolated_data: Path, tmp_pa
     assert (old / "moonbot-events.jsonl").read_text() == '{"type":"OPENED"}\n'
     assert json.loads((old / "moonbot.json").read_text())["version"] == 3
     new = json.loads(state.read_text())
-    assert new["version"] == 4 and new["run_start"] > "2026-12-15T01:19:12"
+    assert new["version"] == 5 and new["run_start"] > "2026-12-15T01:19:12"
     assert not journal.exists() and "archived" in r.output
 
 

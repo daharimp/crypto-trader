@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 from typer.testing import CliRunner
 
 from trader.cli.main import app
@@ -61,21 +60,19 @@ def test_buys_before_the_rule_started_replay_unchanged_and_still_count(tmp_path:
     assert _reasons(_run(old, [_hot("P3", "T1", 28, 1.2)])) == ["coin_already_bought"]
 
 
-@pytest.mark.parametrize("account", ["", "500"])
 def test_a_restart_keeps_the_run_and_its_duplicate_positions(
-    _isolated_data: Path, tmp_path: Path, account: str
+    _isolated_data: Path, tmp_path: Path
 ) -> None:
-    name = f"moonbot-{account}" if account else "moonbot"
-    state = _isolated_data / "state" / f"{name}.json"
+    state = _isolated_data / "state" / "moonbot.json"
     state.parent.mkdir(parents=True)
-    run = {"run_start": _t(0), "journaled_until": _t(26), "version": 4}
+    run = {"run_start": _t(0), "journaled_until": _t(26), "version": 5}
     state.write_text(json.dumps(run))
     feed = _isolated_data / "meme" / "recorder"
     feed.mkdir(parents=True)
     rows = _two_pools() + [_snap("P1", "T1", 26, 1.2), _snap("P2", "T1", 26, 1.2)]
     (feed / "2026-12-15.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     cmd = ["meme", "moonbot", "run", "--config", str(_resolved(tmp_path))]
-    cmd += ["--polls", "1", "--poll-s", "0", "--account", account]
+    cmd += ["--polls", "1", "--poll-s", "0"]
 
     starts = []
     for _ in range(2):  # the second restart must not move the rule's start
@@ -84,7 +81,7 @@ def test_a_restart_keeps_the_run_and_its_duplicate_positions(
         saved = json.loads(state.read_text())
         starts.append(saved.pop("one_buy_per_coin_from"))
         assert saved == run
-        summary = json.loads((state.parent / f"{name}-summary.json").read_text())
+        summary = json.loads((state.parent / "moonbot-summary.json").read_text())
         assert [p["pool"] for p in summary["open"]] == ["P1", "P2"]
     assert starts[0] == starts[1] > _t(26)
     assert not (_isolated_data / "archive").exists()
@@ -93,7 +90,7 @@ def test_a_restart_keeps_the_run_and_its_duplicate_positions(
 def test_the_running_bot_applies_the_saved_start_time(_isolated_data: Path, tmp_path: Path) -> None:
     state = _isolated_data / "state" / "moonbot.json"
     state.parent.mkdir(parents=True)
-    run = {"run_start": _t(0), "journaled_until": "", "version": 4}
+    run = {"run_start": _t(0), "journaled_until": "", "version": 5}
     state.write_text(json.dumps(run | {"one_buy_per_coin_from": _t(1)}))
     feed = _isolated_data / "meme" / "recorder"
     feed.mkdir(parents=True)

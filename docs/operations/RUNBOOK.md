@@ -362,19 +362,24 @@ side. Settings are in `configs/meme/moonbot.yaml` (risk values owner-approved 20
 `moonbot` service refuses to run (exit 3) if a risk value is ever `TBD`. Trades, with the
 checks that passed, are in `data/logs/moonbot-events.jsonl`.
 Each coin is bought at most once per run, whichever pool it trades in (ADR-092).
-A free model reviews the open positions every 30 minutes (60 on the $500 twin) and each buy
+Since v5 (UD-50, ADR-103) it buys only pools of at least $300,000.
+A free model reviews the open positions every 30 minutes and each buy
 just before it fills (ADR-078): it may close, bank part, tighten a stop or skip a buy, never
-widen a stop or add size. Its answers are saved in `data/state/moonbot[-500]-ai.jsonl` so a
+widen a stop or add size. Its answers are saved in `data/state/moonbot-ai.jsonl` so a
 restart replays them; settings are `meme_ai_decisions` in `configs/assistant.yaml` (set an
 account's mode to `off` or `shadow` to stop it acting). When the settings `version`
 changes, the next start archives the old run under `data/archive/moonbot/` and begins anew.
+Coins still open then stay open in the archived summary at their last price; they are not booked
+as sales. The wallet and scam books are relearned from all recorded days, so the follow list
+carries over; keep `data/meme/recorder/` for that.
 The summary's `sprint_study` (ADR-081) shows how quick shadow trades on coins skipped for
 safety would have done (24 variants, $100 each, nothing traded) and how high and fast rugs
 went. The recorder reads held coins' trades every 3 minutes (`watch_trades_every_s` in
 `configs/meme/recorder.yaml`, 0 = off); a creator or scam-wallet sell writes `WALLET_ALERT`
 to the Moonbot journal, without closing anything.
 
-**Wallet-follow lane (ADR-085, paper).** `meme-watch` follows the wallets in
+**Wallet-follow lane (ADR-085, paper).** Frozen until the pass-or-stop review on 2027-02-28
+(UD-50, ADR-103): only bug and safety fixes. `meme-watch` follows the wallets in
 `data/state/meme-follow-wallets.json` (Moonbot rewrites it every 5 minutes) plus
 `extra_wallets` in `configs/meme/watch.yaml`, through the public Solana RPC (no key), and writes
 `data/meme/watch/<day>.jsonl`; its heartbeat is `data/state/meme-watch.json`. `follow` copies
@@ -426,13 +431,27 @@ balance $10,000, markets BTC ETH XRP SOL HYPE ZEC.
 
 ## 2h. $500 small-account twins (ADR-075, 2026-12-15)
 
+> **Moonbot's `500` was retired on 2026-12-29 (owner, UD-50, ADR-103).** After the deploy the
+> watchdog's `retire.sh` archives its run, stops the container and removes it, with no manual step.
+> Your phone gets `moonbot-500 is retired: ...`. To check it on the server:
+>
+> ```bash
+> cat data/ops/retired.txt
+> cat data/archive/moonbot-500/*/archive.json     # sizes, checksums, final totals
+> docker ps -a --filter label=com.docker.compose.service=moonbot-500   # empty when done
+> ```
+>
+> If the archive fails you get an alert, the bot keeps running and it tries again every 15
+> minutes. The dashboard keeps showing the final account. To retire another bot, take it out of
+> `docker-compose.yml`, `common.sh` and `health.py`, and add it to `retire.sh`.
+
 Four extra paper accounts rehearse a $500 live start: `main-500`, `degen-500`,
 `spot-perps-500` and Moonbot's `500`. They start by themselves: the watchdog's
 `start_new.sh` creates each new service within 15 minutes of the deploy. Nothing to reset;
 the $10,000 runs are untouched. Check them with:
 
 ```bash
-docker compose ps perps-main-500 perps-degen-500 perps-spot-perps-500 moonbot-500
+docker compose ps perps-main-500 perps-degen-500 perps-spot-perps-500
 docker compose run --rm cli perps paper status --account main-500
 docker compose run --rm cli meme moonbot status --account 500
 ```

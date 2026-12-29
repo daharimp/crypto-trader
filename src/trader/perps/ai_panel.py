@@ -26,6 +26,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from . import rule_basis
 from .ai_decisions import SYSTEM, AiAnswer, Ask, PanelSettings
 
 # (system, payload, models, schema) -> (answer or None, model, requests made, why skipped)
@@ -60,13 +61,18 @@ class MacroView(BaseModel):
     summary: str = Field(max_length=800)
 
 
-CHALLENGER = """You are the CHALLENGER on a paper crypto trading panel (no real money). Another
+CHALLENGER = (
+    """You are the CHALLENGER on a paper crypto trading panel (no real money). Another
 model proposed the calls in `proposal`. For every call that is not `hold`, make the strongest
 honest case AGAINST it from the facts (trend, R, distance to the next take-profit, recent
 bars, volatility): what does it give up, what is it reacting to that may be noise? A skip of
 an entry that argues with the trend rule's direction (longer trend, 200-bar average, macro
 regime) gives up a trade the rule takes on purpose: rate that objection 3. Rate each
-objection 0 (none) to 3 (decisive). Do not invent facts; if a call is sound, say so with 0."""
+objection 0 (none) to 3 (decisive). Do not invent facts; if a call is sound, say so with 0.
+
+"""
+    + rule_basis.PROMPT
+)
 
 MACRO = """You are the MACRO ANALYST on a paper crypto trading panel (no real money). From the
 headlines and the Crypto Fear & Greed index given, judge the political, regulatory, monetary

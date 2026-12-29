@@ -110,6 +110,10 @@ def test_the_hold_study_grades_a_sale_made_by_the_checks() -> None:
     for e in [_buy(0), _price(3, 1.0), _price(1803, 1.5), _price(1823, 1.3)]:
         study.on_event(e, lane.step(e))
     assert study.live["M1"].row["reason"] == "hold_price"
+    for s in range(1843, 9200, 20):
+        study.on_event(e := _price(s, 1.3), lane.step(e))
+    assert study.rows[0]["limit_x"] == pytest.approx(1.5 / 1.01, abs=0.01)
+    assert list(study.summary()["groups"]) == ["extended/hold_price/unclear"]
 
 
 def test_a_restart_keeps_past_sales_and_saves_the_start_once(_isolated_data: Path) -> None:

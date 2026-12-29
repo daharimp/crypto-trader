@@ -22,6 +22,8 @@ moving coins did about the same. Holding after a followed wallet sold did not sh
    ADR-093), because a restart replays the run. The settings `version` stays 1: a change would
    archive and restart the run, and the owner chose no reset.
 4. The hold study also follows `hold_price` and `hold_pool` sales, so the two checks get graded.
+   Sales after an adaptive hold form their own groups (`extended/...`), with the price at minute 30
+   as `limit_x`.
 
 ## Consequences
 

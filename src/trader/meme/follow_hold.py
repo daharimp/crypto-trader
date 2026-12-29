@@ -209,7 +209,9 @@ class HoldStudy:
             while now - ticks[0][0] > WINDOW_S:
                 ticks.popleft()
         for r in lane_rows:
-            if r["type"] == "CLOSED":
+            if r["type"] == "HOLD_EXTENDED" and r["mint"] in self.opened:
+                self.opened[r["mint"]] = {**self.opened[r["mint"]], "limit_price": r["price"]}
+            elif r["type"] == "CLOSED":
                 self._on_close(r, now)
         tracked = [m for m, s in self.live.items() if s.tracked]
         for gone in self.clock.tick(ts, mint, tracked):
@@ -237,7 +239,7 @@ class HoldStudy:
         tokens = at_open * max(1 - sum(pcts[: r["steps"]]) / 100, 0.0)
         sale = _Sale(
             mint=mint,
-            row={**r, **self._label(ticks, liq, peak)},
+            row={**r, **self._label(ticks, liq, peak), "limit_price": buy.get("limit_price")},
             at=now,
             price=r["price"],
             liquidity=liq,
@@ -375,6 +377,8 @@ class HoldStudy:
                 "holders_kept": None if kept is None else round(kept, 4),
                 "held_min": round((s.at - _s(r["opened"])) / 60, 1),
                 "sale_x": round(s.price / s.entry, 4),
+                # Price at the 30-minute limit when the lane held on past it (ADR-100), else None.
+                "limit_x": round(r["limit_price"] / s.entry, 4) if r["limit_price"] else None,
                 "tracked": s.tracked,
                 "results": results,
                 "path": s.path,
@@ -396,10 +400,13 @@ class HoldStudy:
     def _groups(self) -> dict[str, Any]:
         groups: dict[str, list[dict[str, Any]]] = {}
         for r in self.rows:
-            groups.setdefault(f"{r['reason']}/{r['state']}", []).append(r)
+            # Reason: a sale after an adaptive hold is a later sale; mixed with the 30-minute ones
+            # it would blur the numbers the owner decided on (UD-48).
+            name = f"{'extended/' if r['limit_x'] else ''}{r['reason']}/{r['state']}"
+            groups.setdefault(name, []).append(r)
             if r["state"] == "flat_steady" and r["holders_kept"] is not None:
                 who = "holding" if r["holders_kept"] >= HOLDERS_KEPT else "selling"
-                groups.setdefault(f"{r['reason']}/flat_steady/holders_{who}", []).append(r)
+                groups.setdefault(f"{name}/holders_{who}", []).append(r)
         return {
             name: {"sales": len(rows), "variants": [_score(v.name, rows) for v in VARIANTS]}
             for name, rows in sorted(groups.items())

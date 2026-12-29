@@ -4,6 +4,9 @@ Run weekly on the server by ``scripts/ops/weekly_audit.sh``. It fetches the late
 Kraken candles into ``data/candles/kraken/``, replays each running paper perps account's rules
 against a few alternatives, and writes ``data/reports/audit/weekly-<day>.json`` and ``.md``.
 It never edits a setting, resets a run or places an order.
+
+``trader audit scoreboard`` (ADR-105) compares each AI account with its rules-only copy; the
+same script runs it once a day.
 """
 
 from __future__ import annotations
@@ -84,3 +87,16 @@ def weekly(
     typer.echo(f"audit written: {j} and {m}")
     for a in report["accounts"]:
         typer.echo(f"{a['account']}: {a.get('proposal_reason') or a.get('error')}")
+
+
+@app.command("scoreboard")
+def scoreboard() -> None:
+    """Compare each AI account with its rules-only copy and write the scoreboard (ADR-105)."""
+    from trader.perps import scoreboard as sb
+    from trader.perps.ai_authority import SHADOWS
+
+    root = data_root()
+    pairs = {name: (ACCOUNTS[name][1], copy) for name, copy in SHADOWS.items()}
+    report = sb.build(root / "logs", pairs, datetime.now(UTC))
+    j, m = sb.write(report, root / "reports" / "audit")
+    typer.echo(f"scoreboard written: {j} and {m}")

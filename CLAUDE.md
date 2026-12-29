@@ -59,6 +59,8 @@ The daily scheduled review also checks the AI step on every perps bot, from the 
 - How often it was asked and how often it was refused, skipped or failed: `AI_DECISION` with
   `refused`, and `AI_DECISION_SKIPPED` (reason: budget, provider error, empty answer). Name
   the failing model.
+- Use the scoreboard (`reports/audit/scoreboard.md`, ADR-105) for AI against rules, never raw
+  since-start gaps, and call a result only where it says "readable yet? yes".
 - Closed-trade results (count, win rate, net P&L, average R) before and after each bot's
   `SETTINGS_CHANGED` line that turned the AI on, never split by deploy time.
 - Proposals: changes to the AI prompt, `ask_from_r`, `follow_bars`, `daily_call_budget` or the

@@ -12,6 +12,7 @@ Past data, not a forecast.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import sys
 from datetime import datetime
@@ -64,7 +65,7 @@ def spearman(x: np.ndarray, y: np.ndarray) -> tuple[float, float]:
 def main(data: Path, cache: Path, account: str, window: str) -> None:
     """Print one JSON line: factor -> [rank correlation, t, trades]."""
     file, tf = x39.ACCOUNTS[account]
-    params = load_perps_params(None, file)
+    params = dataclasses.replace(load_perps_params(None, file), **x45.SIZES)
     feed = lib.build_feed(data, tf, list(COINS), cache)
     sig = x39.completed_only(feed) if params.trend_read == "closed" else feed.signals()
     cls = x39.ScoredAccount

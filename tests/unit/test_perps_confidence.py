@@ -194,12 +194,13 @@ def test_an_account_without_a_range_ignores_a_score() -> None:
 
 
 # --- the setting -----------------------------------------------------------------------------
-def test_every_shipped_account_sizes_by_setup_score_from_8_to_16_pct() -> None:
+def test_every_shipped_account_sizes_by_setup_score() -> None:
     # UD-41: the owner chose "% based on how good the setup is" on all three bots.
+    # UD-49: half of that on main and degen, after a choppy week.
     for name in SHIPPED[:3]:  # top10.yaml is retired (ADR-063) and keeps no range
         p = load_perps_params(SHIPPED_CONFIGS, name)
-        assert p.min_collateral_per_position_pct == D(8)
-        assert p.max_collateral_per_position_pct == D(16)
+        assert p.min_collateral_per_position_pct == (D(8) if "spot" in name else D(4))
+        assert p.max_collateral_per_position_pct == (D(16) if "spot" in name else D(8))
         assert settings_summary(p)["min_collateral_pct"] is not None
 
 

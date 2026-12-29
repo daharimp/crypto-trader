@@ -37,7 +37,7 @@ BUFFERS = (Decimal(3), Decimal(4))
 
 def boot(data: Path, cache: Path, window: str) -> None:
     """Sharpe of both arms and a 90% range of the gain."""
-    params = load_perps_params(None, FILE)
+    params = dataclasses.replace(load_perps_params(None, FILE), **x45.SIZES)
     feed = lib.build_feed(data, "1h", list(x45.COINS), cache)
     sig, cls = x39.completed_only(feed), x39.ScoredAccount
     cls.parts, cls.sig = {m: x39.score_parts(data, m) for m in x45.COINS}, sig
@@ -76,7 +76,7 @@ def session(data: Path, start: datetime, end: datetime) -> None:
             d = days.setdefault(day, [day, o, h, lo, c, 1.0])
             d[2], d[3], d[4] = max(d[2], h), min(d[3], lo), c
         series[m, "1d"] = list(days.values())
-    params = load_perps_params(None, FILE)
+    params = dataclasses.replace(load_perps_params(None, FILE), **x45.SIZES)
     out: dict[str, object] = {"from": str(start.date()), "to": str(end.date())}
     for b in BUFFERS:
         p = dataclasses.replace(params, liquidation_buffer_daily_moves=b)

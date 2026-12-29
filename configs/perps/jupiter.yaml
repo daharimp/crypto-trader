@@ -53,9 +53,17 @@
 # file's stop, size range and ladder. A rules-only copy (account main-rules, this file without the
 # AI) runs next to it; authority is pulled back for the rest of the run once this account trails
 # the copy by 5 points of return. Sizes, stops, leverage and ladder unchanged; the run continues.
+# v19 (2026-12-29): owner decision UD-49 (card, 2026-12-29 01:17 UTC, "Halve both bots"), after both
+# bots lost about a quarter of their equity in a choppy week: each position posts 4-8% of equity
+# instead of 8-16%, still picked by the setup score (ADR-102, EXP-2026-045: about the same Sharpe,
+# shallower drops, lower returns in most windows). Stops, leverage and ladder unchanged. The run
+# continues; open trades keep their size; the change is journaled as SETTINGS_CHANGED.
+# A stopped trade now costs about 1.2-2.4% of equity plus any gap (the stop note below is older).
+# The 30-day flip posts the smallest size, so it goes from 8% to 4%. The main-rules and main-hybrid
+# accounts read this file and change too.
 schema_version: "1.0.0"
 kind: PerpsConfig
-version: 18
+version: 19
 venue: generic_perps
 mode: paper
 starting_collateral_usd: {value: 10000, status: approved, ref: UD-40, approved_by: owner, approved_on: "2026-12-15", note: 'owner: "I want 10,000 in each account" (was $2,500)'}
@@ -75,8 +83,8 @@ risk:
   max_leverage: {value: 25, status: approved, ref: UD-23, approved_by: owner, approved_on: "2026-11-02"}
   target_leverage: {value: 25, status: approved, ref: UD-27, approved_by: owner, approved_on: "2026-11-12", note: "ceiling for the assessed opening leverage; raised from 12 so a calm market can open higher"}
   liquidation_buffer_daily_moves: {value: 4, status: approved, ref: UD-26, approved_by: owner, approved_on: "2026-11-12", note: "each new position opens at the leverage that keeps liquidation this many typical daily moves (30-day) away, never above target_leverage"}
-  max_collateral_per_position_pct: {value: 16, status: approved, ref: UD-41, approved_by: owner, approved_on: "2026-12-15", note: "largest position: 6 coins x 16% = 96% of equity; the setup score (ADR-054) picks the size between min and this"}
-  min_collateral_per_position_pct: {value: 8, status: approved, ref: UD-41, approved_by: owner, approved_on: "2026-12-15", note: 'owner: "% based on how good the setup is"; the weakest setup posts this much'}
+  max_collateral_per_position_pct: {value: 8, status: approved, ref: UD-49, approved_by: owner, approved_on: "2026-12-29", note: "largest position (was 16%, UD-41); the setup score (ADR-054) picks the size between min and this"}
+  min_collateral_per_position_pct: {value: 4, status: approved, ref: UD-49, approved_by: owner, approved_on: "2026-12-29", note: "the weakest setup posts this much (was 8%, UD-41)"}
   stop_loss_pct_of_collateral: {value: 30, status: approved, ref: UD-32, approved_by: owner, approved_on: "2026-11-22", note: "owner: keep both stops around 20-30% (was 50%, UD-31); with the buffer of 4 daily moves the stop sits about 1.2 typical daily moves from entry, so a losing trade costs about 3% of equity (10% collateral x 30%) plus any gap; this distance is 1R for the ladder; after a stop that market waits for the next UTC day"}
   take_profit_1_r: {value: 2, status: approved, ref: UD-36, approved_by: owner, approved_on: "2026-12-11", note: "owner: secure gains sooner; TP1 at 2R closes 25% and moves the stop to breakeven, fees covered (ADR-045, EXP-2026-029)"}
   take_profit_1_close_pct: {value: 25, status: approved, ref: UD-32, approved_by: owner, approved_on: "2026-11-22", note: "% of the opening size closed at TP1 (ADR-045)"}

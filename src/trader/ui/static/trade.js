@@ -30,7 +30,7 @@
   function describe(m, d) {
     if (m.kind === 'ai') {
       const what = m.refused ? `refused by the risk code: ${m.refused}` : m.applied ? 'carried out' : 'no change';
-      const verb = `${VERBS[m.action] || m.action}${num(m.close_pct) ? ` ${num(m.close_pct)}%` : ''}${m.stop_price ? ` to ${usd(num(m.stop_price), d)}` : ''}`;
+      const verb = `${VERBS[m.action] || m.action}${num(m.close_pct) ? ` ${num(m.close_pct)}%` : ''}${m.stop_price ? `${m.action === 'take_profit' ? ', stop' : ''} to ${usd(num(m.stop_price), d)}` : ''}`;
       return { title: `AI said ${verb}`, sub: `${what}${m.price ? ` · price ${usd(num(m.price), d)}` : ''}`, more: m.reason || '' };
     }
     if (m.kind === 'take_profit') return { title: m.by === 'AI' ? 'AI banked part of the position' : `Take-profit ${m.step} filled`, sub: `at ${usd(num(m.price), d)}${m.net_usd ? ` · ${signed(num(m.net_usd))} after fees` : ''}` };

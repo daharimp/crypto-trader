@@ -427,15 +427,17 @@ def apply(
         held = acct.positions.get(c.market)
         # Reason: R is read before the call can close the position; the grade needs it.
         unit = None if held is None else r_unit(acct, c.market)
-        # Reason: the bank stands even when the stop named with it may not move (ADR-108).
-        bank_stop = why is None and c.action == "take_profit" and c.stop_price is not None
-        stop_why = _stop_refusal(acct, c, fills) if bank_stop else None
         done = why is None and mode == "act" and c.action != "hold"
         if done:
             assert q is not None
             _do(acct, c, q, fills, now, clock, skipped, steer)
-        extra = {}
-        if bank_stop and done and c.market in acct.positions:
+        extra: dict[str, Any] = {}
+        if done and c.action == "take_profit" and c.stop_price and c.market in acct.positions:
+            # Reason: "bank half and move the stop to breakeven" is one answer; the stop used to
+            # be dropped without a word (ADR-108). The bank stands even if the stop may not move.
+            stop_why = _stop_refusal(acct, c, fills)
+            if stop_why is None:
+                acct.positions[c.market].moved_stop = c.stop_price
             extra = {"stop_moved": stop_why is None, "stop_refused": stop_why}
         acct._log(
             now,
@@ -562,10 +564,6 @@ def _do(
         acct._close_part(m, c.close_pct / HUNDRED, fills[m], now, "AI")
         if m in acct.positions:
             acct.positions[m].ai_banks += 1
-            # Reason: "bank half and move the stop to breakeven" is one answer. The stop used to
-            # be dropped without a word (ADR-108); it moves only if it is tighter.
-            if c.stop_price is not None and _stop_refusal(acct, c, fills) is None:
-                acct.positions[m].moved_stop = c.stop_price
 
 
 def step(

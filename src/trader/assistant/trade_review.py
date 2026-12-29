@@ -112,9 +112,10 @@ def excursions(trade: dict[str, Any], window: list[list[Any]], bar_hours: int) -
 
 
 STOP_NOTE = (
-    "Every perps trade opens with a stop. stop_price on an AI_DECISION event is set only when "
-    "the AI moved the stop (tighten_stop); null there means the stop did not change, not that "
-    "there was none. After a ladder take-profit the code moves the stop toward the entry."
+    "Every perps trade opens with a stop. stop_price on an AI_DECISION event is the stop "
+    "the AI asked for: it moved on an applied tighten_stop, and on a take_profit only where "
+    "stop_moved is true. Null there means the stop did not change, not that there was none. "
+    "After a ladder take-profit the code moves the stop toward the entry."
 )
 
 

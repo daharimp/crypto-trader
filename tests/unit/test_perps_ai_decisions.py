@@ -111,6 +111,20 @@ def test_a_bank_stands_when_its_stop_may_not_move() -> None:
     assert p.size_usd < size
 
 
+def test_the_journal_matches_the_stop_when_the_bank_shifts_it_by_a_cent() -> None:
+    """The stop is judged once, after the bank, so journal and account cannot disagree."""
+    for i in range(200):
+        a = PaperPerpsAccount.start(fixture_params(**LADDER), T0)
+        assert a.open("SOL", PerpSide.SHORT, M, T0).approved
+        fills, p = _up(a, "1.5"), a.positions["SOL"]
+        old = a.stop_price(p)
+        assert old is not None
+        asked = (old - D(i - 100) / 100_000).quantize(D("0.00001"))
+        qs = ai.questions(a, {"SOL": PerpSide.SHORT, "ETH": None}, fills, D(1), T0)
+        ai.apply(a, _answer(_bank(asked, 33)), qs, fills, T0, T0, "act", "m")
+        assert a.events[-1]["stop_moved"] is (p.moved_stop == asked)
+
+
 def test_a_bank_for_a_held_coin_that_was_not_asked_about_is_refused() -> None:
     a = _acct()
     p = a.positions["SOL"]

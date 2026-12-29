@@ -106,6 +106,10 @@ def parse_change(text: str) -> tuple[str, Change]:
     """Split ``name:key=value,key=value``."""
     name, _, rest = text.partition(":")
     pairs = [p.partition("=") for p in rest.split(",")]
+    if "|" in name or "\n" in name:
+        raise ValueError(
+            f"a change's name goes into a table row, so no '|' or line break: {name!r}"
+        )
     if not name.strip() or any(not k.strip() or not v.strip() for k, _, v in pairs):
         raise ValueError(f"write a change as name:key=value[,key=value], got {text!r}")
     return name.strip(), {k.strip(): v.strip() for k, _, v in pairs}
@@ -165,13 +169,35 @@ def largest_size(drop: Callable[[int], float], limit: float) -> int | None:
     return low or None
 
 
-def open_forward(ledger: Path, account: str, name: str, change: Change, end: datetime) -> None:
+def same_settings(cfg: PerpsConfigFile, a: Change, b: Change) -> bool:
+    """Whether two changes give the same account, however they are written (0.5, 0.50, 5e-1)."""
+    if a == b:
+        return True
+    try:
+        return changed(cfg, a) == changed(cfg, b)
+    except ValueError:  # an old row that today's file no longer accepts
+        return False
+
+
+def open_forward(
+    ledger: Path, cfg: PerpsConfigFile, account: str, name: str, change: Change, end: datetime
+) -> None:
     """Record the one look a candidate gets at the sealed window; refuse a second one."""
-    settings = " ".join(f"{k}={v}" for k, v in sorted(change.items()))
+    row_change = dict(change)
+    if row_change.pop("size", None):
+        # Reason: a multiple means another bet once the file's own size changes (as in ADR-102).
+        p = changed(cfg, change)
+        for k in SIZE_KEYS:
+            if (pct := getattr(p, k)) is not None:
+                row_change[k] = f"{pct.normalize():f}"
+    settings = " ".join(f"{k}={v}" for k, v in sorted(row_change.items()))
     text = ledger.read_text(encoding="utf-8")
     for line in text.partition("## Sealed window openings")[2].splitlines():
         cells = [c.strip() for c in line.strip("|").split("|")]
-        if len(cells) > 3 and cells[1] == account and (cells[2] == name or cells[3] == settings):
+        if len(cells) < 4 or cells[1] != account:
+            continue
+        earlier = {k: v for k, _, v in (p.partition("=") for p in cells[3].split())}
+        if cells[2] == name or same_settings(cfg, earlier, change):
             raise ValueError(f"the sealed window was already opened for this candidate: {line}")
     row = f"| {datetime.now(UTC):%Y-%m-%d} | {account} | {name} | {settings} | {end:%Y-%m-%d} | |"
     ledger.write_text(f"{text.rstrip()}\n{row}\n", encoding="utf-8")
@@ -186,7 +212,16 @@ class Replayer:
         self.coins = tuple(coins or [m.market for m in self.cfg.markets])
         x39.COINS = self.coins  # type: ignore[assignment]
         self.feed = lib.build_feed(data, tf, self.coins, data / "cache")
-        self.end = self.feed.times[-1] + base.STEP[tf]
+        start, need = x45.WINDOWS["dev"][0], x45.WINDOWS["hold"][1]
+        times = self.feed.times
+        if not times or times[0] > start or times[-1] < need:
+            # Reason: a half-empty window would still print a full-looking yearly return.
+            have = f"{times[0]:%Y-%m-%d} to {times[-1]:%Y-%m-%d}" if times else "nothing"
+            raise ValueError(
+                f"the candles ({have}) do not cover {start:%Y-%m-%d} to {need:%Y-%m-%d}; "
+                "run research/fetch_history.py"
+            )
+        self.end = times[-1] + base.STEP[tf]
         self.windows = {
             "dev": x45.WINDOWS["dev"],
             "hold": x45.WINDOWS["hold"],
@@ -292,7 +327,7 @@ def main(argv: list[str]) -> int:
             if rep.end <= SEAL:
                 raise ValueError(f"no candles after {SEAL:%Y-%m-%d} yet; nothing was opened")
             rep.windows = {"forward": (SEAL, rep.end)}
-            open_forward(LEDGER, a.account, *next(iter(changes.items())), rep.end)
+            open_forward(LEDGER, cfg, a.account, *next(iter(changes.items())), rep.end)
     except PerpsConfigUnresolvedError as e:
         print(e, file=sys.stderr)
         return 3

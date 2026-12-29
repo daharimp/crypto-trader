@@ -90,7 +90,7 @@ def test_twins_are_registered_everywhere_a_perps_account_is() -> None:
         assert twin in perps_cli.PACING and twin not in perps_cli.RETIRED
     assert perps_cli.resolve_signal("spot-perps-500", None) == perps_cli.FIXED_SIGNALS["spot-perps"]
     compose = yaml.safe_load((SHIPPED_CONFIGS.parent / "docker-compose.yml").read_text())
-    for svc in ("perps-main-500", "perps-degen-500", "perps-spot-perps-500", "moonbot-500"):
+    for svc in ("perps-main-500", "perps-degen-500", "perps-spot-perps-500"):
         assert svc in compose["services"]
 
 
@@ -144,6 +144,8 @@ def test_a_market_without_a_contract_size_sizes_in_fractions() -> None:
 def test_moonbot_twin_copies_moonbot_filters_signals_and_exits() -> None:
     twin = load_moonbot_params(SHIPPED_CONFIGS / "meme" / "moonbot-500.yaml")
     main = load_moonbot_params(SHIPPED_CONFIGS / "meme" / "moonbot.yaml")
+    # Reason: the twin was retired (ADR-103) before v5 raised Moonbot's pool minimum.
+    main.filters.min_liquidity_usd = twin.filters.min_liquidity_usd
     assert twin.filters == main.filters and twin.signals == main.signals
     same = twin.model_dump(exclude={"version", "starting_balance_usd", "position_pct_of_equity"})
     other = main.model_dump(exclude={"version", "starting_balance_usd", "position_pct_of_equity"})

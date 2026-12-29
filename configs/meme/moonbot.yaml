@@ -11,9 +11,13 @@
 # v4 (2026-12-15): owner changed the entry rule: market signals first, wallets as extra weight
 # (ADR-070), and the rug scout flags early dumpers (ADR-071). Only the filters and the new
 # ``signals`` section change; no risk value changes.
+# v5 (2026-12-29): owner decision UD-50 (card, "Approve, freeze and trim"): "Moonbot buys only
+# pools over $300k" (ADR-103). min_liquidity_usd 50000 -> 300000; no risk value changes. The
+# version change archives the v4 run and starts a new one at $10,000.
+# This lane is research, not a path to live trading.
 schema_version: "1.0.0"
 kind: MoonbotConfig
-version: 4
+version: 5
 mode: paper
 risk:
   starting_balance_usd: {value: 10000, status: approved, ref: UD-39, approved_by: owner, approved_on: "2026-12-15", note: "owner: raise the paper value to 10,000"}
@@ -34,7 +38,7 @@ costs:
 # Which coins are eligible. Research settings, not risk values (ADR-069).
 filters:
   min_age_min: 20
-  min_liquidity_usd: 50000
+  min_liquidity_usd: 300000  # UD-50
   max_run_up_x: 5
   require_mint_revoked: true
   require_freeze_revoked: true

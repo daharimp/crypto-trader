@@ -1,7 +1,8 @@
 """EXP-2026-048: does closing a trade on two or more warning flags help? (daily review, 2026-12-29)
 
 On 2026-12-29 main and degen ran their first day on full AI authority. The AI closed four trades
-and banked parts of two more, each time giving "two flags" as the reason: the flags of
+and banked part of one four times; seven of the eight calls gave two warning flags as the reason:
+the flags of
 ``trader.perps.position_check`` (momentum no longer with the trade; volume against it at least 1.5x
 the volume with it; a confirmed setup the other way; the setup it opened on no longer holds). The
 prompt says "several flags together ... mean the trade is invalidated: close it (or bank and
@@ -22,7 +23,8 @@ PASS RULE (written before any run; per account). A cell passes only if all hold 
 3. ``recent`` does not end lower; 4. its mean Sharpe gain over dev and hold beats at least 9 of
 10 time-shifted copies. "hold" was used by 20+ earlier experiments, so it is not a clean test.
 
-SECOND READING (also fixed before the runs): over every bar a BASE trade is held, the move in the
+SECOND READING (also fixed before the runs; the first main run divided by the moved stop instead
+of the first one, which is corrected here and does not touch the cells): over every bar a BASE trade is held, the move in the
 trade's favour over the next 24 hours, in R, by the number of flags up. If two flags mean the
 trade is invalidated, the average after them should be below zero and below the rest.
 
@@ -90,6 +92,8 @@ class FlagAccount(x39.ScoredAccount):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.entry_ok: dict[str, tuple[datetime, bool]] = {}
+        # Reason: R is the first stop's distance; a stop moved to entry would make it near zero.
+        self.first_risk: dict[str, float] = {}
 
     def count(self, market: str, bar: datetime) -> int:
         """Flags up on an open trade at this bar, the entry-setup one included."""
@@ -104,7 +108,7 @@ class FlagAccount(x39.ScoredAccount):
         p = self.positions.get(market)
         if p is not None and p.side == target:
             n = self.count(market, bar)
-            r = float(abs(p.entry_price - (self.stop_price(p) or p.entry_price)) / p.entry_price)
+            r = self.first_risk.get(market, 0.0)
             type(self).held_bars.append((market, now, n, p.side, r))
             ahead = pnl_usd(p.side, p.size_usd, p.entry_price, marks[market]) > 0
             need = 3 if self.cell == "CLOSE3" else 2
@@ -122,6 +126,8 @@ class FlagAccount(x39.ScoredAccount):
         if q is not None and q.opened_at == now:
             ok = self.flags[market].get(bar, {}).get(q.side, (0, False))[1]
             self.entry_ok[market] = (now, ok)
+            stop = self.stop_price(q)
+            self.first_risk[market] = 0.0 if stop is None else float(abs(stop / q.entry_price - 1))
 
 
 _REP: replay_bot.Replayer | None = None
@@ -192,8 +198,12 @@ def main(argv: list[str]) -> int:
     with ProcessPoolExecutor(a.jobs, mp_context=fork) as pool:
         done = list(pool.map(job, todo))
     by: dict[tuple[str, str], list[dict[str, float]]] = defaultdict(list)
-    print(f"{a.account} config v{rep.cfg.version}, coins {','.join(rep.coins)}, to {rep.end:%Y-%m-%d %H:%M}")
-    print(f"{'cell':<9}{'window':<8}{'%/yr':>8}{'Sharpe':>8}{'max DD':>8}{'trades':>8}{'acts':>7}{'end $':>9}")
+    print(
+        f"{a.account} config v{rep.cfg.version}, coins {','.join(rep.coins)}, to {rep.end:%Y-%m-%d %H:%M}"
+    )
+    print(
+        f"{'cell':<9}{'window':<8}{'%/yr':>8}{'Sharpe':>8}{'max DD':>8}{'trades':>8}{'acts':>7}{'end $':>9}"
+    )
     for (c, w, days), (s, held) in zip(todo, done, strict=True):
         by[c, w].append(s)
         if days:

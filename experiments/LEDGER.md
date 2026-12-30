@@ -62,7 +62,7 @@ Prices to 2026-11 unless stated. Details: `research/EXP-2026-<n>-*`; 034 and lat
 | 045 | twelve chop and volatility responses | 2020-2026 | none passes |
 | 046 | checking for trades more often than every 4h | 2020-2026 | none passes |
 | 047 | 1h and 4h candles together | 2020-2026 | none passes |
-| 048 | closing or banking when two or three warning flags are up | 2020-2026 | none passes; flagged trades still gain on average |
+| 048 | closing or banking when two or three warning flags are up | 2020-2026 | none passes; closing is much worse, banking half while ahead trades return for a smaller drawdown |
 | - | low-leverage blended-speed trend book (gap review, 2026-12-29) | 2020-2026 | fails: Sharpe below main and below its own control |
 | - | smaller size after account drawdowns (gap review, 2026-12-29) | 2020-2026 | fails: a smaller constant size does better |
 | - | trying out the replay command (2026-12-29): main stop 25%; degen buffer 4; degen half size; all against the 8-16% size of that day | 2020-2026 | all fail the default rule; nothing proposed (half size went live by the owner's choice, ADR-102) |

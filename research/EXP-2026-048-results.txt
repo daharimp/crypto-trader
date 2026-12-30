@@ -1,18 +1,27 @@
 EXP-2026-048 results (2026-12-30). Does closing a trade on two or more warning flags help?
-Coins BTC ETH SOL; real PaperPerpsAccount; live configs (4-8% size); rules only. Cells, pass rule and
-what is not modelled: research/run_exp048.py, committed before the runs.
+Coins BTC ETH SOL; real PaperPerpsAccount; live configs (4-8% size); rules only. Pass rule and what
+is not modelled: research/run_exp048.py. The first four cells and the pass rule were committed before
+the runs; after them the unit R of the 24h table was corrected (first stop, not the moved one) and
+HALF2P was added on the independent reviewer's finding.
 Candles: Binance spot klines (public archive). Past data, not a forecast.
 
-RESULT: none of the 8 account-and-cell pairs passes; every one lowers Sharpe in dev and in hold.
+RESULT: none of the 10 account-and-cell pairs passes.
 - Closing on 2+ flags (CLOSE2) turns main from 92 / 71 %/yr (dev / hold) to -1 / -9, and degen from
-  105 / 34 to -56 / -58, with more than twice the trades.
-- Two flags do not mark a broken trade: over the next 24 hours those trades still gained on average
-  (main +0.075R / +0.048R, degen +0.089R / +0.049R, dev / hold), about the same as with 0 or 1 flag.
-- Two flags are common: a third of all bars a trade is held.
-- Banking half (HALF2) cut drawdown on degen and, in both windows, on main, but gave up most of the
-  return and Sharpe.
-- CLOSE3 ends higher in `recent` on degen; that is five weeks, and it loses in both long windows.
-- The AI also reads news, levels and its own record, so this tests the habit, not the AI.
+  105 / 34 to -56 / -58, with more than twice the trades. All six CLOSE pairs trail holding on Sharpe
+  and on drawdown in both long windows.
+- Two flags do not mark a broken trade: over the next 24 hours those trades still moved in favour on
+  average (main +0.075R / +0.048R, degen +0.089R / +0.049R, dev / hold), about the same as with 0 or 1
+  flag. This is a price move, before stops, targets and fees; in `recent` it is about zero.
+- Two flags are common: about a third of all bars a trade is held.
+- Banking half only while ahead (HALF2P, the form the live bot allows) is a trade-off, not a loser:
+  drawdown is 6 to 17 points smaller in every long window, Sharpe is lower in three of the four and
+  higher on main in hold (1.15 to 1.28), and the yearly return is lower in all four.
+- The flags hold some timing: CLOSE3 and CLOSE2P on degen beat all 10 time-shifted copies, and CLOSE2P
+  on main 9 of 10. Acting on them still trailed holding.
+- In `recent` (five weeks) degen CLOSE3, HALF2 and HALF2P end higher than holding.
+- A closed coin waits for the next UTC day here. Live, a full-authority AI may reopen it the same day, so
+  the CLOSE cells can overstate the cost. The AI also reads news, levels and its own record: this
+  tests the habit, not the AI.
 
 main config v19, coins BTC,ETH,SOL, to 2026-12-29 00:00
 cell     window      %/yr  Sharpe  max DD  trades   acts    end $
@@ -49,10 +58,14 @@ CLOSE2P  recent     -10.1    0.20    21.0      52     27     9898
 HALF2    dev         21.2    0.74    35.7    1178   1396    18697
 HALF2    hold        32.7    0.94    44.9    1075   1312    22694
 HALF2    recent     -33.2   -0.90    13.3      26     41     9620
+HALF2P   dev         36.8    0.98    35.9    1178    862    27660
+HALF2P   hold        57.2    1.28    41.8    1075    831    37045
+HALF2P   recent      -9.6    0.03    16.6      26     24     9903
 CLOSE2: mean Sharpe gain -1.09, beats 8 of 10 shifted copies (their mean -1.32): FAIL (dev Sharpe, dev drawdown, hold Sharpe, hold drawdown, recent ends lower, no better than the shifted copies)
 CLOSE3: mean Sharpe gain -0.31, beats 5 of 10 shifted copies (their mean -0.29): FAIL (dev Sharpe, dev drawdown, hold Sharpe, hold drawdown, recent ends lower, no better than the shifted copies)
 CLOSE2P: mean Sharpe gain -0.67, beats 9 of 10 shifted copies (their mean -0.86): FAIL (dev Sharpe, dev drawdown, hold Sharpe, hold drawdown, recent ends lower)
 HALF2: mean Sharpe gain -0.44, beats 0 of 10 shifted copies (their mean -0.28): FAIL (dev Sharpe, hold Sharpe, recent ends lower, no better than the shifted copies)
+HALF2P: mean Sharpe gain -0.14, beats 4 of 10 shifted copies (their mean -0.09): FAIL (dev Sharpe, recent ends lower, no better than the shifted copies)
 
 degen config v10, coins BTC,ETH,SOL, to 2026-12-29 00:00
 cell     window      %/yr  Sharpe  max DD  trades   acts    end $
@@ -89,7 +102,11 @@ CLOSE2P  recent     -13.8    0.17    21.1      84     62     9859
 HALF2    dev          2.2    0.23    58.5    1495   2506    10735
 HALF2    hold        -6.5    0.01    57.9    1429   2413     8233
 HALF2    recent      82.0    1.52    11.7      39     76    10590
+HALF2P   dev         31.4    0.86    53.9    1495   1619    24318
+HALF2P   hold        23.2    0.66    54.6    1429   1537    18319
+HALF2P   recent     108.7    1.56    14.2      39     56    10730
 CLOSE2: mean Sharpe gain -2.58, beats 4 of 10 shifted copies (their mean -2.53): FAIL (dev Sharpe, dev drawdown, hold Sharpe, hold drawdown, recent ends lower, no better than the shifted copies)
 CLOSE3: mean Sharpe gain -0.52, beats 10 of 10 shifted copies (their mean -0.94): FAIL (dev Sharpe, dev drawdown, hold Sharpe, hold drawdown)
 CLOSE2P: mean Sharpe gain -1.06, beats 10 of 10 shifted copies (their mean -1.65): FAIL (dev Sharpe, dev drawdown, hold Sharpe, hold drawdown, recent ends lower)
 HALF2: mean Sharpe gain -0.93, beats 1 of 10 shifted copies (their mean -0.82): FAIL (dev Sharpe, hold Sharpe, no better than the shifted copies)
+HALF2P: mean Sharpe gain -0.29, beats 9 of 10 shifted copies (their mean -0.44): FAIL (dev Sharpe, hold Sharpe)

@@ -1,20 +1,22 @@
 """EXP-2026-048: does closing a trade on two or more warning flags help? (daily review, 2026-12-29)
 
 On 2026-12-29 main and degen ran their first day on full AI authority. The AI closed four trades
-and banked part of one four times; seven of the eight calls gave two warning flags as the reason:
-the flags of
-``trader.perps.position_check`` (momentum no longer with the trade; volume against it at least 1.5x
+and banked part of one four times; seven of the eight calls gave two warning flags as the reason
+(``trader.perps.position_check``: momentum no longer with the trade; volume against it at least 1.5x
 the volume with it; a confirmed setup the other way; the setup it opened on no longer holds). The
 prompt says "several flags together ... mean the trade is invalidated: close it (or bank and
 tighten)". That habit was never replayed. This runs it as a rule on the live main and degen
 settings. The AI also reads news, levels and its own record, so this tests the habit, not the AI.
 
 Cells (each acts at a bar's close, fills at the next open; a closed coin waits for the next UTC
-day, then the trend rule may open it again, as after a live AI close):
+day, then the trend rule may open it again. Live, a full-authority AI may also reopen it the same
+day on a good setup, so the CLOSE cells can overstate the cost):
 
 * ``CLOSE2`` / ``CLOSE3``: close when at least 2 / 3 flags are up.
 * ``CLOSE2P``: as CLOSE2, only while the trade is ahead.
 * ``HALF2``: at 2 or more flags bank half of what is left, at most twice a trade.
+* ``HALF2P``: as HALF2, only while the trade is ahead, which is all the live bot allows. Added
+  after the first results, on the independent reviewer's finding, so a pass would be weaker evidence.
 * ``<cell>@<days>``: the same with the flags moved in time (wrapped inside the window): the same
   habit at the wrong moments.
 
@@ -24,9 +26,9 @@ PASS RULE (written before any run; per account). A cell passes only if all hold 
 10 time-shifted copies. "hold" was used by 20+ earlier experiments, so it is not a clean test.
 
 SECOND READING (also fixed before the runs; the first main run divided by the moved stop instead
-of the first one, which is corrected here and does not touch the cells): over every bar a BASE trade is held, the move in the
-trade's favour over the next 24 hours, in R, by the number of flags up. If two flags mean the
-trade is invalidated, the average after them should be below zero and below the rest.
+of the first one, which is corrected here and does not touch the cells): over every bar a BASE
+trade is held, the move in the trade's favour over the next 24 hours, in R, by the number of
+flags up. If two flags mean the trade is invalidated, the average after them should be below zero and below the rest.
 
 Not modelled: as in ``replay_bot.py``. Volumes are Binance's, not Kraken's. Past data, not a forecast.
 
@@ -55,7 +57,7 @@ import run_exp039 as x39
 from trader.perps.math import PerpSide, pnl_usd
 from trader.perps.position_check import LOOKBACK_BARS, PRESSURE_BARS, position_check
 
-CELLS = ("CLOSE2", "CLOSE3", "CLOSE2P", "HALF2")
+CELLS = ("CLOSE2", "CLOSE3", "CLOSE2P", "HALF2", "HALF2P")
 SIDES = (PerpSide.LONG, PerpSide.SHORT)
 # Per bar open time and side: flags that need no entry memory, and whether that side's setup is ok.
 Flags = dict[datetime, dict[PerpSide, tuple[int, bool]]]
@@ -116,7 +118,12 @@ class FlagAccount(x39.ScoredAccount):
                 self.close(market, marks, now, reason="AI_EXIT")
                 self.stopped_today.add(market)
                 type(self).acts += 1
-            elif self.cell == "HALF2" and n >= 2 and p.ai_banks < 2:
+            elif (
+                self.cell in ("HALF2", "HALF2P")
+                and n >= 2
+                and p.ai_banks < 2
+                and (ahead or self.cell == "HALF2")
+            ):
                 self._close_part(market, Decimal("0.5"), marks[market], now, "AI")
                 if market in self.positions:
                     self.positions[market].ai_banks += 1

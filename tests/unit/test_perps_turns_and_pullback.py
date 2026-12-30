@@ -16,6 +16,7 @@ import pytest
 from tests.perps_support import T0, fixture_params
 from tests.unit.test_perps_ai_decisions import LADDER, M
 from trader.perps import ai_authority as auth
+from trader.perps import ai_decisions, ai_panel
 from trader.perps import position_check as pc
 from trader.perps import turn_exit as te
 from trader.perps.backtest import Bar
@@ -301,3 +302,11 @@ def test_moonbot_cost_grows_when_a_sold_coin_rises_and_shrinks_when_it_falls() -
     ]  # fmt: skip
     meme_ai.grade_due(bot, "P", "2026-12-18T02:00:00Z", rugged=False)
     assert bot.ai_cost_usd == pytest.approx(-300.0)  # then a sale before a 50% drop
+
+
+def test_the_ai_is_told_that_flags_alone_do_not_close_a_trade() -> None:
+    """ADR-109: every prompt that reads the flags says so, and the old verdict is gone."""
+    for prompt in (ai_decisions.SYSTEM, ai_panel.ORCHESTRATOR):
+        assert "never give flags alone as the reason" in prompt
+        assert "the trade is invalidated" not in prompt
+        assert "support banking part or tightening the stop" in prompt

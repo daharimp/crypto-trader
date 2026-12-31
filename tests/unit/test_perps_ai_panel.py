@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from trader.perps import ai_news
-from trader.perps.ai_decisions import AiAnswer, PanelSettings
+from trader.perps.ai_decisions import SYSTEM, AiAnswer, PanelSettings
 from trader.perps.ai_panel import CHALLENGER, MACRO, ORCHESTRATOR, Challenge, MacroView, make_ask
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
@@ -68,6 +68,29 @@ def test_full_panel_orchestrator_decides_with_objections_and_macro(tmp_path: Pat
     orch = m.seen[-1][1]
     assert orch["objections"][0]["strength"] == 3 and orch["macro"]["regime"] == "risk_off"
     assert orch["proposal"][0]["action"] == "close"
+
+
+def test_every_model_is_told_the_current_time(tmp_path: Path) -> None:
+    # ADR-110: on Dec 30 the AI waited at 20:06 UTC for Fed minutes that came out at 19:00 UTC.
+    m = Models()
+    pacific = datetime(2026, 12, 30, 12, 6, tzinfo=timezone(timedelta(hours=-8)))
+    make_ask(m, ["d"], CFG, tmp_path / "macro.json", _news, lambda: pacific)("s", PAYLOAD)
+    told = {role: p.get("now_utc") for role, p in m.seen}
+    assert told == dict.fromkeys(
+        ("macro", "decider", "challenger", "orchestrator"), "2026-12-30T20:06Z"
+    )
+    assert "now_utc" not in PAYLOAD  # the caller's facts are not changed
+
+
+def test_the_time_is_given_without_a_macro_view_and_the_prompts_explain_it(tmp_path: Path) -> None:
+    def down() -> dict[str, Any]:
+        raise RuntimeError("down")
+
+    m = Models()
+    make_ask(m, ["d"], CFG, tmp_path / "x.json", down, lambda: NOW)("s", PAYLOAD)
+    assert "macro" not in m.seen[0][1] and m.seen[0][1]["now_utc"] == "2026-12-11T12:00Z"
+    for prompt in (SYSTEM, MACRO, CHALLENGER, ORCHESTRATOR):
+        assert "`now_utc` is the" in prompt
 
 
 def test_macro_view_is_cached_between_decisions(tmp_path: Path) -> None:

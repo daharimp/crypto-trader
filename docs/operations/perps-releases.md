@@ -6,3 +6,4 @@ server, UTC. The list starts with the first release after ADR-107.
 
 | Live from (UTC) | Kind | Bots | Change | PR |
 |---|---|---|---|---|
+| 2026-12-31 (minutes after the merge) | bug | all with the AI step | The AI is told the current time (ADR-110) | 165 |

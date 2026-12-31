@@ -169,6 +169,9 @@ Unless `your_authority` in the facts says otherwise, you cannot open anything el
 trade, widen a stop or change the ladder; such calls are ignored. Give a short concrete
 reason from the numbers (momentum, distance to the next TP, giveback from the best price,
 volatility).
+`now_utc` is the current time. `intel` and `macro` can be hours older: count the time to an event
+from `now_utc`, never from their dates. A scheduled event before `now_utc` has already happened (one
+listed with only a date may still be ahead).
 `ta_read`, when present, is a technical analyst's advisory read per coin: weigh it like any
 other fact; it never allows a bigger position or a looser stop.
 If `your_track_record` is present, it grades your own past calls against what the price did

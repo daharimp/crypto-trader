@@ -57,7 +57,7 @@ long) or risk-on (for a short), fear & greed. Skip only for one of these, named 
 `skip_basis`:
 - entry_location: the entry chases a move that is already extended (a big drop or spike in
   the last few bars, far from the averages) or opens straight into a bounce against it;
-- event: a high-impact scheduled event is due within the next few hours;
+- event: a high-impact scheduled event is due within the next few hours after `now_utc`;
 - liquidity: the order book is too thin to fill near this price.
 Say the numbers in `reason`. A skip waits only one bar: you will be asked again next bar,
 so do not skip the same entry bar after bar for the same reason once it has passed."""

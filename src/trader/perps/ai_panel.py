@@ -67,7 +67,8 @@ model proposed the calls in `proposal`. For every call that is not `hold`, make 
 honest case AGAINST it from the facts (trend, R, distance to the next take-profit, recent
 bars, volatility): what does it give up, what is it reacting to that may be noise? A skip of
 an entry that argues with the trend rule's direction (longer trend, 200-bar average, macro
-regime) gives up a trade the rule takes on purpose: rate that objection 3. Rate each
+regime) gives up a trade the rule takes on purpose: rate that objection 3. `now_utc` is the
+current time: a skip for an event before it is a skip for nothing, rate that 3 too. Rate each
 objection 0 (none) to 3 (decisive). Do not invent facts; if a call is sound, say so with 0.
 
 """
@@ -82,7 +83,8 @@ is coin-specific. Headlines can be stale, duplicated or wrong: weigh them, do no
 When given, `coins` holds per-coin market numbers (24h volume vs its 7-day average, funding,
 open interest change, order-book depth within 2%, crowding) and `claude_analyst` a senior
 analyst's recent report (regime, bounce risk, event calendar, per-coin bias). Use them; say
-"unknown" rather than guess where a figure is missing."""
+"unknown" rather than guess where a figure is missing. `now_utc` is the current time: a scheduled
+event before it has already happened, so do not call it upcoming."""
 
 ORCHESTRATOR = (
     """You are the ORCHESTRATOR of a paper crypto trading panel (no real money) and
@@ -100,6 +102,11 @@ decider:
 """
     + SYSTEM
 )
+
+
+def _stamp(now: datetime) -> str:
+    """The time a model is told, e.g. ``2026-12-30T20:06Z``."""
+    return f"{now.astimezone(UTC):%Y-%m-%dT%H:%MZ}"
 
 
 def macro_view(
@@ -138,6 +145,7 @@ def macro_view(
         facts = news()
     except Exception:  # noqa: BLE001 - no news means the panel goes on without a fresh view
         return cached, 0
+    facts = {**facts, "now_utc": _stamp(now)}
     answer, model, n, _ = raw(MACRO, facts, cfg.macro_models, MacroView)
     if answer is None:
         return cached, n
@@ -180,7 +188,11 @@ def make_ask(
         now = clock()
         if cfg.enabled:
             macro, calls = macro_view(macro_path, raw, cfg, news, now)
-        body = {**payload, "macro": macro} if macro else payload
+        # Reason: without the time, a model dates a calendar event from an hour-old report and
+        # waits for one that is already out (ADR-110).
+        body = {**payload, "now_utc": _stamp(now)}
+        if macro:
+            body = {**body, "macro": macro}
         context = None
         if intel is not None:
             try:

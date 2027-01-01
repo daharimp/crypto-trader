@@ -286,7 +286,9 @@ class FollowLane:
             return None
         liq = float(e.get("liquidity_usd") or 0.0)
         repeated = held is not None and held / 2 <= new <= held * 2
-        refused = repeated and self.jump.refuses(now, last, new, coin.liquidity, liq)
+        # Reason: a fake quote can also move more than 2x between ticks, so every jump after the
+        # first is judged on its pool, not only one that repeats.
+        refused = held is not None and self.jump.refuses(now, last, new, coin.liquidity, liq)
         if repeated and not refused:
             coin.held_price, coin.jump_refused = None, False
             return None  # confirmed by a second price
@@ -302,7 +304,7 @@ class FollowLane:
             }
         ]
         if refused:
-            # Reason: a bad quote can repeat every 20 s, so only its first refusal is journaled.
+            # Reason: a bad quote can come back every 20 s, so only its first refusal is journaled.
             sizes = {"liquidity_usd": liq, "last_liquidity_usd": coin.liquidity}
             rows = [] if coin.jump_refused else [{**rows[0], "reason": "pool_too_small", **sizes}]
         coin.jump_refused = refused

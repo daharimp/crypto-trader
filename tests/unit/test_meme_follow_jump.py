@@ -62,14 +62,15 @@ def test_a_jump_the_pool_can_explain_is_traded() -> None:
     assert _types(rows) == ["TAKE_PROFIT"] * 3 + ["CLOSED"] and rows[-1]["pnl_usd"] > 0
 
 
-def test_a_coin_with_only_refused_quotes_ends_as_a_full_loss() -> None:
+@pytest.mark.parametrize("other", [904.34, 6681.0], ids=["steady", "swinging"])
+def test_a_coin_with_only_refused_quotes_ends_as_a_full_loss(other: float) -> None:
     # The pool that priced the coin is gone, so neither the time limit nor a wallet sale may
     # book the last good price: 30 minutes without a usable price is a full loss (ADR-098).
     lane = FollowLane(load_follow_params(FOLLOW), jump_pool_from=_t(0), adaptive_hold_from=_t(0))
     study = HoldStudy(lane, price_for_min=60)
     bought, last, fake, pool, fake_pool = FAKES["9EhZgQNJ (Dec 31, +$4,955)"]
     rows = []
-    quotes = [_price(s, fake, liq=fake_pool) for s in range(40, 2400, 20)]
+    quotes = [_price(s, other if s % 40 else fake, liq=fake_pool) for s in range(40, 2400, 20)]
     for e in [_buy(0), _price(3, bought, liq=pool), _price(20, last, liq=pool), *quotes]:
         done = lane.step(e)
         study.on_event(e, done)

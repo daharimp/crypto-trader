@@ -29,7 +29,8 @@ that the coin's real pool is gone and another one is being quoted.
 
 1. A repeated jump is accepted only if the pool is large enough for it. In a constant-product pool
    a price N times higher means about sqrt(N) times more dollars in the pool. The lane asks for a
-   quarter of that, to allow for liquidity added or removed between quotes.
+   quarter of that, to allow for liquidity added or removed between quotes. Every jump after the
+   first is judged this way, also one that swings too much to count as a repeat.
 2. A refused quote counts as no price. Nothing is sold on it, unless its pool is small enough for
    the rug exit. Thirty minutes without a usable price books a full loss, as the owner chose for
    coins that lost their price (ADR-098). If a normal price returns first, every exit works again.

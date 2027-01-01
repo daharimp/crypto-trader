@@ -12,7 +12,8 @@ top. Exits, checked on every price: the owner's 30% stop, a third sold at each o
 and, first of all, any followed wallet in the position selling: the lane sells everything on
 the next price. A wallet whose last ``drop_after_losses`` followed trades all lost is no longer
 followed in this run (wash and decoy wallets fall out this way). A price more than
-``max_tick_jump_x`` times the last one is held until the next price confirms it. A coin whose
+``max_tick_jump_x`` times the last one is held until the next price confirms it and the pool is
+large enough to have made it (ADR-111). A coin whose
 pool holds less than ``min_liquidity_usd`` at the buy is skipped (ADR-093). A held coin without
 a price for ``unpriced_close_min`` minutes is booked as a full loss (ADR-098). From
 ``adaptive_hold_from`` on, a coin at the time limit is held up to ``hold_max_min`` while its
@@ -28,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from trader.meme.follow_extend import AdaptiveHold
+from trader.meme.follow_jump import JumpCheck
 from trader.meme.follow_params import FollowConfigUnresolvedError as FollowConfigUnresolvedError
 from trader.meme.follow_params import FollowFilters as FollowFilters
 from trader.meme.follow_params import FollowParams as FollowParams
@@ -111,6 +113,7 @@ class _Coin:
     price: float | None = None
     prev_price: float | None = None
     held_price: float | None = None
+    jump_refused: bool = False  # the held jump was refused and journaled (ADR-111)
     liquidity: float = 0.0
     pair_created_ms: float | None = None
     signal: dict[str, Any] | None = None
@@ -130,6 +133,8 @@ class FollowLane:
     unpriced_from: str | None = None
     # When coins may first be held past the time limit (ADR-100). None keeps the time limit.
     adaptive_hold_from: str | None = None
+    # When a repeated jump must also fit the pool's size (ADR-111). None never checks it.
+    jump_pool_from: str | None = None
     cash: float = 0.0
     coins: dict[str, _Coin] = field(default_factory=dict)
     positions: dict[str, FollowPosition] = field(default_factory=dict)
@@ -148,6 +153,7 @@ class FollowLane:
             pool_drop_pct=float(self.p.hold_pool_drop_pct),
             since=self.adaptive_hold_from,
         )
+        self.jump = JumpCheck(self.jump_pool_from)
         self.unpriced = UnpricedClock(self.p.filters.unpriced_close_min, self.unpriced_from)
 
     def equity(self) -> float:
@@ -184,7 +190,10 @@ class FollowLane:
             return self._on_trade(mint, coin, e, now)
         if e.get("type") == "PRICE":
             rows = self._on_price(mint, coin, e, now)
-            for gone in self.unpriced.tick(now, mint, self.positions):
+            # Reason: a refused quote is no price at all, so the coin's 30 minutes without a
+            # price (ADR-098) keep counting while it repeats.
+            priced = "" if coin.jump_refused else mint
+            for gone in self.unpriced.tick(now, priced, self.positions):
                 rows.append(self._close(gone, self.coins[gone], 0.0, now, "unpriced"))
             return rows
         return []
@@ -263,7 +272,8 @@ class FollowLane:
         Hold a price that jumps more than ``max_tick_jump_x`` above the last one.
 
         Returns journal rows when the price is held (the tick is otherwise ignored), or
-        None when the price is accepted (no jump, or the next price confirmed it).
+        None when the price is accepted (no jump, or the next price confirmed it and the
+        pool is large enough for it).
         """
         # Reason: on Dec 17 19:30 one quote said $433.95 for a coin bought at $0.0000129
         # (33.7 million x). It filled all three take-profit steps at once and booked
@@ -272,10 +282,15 @@ class FollowLane:
         new = float(e.get("price_usd") or 0.0)
         last, held = coin.price, coin.held_price
         if not last or not new or new <= last * self.p.filters.max_tick_jump_x:
-            coin.held_price = None
+            coin.held_price, coin.jump_refused = None, False
             return None
-        if held is not None and held / 2 <= new <= held * 2:
-            coin.held_price = None
+        liq = float(e.get("liquidity_usd") or 0.0)
+        repeated = held is not None and held / 2 <= new <= held * 2
+        # Reason: a fake quote can also move more than 2x between ticks, so every jump after the
+        # first is judged on its pool, not only one that repeats.
+        refused = held is not None and self.jump.refuses(now, last, new, coin.liquidity, liq)
+        if repeated and not refused:
+            coin.held_price, coin.jump_refused = None, False
             return None  # confirmed by a second price
         coin.held_price = new
         rows: list[dict[str, Any]] = [
@@ -288,14 +303,18 @@ class FollowLane:
                 "pair": e.get("pair"),
             }
         ]
+        if refused:
+            # Reason: a bad quote can come back every 20 s, so only its first refusal is journaled.
+            sizes = {"liquidity_usd": liq, "last_liquidity_usd": coin.liquidity}
+            rows = [] if coin.jump_refused else [{**rows[0], "reason": "pool_too_small", **sizes}]
+        coin.jump_refused = refused
         pos = self.positions.get(mint)
-        liq = float(e.get("liquidity_usd") or 0.0)
         frac = self.p.filters.rug_liquidity_fraction
         if pos is not None and pos.peak_liquidity and liq < pos.peak_liquidity * frac:
             # Reason: a collapsing pool is still a rug; sell at the last good price.
             coin.liquidity = liq
             rows.append(self._close(mint, coin, last, now, "rug"))
-        elif pos is not None:
+        elif pos is not None and not refused:
             # Reason: a wallet sale or the time limit must not wait for a confirmed quote.
             rows += self._manage(mint, coin, now)  # at the last accepted price
         return rows

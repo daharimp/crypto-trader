@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from tests.unit.test_moonbot import _bot, _hot, _launch, _resolved, _run, _snap, _t
-from trader.meme.ai import Advisor, MemeAnswer, MemeCall
+from trader.meme.ai import Advisor, MemeAnswer, MemeCall, _pct, market_view
 from trader.meme.moonbot import Moonbot
 from trader.meme.params import load_moonbot_params
 
@@ -229,3 +229,30 @@ def test_a_tightened_stop_that_was_hit_is_right_when_the_price_stays_below(tmp_p
 
 def test_a_tightened_stop_that_was_hit_is_wrong_when_the_price_recovers(tmp_path: Path) -> None:
     assert _tighten_grade(tmp_path, [(60, 0.95), (91, 1.4)]) == "wrong"
+
+
+def test_percentages_carry_their_sign_so_a_small_share_is_not_read_as_a_large_one(
+    tmp_path: Path,
+) -> None:
+    # ADR-112: 0.74 (percent) was read as 74% on 12 coins; the gate already refuses over 30%.
+    bot, model = _held(tmp_path, [])
+    bot.pools["P1"].safety = {"top10_pct_ex_pools": 0.74, "insider_networks": 0}
+    _run(bot, [_snap("P1", "T1", 30, 1.1)])
+    view = model.asked[1]["positions"][0]
+    assert view["top10_holders_pct"] == "0.74%"
+    assert view["pnl_pct"].endswith("%") and view["left_pct_of_opening_size"] == "100%"
+    assert model.asked[0]["entry"]["top10_holders_pct"].endswith("%")
+
+
+@pytest.mark.parametrize(
+    ("raw", "shown"),
+    [(0.74, "0.74%"), (74, "74%"), (-3.25, "-3.25%"), (12345.6, "12345.6%"), (0.0, "0%")],
+)
+def test_pct_is_plain_text_with_a_sign(raw: float, shown: str) -> None:
+    assert _pct(raw) == shown
+
+
+def test_an_unknown_percentage_stays_unknown(tmp_path: Path) -> None:
+    bot, _ = _held(tmp_path)
+    bot.pools["P1"].safety = None
+    assert market_view(bot.pools["P1"])["top10_holders_pct"] is None and _pct("n/a") is None

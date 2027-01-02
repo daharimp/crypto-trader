@@ -226,6 +226,16 @@ def _r(x: Any, digits: int = 4) -> Any:
     return float(f"{x:.{digits}g}") if isinstance(x, (int, float)) else x
 
 
+def _pct(x: Any) -> str | None:
+    """
+    A percentage with its sign, like ``0.74%``; None when unknown.
+
+    Reason: sent as a bare 0.74, the model read the top-10 holders' share as 74% in some
+    answers and 0.74% in others, for the same coin (ADR-112).
+    """
+    return f"{round(x, 4):.10g}%" if isinstance(x, (int, float)) else None
+
+
 def market_view(pool: _Pool) -> dict[str, Any]:
     """The market facts of one coin, from its latest snapshot and safety read."""
     e, s = pool.sig.last, pool.safety or {}
@@ -242,9 +252,9 @@ def market_view(pool: _Pool) -> dict[str, Any]:
         "sells_5m": e.get("sells_m5"),
         "buys_1h": e.get("buys_h1"),
         "sells_1h": e.get("sells_h1"),
-        "change_5m_pct": e.get("change_m5_pct"),
-        "change_1h_pct": e.get("change_h1_pct"),
-        "top10_holders_pct": s.get("top10_pct_ex_pools"),
+        "change_5m_pct": _pct(e.get("change_m5_pct")),
+        "change_1h_pct": _pct(e.get("change_h1_pct")),
+        "top10_holders_pct": _pct(s.get("top10_pct_ex_pools")),
         "insider_networks": s.get("insider_networks"),
         "x_account": bool(e.get("x_linked")),
     }
@@ -258,12 +268,12 @@ def _position_view(bot: Moonbot, addr: str, now: datetime) -> dict[str, Any]:
         **market_view(pool),
         "minutes_held": round((now - _ts(pos.opened)).total_seconds() / 60),
         "entry_price": _r(pos.entry_price),
-        "pnl_pct": round((price / pos.entry_price - 1) * 100, 1) if pos.entry_price else None,
+        "pnl_pct": _pct(round((price / pos.entry_price - 1) * 100, 1)) if pos.entry_price else None,
         "best_price": _r(pos.peak_price),
         "stop_price": _r(pos.stop_price),
         "ladder_steps_done": pos.stage,
         "times_you_banked": pos.ai_banks,
-        "left_pct_of_opening_size": round(pos.tokens / pos.tokens_at_open * 100),
+        "left_pct_of_opening_size": _pct(round(pos.tokens / pos.tokens_at_open * 100)),
     }
 
 

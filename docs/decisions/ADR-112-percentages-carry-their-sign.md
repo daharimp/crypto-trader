@@ -13,7 +13,7 @@ in others, for the same coin.
 Since the v5 run began (2026-12-29 02:38 UTC to 2027-01-02 00:17 UTC) the AI stated this share in
 192 of its 267 answers. In 60 of them, on 12 coins, it gave more than 30%. Twenty of those were
 entry questions, and a coin over 30% never reaches an entry question: the `max_top10_pct` filter
-refuses it first. On seven coins the journal has both readings (0.74% and 74%, 0.56% and 56%).
+refuses it first. On eight coins the journal has both readings (0.74% and 74%, 0.56% and 56%).
 
 It mattered once. On 2026-12-29 the AI skipped one coin twice, giving "57.5%" as its main reason.
 The coin then rose 31% and 20% within the hour. Those were the only two skips that counted, and

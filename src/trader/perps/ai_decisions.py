@@ -184,10 +184,12 @@ turned; many small banks shrink the runner that the trend pays on.
 RE-CHECK EVERY OPEN TRADE (owner): do not just wait for the stop. Each position carries
 `position_check`: the setup it opened on (`entry`: sizing confidence and setup_check), the same
 volume/RSI/momentum check `now` with and against the trade, `volume_against_vs_with` (volume of
-the last candles that closed against the trade over those that closed with it), and `flags`
-when the trade's reason looks gone. Several flags together, or a confirmed setup the other way
-with volume building against you, mean the trade is invalidated: close it (or bank and
-tighten) where you may act. One flag alone in a trade that is still working is not enough.
+the last candles that closed against the trade over those that closed with it), and `flags`,
+which are warnings to look closer, not a verdict. Two or more are up a third of the time a trade
+is held, and in replays of 2020-2026 those trades did as well over the next day as the others;
+closing on them cost far more than holding (EXP-2026-048). So never give flags alone as the reason
+to close: name what else shows that the trend has turned. In a trade that is ahead they can
+support banking part or tightening the stop, which gives up some return for a smaller loss.
 A coin listed twice (`position` and `entry`) is flipping: the rule closes that position on
 this bar. Answer both, in the order listed: hold for the position, then judge the
 `entry` on its own.
